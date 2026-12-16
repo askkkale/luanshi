@@ -63,7 +63,7 @@ button, input, textarea, select {
   border-radius: 4px 4px 0 0;
 }
 .col-right { grid-column: 3; grid-row: 1 / 3; }
-.mobile-only, .mobile-status-bar, .mobile-nav { display: none; }
+.mobile-only, .mobile-status-bar, .mobile-nav, .mobile-intent-bar { display: none; }
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -412,7 +412,8 @@ textarea.save-box {
 .hidden { display: none !important; }
 
 /* =========================================================================
-   移动端 App 式四主屏单屏响应式布局 (<= 1080px 生效，零破坏电脑端三栏)
+   移动端 App 式五主屏单屏响应式布局 (<= 1080px 生效，零破坏电脑端三栏)
+   【江湖(纯日志)】/【行事(意图+工作台)】/【舆图】/【众生】/【命盘】
    ========================================================================= */
 @media (max-width: 1080px) {
   body {
@@ -427,12 +428,12 @@ textarea.save-box {
   /* 1. 顶部双行紧凑栏：第一行日期地标 + 急报/系统；第二行常驻迷你生存条 */
   .topbar {
     height: auto;
-    min-height: 42px;
-    padding: 6px 10px;
+    min-height: 40px;
+    padding: 5px 10px;
     gap: 6px;
   }
   .brand-sub { display: none; }
-  .brand-title { font-size: 15px; letter-spacing: 1px; }
+  .brand-title { font-size: 15px; letter-spacing: 1px; white-space: nowrap; }
   .world-banner {
     flex: 1;
     min-width: 0;
@@ -443,14 +444,19 @@ textarea.save-box {
     text-overflow: ellipsis;
   }
   .top-actions { gap: 5px; flex-shrink: 0; }
-  .top-actions .btn { padding: 5px 8px; font-size: 11.5px; min-height: 30px; }
+  .top-actions .btn {
+    padding: 4px 8px;
+    font-size: 11.5px;
+    min-height: 28px;
+    white-space: nowrap;
+  }
 
   .mobile-status-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    padding: 5px 10px;
+    padding: 4px 10px;
     background: #0e1218;
     border-bottom: 1px solid var(--border);
     font-size: 11.5px;
@@ -476,7 +482,7 @@ textarea.save-box {
     padding: 2px 0;
   }
 
-  /* 2. 主体容器锁死一屏内部滚动，按 data-mobile-screen 切换四大主屏 */
+  /* 2. 主体容器锁死一屏内部滚动，按 data-mobile-screen 切换五大主屏 */
   .layout {
     flex: 1;
     min-height: 0;
@@ -492,9 +498,27 @@ textarea.save-box {
     border: none;
     border-radius: 0;
   }
-  body[data-mobile-screen="jianghu"] .col-left,
-  body[data-mobile-screen="jianghu"] .col-right { display: none !important; }
 
+  /* 主屏 1：【江湖】——100% 满屏纯粹看日志，隐藏工作台 */
+  body[data-mobile-screen="jianghu"] .col-left,
+  body[data-mobile-screen="jianghu"] .col-right,
+  body[data-mobile-screen="jianghu"] #workbench-wrap { display: none !important; }
+
+  /* 主屏 2：【行事】——100% 满屏挂机意图 + 招工/商行/拍卖/专修工作台，隐藏日志流 */
+  body[data-mobile-screen="work"] .col-left,
+  body[data-mobile-screen="work"] .col-right,
+  body[data-mobile-screen="work"] .log-header,
+  body[data-mobile-screen="work"] #log-stream { display: none !important; }
+  body[data-mobile-screen="work"] #workbench-wrap {
+    flex: 1 1 auto !important;
+    max-height: none !important;
+    border-top: none;
+  }
+  body[data-mobile-screen="work"] #workbench-wrap.collapsed .workbench-body {
+    display: block !important;
+  }
+
+  /* 主屏 3：【舆图】——移动罗盘 + 小地图 + 本地坊市/医馆/铁匠/副本 */
   body[data-mobile-screen="map"] .col-left,
   body[data-mobile-screen="map"] .col-center { display: none !important; }
   body[data-mobile-screen="map"] .col-right > .panel-tabs { display: none !important; }
@@ -503,54 +527,117 @@ textarea.save-box {
   body[data-mobile-screen="map"] #right-factions,
   body[data-mobile-screen="map"] #right-ledgers { display: none !important; }
 
+  /* 主屏 4：【众生】——同格活人 / 天下势力 / 双账本与遗冢 */
   body[data-mobile-screen="world"] .col-left,
   body[data-mobile-screen="world"] .col-center { display: none !important; }
   body[data-mobile-screen="world"] .col-right > .panel-tabs .tab[data-tab="right-map"] { display: none !important; }
   body[data-mobile-screen="world"] #right-map { display: none !important; }
 
+  /* 主屏 5：【命盘】——角色属性伤毒 / 武艺识字 / 秘籍行囊 */
   body[data-mobile-screen="char"] .col-center,
   body[data-mobile-screen="char"] .col-right { display: none !important; }
 
-  /* 江湖屏内部：日志流与可折叠工作台弹性分配 */
+  /* 江湖屏内部：紧凑单行筛选 + 满屏清爽日志流 */
   .log-header {
-    padding: 6px 8px;
-    gap: 6px;
-    overflow-x: auto;
+    padding: 5px 8px;
+    gap: 4px;
+    flex-shrink: 0;
   }
-  .log-filters { flex-shrink: 0; }
+  .log-filters {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+  }
+  .log-filters .chip {
+    text-align: center;
+    padding: 4px 2px;
+    font-size: 11.5px;
+    min-height: 27px;
+    white-space: nowrap;
+  }
   .autopause-wrap { display: none; }
   .log-stream {
-    flex: 1 1 52%;
-    min-height: 110px;
+    flex: 1 1 auto;
+    min-height: 0;
     max-height: none;
     padding: 8px 10px;
+    -webkit-overflow-scrolling: touch;
   }
-  .workbench-wrap {
-    flex: 0 0 46%;
-    max-height: 50%;
+
+  /* 行事屏内部：顶部 6 大挂机意图栏 + 单行精简子页签 + 满屏内容区 */
+  .mobile-intent-bar {
+    display: block;
+    padding: 7px 8px 6px;
+    background: #141821;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
   }
-  .workbench-head { padding: 6px 8px; }
-  .workbench-body { padding: 8px; }
+  .mib-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 5px;
+    gap: 6px;
+  }
+  .mib-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 4px;
+  }
+  .mib-grid .btn {
+    min-height: 32px;
+    padding: 4px 2px;
+    font-size: 12px;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .workbench-head {
+    padding: 6px 8px;
+  }
+  .m-wb-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+  .m-wb-tabs .chip {
+    padding: 5px 2px;
+    font-size: 11.5px;
+    text-align: center;
+    border-radius: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .workbench-body {
+    flex: 1 1 auto;
+    padding: 8px;
+    -webkit-overflow-scrolling: touch;
+  }
   .wb-grid { grid-template-columns: 1fr; }
 
-  /* 3. 触控热区加大，防小按钮误触 */
-  .tab { padding: 10px 4px; font-size: 12.5px; }
+  /* 3. 触控热区加大，防小按钮误触与竖折行 */
+  .tab { padding: 9px 4px; font-size: 12.5px; white-space: nowrap; }
   .tab-pane { padding: 8px; -webkit-overflow-scrolling: touch; }
   .btn {
-    min-height: 34px;
-    padding: 6px 10px;
+    min-height: 33px;
+    padding: 5px 10px;
     font-size: 12px;
     touch-action: manipulation;
   }
   .btn-sm {
-    min-height: 32px;
-    padding: 4px 9px;
+    min-height: 31px;
+    padding: 4px 8px;
     font-size: 11.5px;
   }
   .chip {
-    padding: 4px 10px;
+    padding: 4px 9px;
     font-size: 11.5px;
-    min-height: 28px;
+    min-height: 27px;
+    white-space: nowrap;
     touch-action: manipulation;
   }
   .compass-grid { gap: 6px; margin: 8px 0; }
@@ -599,55 +686,37 @@ textarea.save-box {
     font-size: 11px;
   }
 
-  /* 5. 底部常驻时钟与意图条（紧凑两排，在四主屏上方全局悬浮） */
+  /* 5. 底部常驻单排时钟条（意图栏已迁入【行事】屏，底栏立减一整层高度） */
   .control-bar {
     order: 10;
     flex-shrink: 0;
     border: none;
     border-top: 1px solid var(--border);
     border-radius: 0;
-    padding: 6px 8px;
-    gap: 5px;
-    background: #141820;
+    padding: 5px 8px;
+    background: #131720;
   }
+  .intent-controls { display: none !important; }
   .clock-controls {
     width: 100%;
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 4px;
+    gap: 5px;
   }
   .clock-controls .btn {
-    min-height: 31px;
+    min-height: 30px;
     padding: 3px 2px;
     font-size: 11.5px;
     text-align: center;
-  }
-  .intent-controls {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .intent-controls .ctrl-label { display: none; }
-  .intent-group {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 4px;
-  }
-  .intent-group .btn {
-    min-height: 31px;
-    padding: 3px 2px;
-    font-size: 11.5px;
-    text-align: center;
+    white-space: nowrap;
   }
 
-  /* 6. 底部四大主屏 App 导航栏（适配全面屏安全区） */
+  /* 6. 底部五大主屏 App 导航栏（适配全面屏安全区） */
   .mobile-nav {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    background: #0d1015;
-    border-top: 1px solid #2b3342;
+    grid-template-columns: repeat(5, 1fr);
+    background: #0c0f14;
+    border-top: 1px solid #28303e;
     padding-bottom: env(safe-area-inset-bottom, 0px);
     flex-shrink: 0;
     z-index: 30;
@@ -656,7 +725,7 @@ textarea.save-box {
     background: transparent;
     border: none;
     border-top: 2px solid transparent;
-    padding: 6px 2px 7px;
+    padding: 5px 1px 6px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -665,27 +734,33 @@ textarea.save-box {
     color: var(--muted);
     cursor: pointer;
     touch-action: manipulation;
+    min-width: 0;
   }
   .mnav-btn.active {
     color: var(--gold);
     border-top-color: var(--gold);
-    background: rgba(201, 165, 92, 0.07);
+    background: rgba(201, 165, 92, 0.08);
   }
   .mnav-title {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 700;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
+    white-space: nowrap;
   }
   .mnav-sub {
-    font-size: 10px;
-    opacity: 0.8;
+    font-size: 9.5px;
+    opacity: 0.85;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .mnav-badge {
     font-style: normal;
-    font-size: 10px;
-    padding: 0 5px;
+    font-size: 9.5px;
+    padding: 0 4px;
     border-radius: 8px;
     background: #232a36;
     color: var(--text);
@@ -696,8 +771,8 @@ textarea.save-box {
     color: #111;
   }
   .mnav-dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: var(--red);
     display: inline-block;

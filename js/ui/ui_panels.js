@@ -233,7 +233,9 @@
 
     renderIntentBar: function () {
       var wrap = document.getElementById("intent-bar");
-      var p = LS.State.current.player;
+      var mWrap = document.getElementById("mobile-intent-bar");
+      var s = LS.State.current;
+      var p = s.player;
       wrap.innerHTML = "";
       LS.Data.INTENTS.forEach(function (it) {
         var b = document.createElement("button");
@@ -241,14 +243,33 @@
         b.textContent = it.name;
         b.title = it.desc;
         b.addEventListener("click", function () {
-          p.intent = it.id;
-          LS.UI.wbCollapsed = false;
-          LS.State.save();
-          LS.UI.renderIntentBar();
-          LS.UI.renderWorkbench(LS.State.current, p);
+          LS.UI.setIntent(it.id);
         });
         wrap.appendChild(b);
       });
+
+      if (mWrap) {
+        var curMeta = LS.Data.INTENTS.filter(function (x) { return x.id === p.intent; })[0] || LS.Data.INTENTS[0];
+        var mBtns = LS.Data.INTENTS.map(function (it) {
+          var cls = "btn btn-sm" + (p.intent === it.id ? " active" : "");
+          return "<button class='" + cls + "' onclick='LS.UI.setIntent(\"" + it.id + "\")'>" + esc(it.name) + "</button>";
+        }).join("");
+        mWrap.innerHTML =
+          "<div class='mib-top'><span>当前挂机主志向：<strong class='gold'>" + esc(curMeta.name) + "</strong></span>" +
+          "<span>" + esc(curMeta.desc) + "</span></div>" +
+          "<div class='mib-grid'>" + mBtns + "</div>";
+      }
+    },
+
+    setIntent: function (intentId) {
+      var s = LS.State.current;
+      var p = s.player;
+      p.intent = intentId;
+      this.wbCollapsed = false;
+      LS.State.save();
+      this.renderIntentBar();
+      this.renderMobileChrome(s, p);
+      this.renderWorkbench(s, p);
     },
 
     act: function (fn) {
@@ -274,6 +295,14 @@
 
       var subMap = document.getElementById("mnav-sub-map");
       if (subMap) subMap.textContent = "(" + p.x + "," + p.y + "," + p.z + ")";
+
+      var subWork = document.getElementById("mnav-sub-work");
+      if (subWork) {
+        var itMeta = LS.Data.INTENTS.filter(function (x) { return x.id === p.intent; })[0] || LS.Data.INTENTS[0];
+        var ov = p.activeOverrideTag || (p.seekingLivelihood ? "谋生" : "");
+        var shortOv = ov ? (ov.indexOf("当差") !== -1 ? "当差" : (ov.indexOf("急救") !== -1 ? "急救" : "谋生")) : "";
+        subWork.textContent = itMeta.name + (shortOv ? ("·" + shortOv) : "·营生");
+      }
 
       var wTotals = LS.State.totalWounds(p);
       var maxTol = Math.round(135 + p.attrs.con * 1.8);
@@ -356,10 +385,12 @@
         return;
       }
 
-      // 手机端：仅重绘当前激活的单一主屏，省去 75% 隐藏 DOM 重排开销
+      // 手机端：仅重绘当前激活的单一主屏，省去 80% 隐藏 DOM 重排开销
       var scr = this.mobileScreen || "jianghu";
       if (scr === "jianghu") {
         this.renderLogs();
+      } else if (scr === "work") {
+        this.renderIntentBar();
         this.renderWorkbench(s, p);
       } else if (scr === "map") {
         this.renderMapPane(s, p);
@@ -639,7 +670,9 @@
       var body = document.getElementById("workbench-body");
       if (!wrap || !head || !body) return;
 
-      wrap.classList.toggle("collapsed", !!this.wbCollapsed);
+      var mobile = this.isMobile();
+      var isCollapsed = !mobile && !!this.wbCollapsed;
+      wrap.classList.toggle("collapsed", isCollapsed);
       var intentMeta = LS.Data.INTENTS.filter(function (x) { return x.id === p.intent; })[0] || LS.Data.INTENTS[0];
       var t = LS.World.getTerrainAt(p.x, p.y, p.z);
       var dis = LS.World.getDisasterAt(p.x, p.y);
@@ -654,21 +687,32 @@
 
       if (p.intent === "wealth") {
         var auc = s.auction;
-        var aucBadge = auc ? (" <span class='tag tag-gold'>" + Math.max(1, auc.endTick - s.tick) + "日落槌</span>") : "";
+        var aucDays = auc ? Math.max(1, auc.endTick - s.tick) : 0;
+        var aucBadge = auc ? (" <span class='tag tag-gold'>" + aucDays + "日落槌</span>") : "";
         var curTab = this.wealthTab || "jobs";
-        head.innerHTML =
-          "<div style='display:flex;align-items:center;gap:5px;flex-wrap:wrap'>" +
-          "<span class='gold' style='font-weight:700;margin-right:4px'>【敛财营生台】</span>" + liveBadgeHtml +
-          "<button class='chip " + (curTab === "jobs" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"jobs\")'>本地招工榜</button>" +
-          "<button class='chip " + (curTab === "commerce" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"commerce\")'>四方商行 (" + LS.State.getCargoUsed(p) + "/" + LS.State.getCargoMax(p) + "担)</button>" +
-          "<button class='chip " + (curTab === "auction" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"auction\")'>奇珍拍卖" + aucBadge + "</button>" +
-          "<button class='chip " + (curTab === "living" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"living\")'>食宿车马·银票</button>" +
-          "</div>" +
-          "<div style='display:flex;align-items:center;gap:8px'>" +
-          "<span class='muted' style='font-size:11px'>粮价 <span class='" + (grainMult >= 1.35 ? "red" : "green") + "'>" + grainMult.toFixed(2) + "x</span> ｜ 现钱 <span class='gold'>" + LS.State.fmtWen(p.wen) + "</span> ｜ 银票 <span class='green'>" + LS.State.fmtWen(p.bankWen || 0) + "</span></span>" +
-          collapseBtn + "</div>";
+        if (mobile) {
+          head.innerHTML =
+            "<div class='m-wb-tabs'>" +
+            "<button class='chip " + (curTab === "jobs" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"jobs\")'>招工榜</button>" +
+            "<button class='chip " + (curTab === "commerce" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"commerce\")'>商行(" + LS.State.getCargoUsed(p) + "/" + LS.State.getCargoMax(p) + ")</button>" +
+            "<button class='chip " + (curTab === "auction" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"auction\")'>拍卖" + (auc ? ("(" + aucDays + "日)") : "") + "</button>" +
+            "<button class='chip " + (curTab === "living" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"living\")'>食宿·钱庄</button>" +
+            "</div>";
+        } else {
+          head.innerHTML =
+            "<div style='display:flex;align-items:center;gap:5px;flex-wrap:wrap'>" +
+            "<span class='gold' style='font-weight:700;margin-right:4px'>【敛财营生台】</span>" + liveBadgeHtml +
+            "<button class='chip " + (curTab === "jobs" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"jobs\")'>本地招工榜</button>" +
+            "<button class='chip " + (curTab === "commerce" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"commerce\")'>四方商行 (" + LS.State.getCargoUsed(p) + "/" + LS.State.getCargoMax(p) + "担)</button>" +
+            "<button class='chip " + (curTab === "auction" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"auction\")'>奇珍拍卖" + aucBadge + "</button>" +
+            "<button class='chip " + (curTab === "living" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"living\")'>食宿车马·银票</button>" +
+            "</div>" +
+            "<div style='display:flex;align-items:center;gap:8px'>" +
+            "<span class='muted' style='font-size:11px'>粮价 <span class='" + (grainMult >= 1.35 ? "red" : "green") + "'>" + grainMult.toFixed(2) + "x</span> ｜ 现钱 <span class='gold'>" + LS.State.fmtWen(p.wen) + "</span> ｜ 银票 <span class='green'>" + LS.State.fmtWen(p.bankWen || 0) + "</span></span>" +
+            collapseBtn + "</div>";
+        }
 
-        if (this.wbCollapsed) return;
+        if (isCollapsed) return;
 
         if (curTab === "jobs") {
           var jobs = LS.Events.getAvailableJobs(p);
@@ -694,12 +738,15 @@
           var foodDesc = atMessHall
             ? ("本派公厨管饱 (个人0文 / 公库-" + Math.max(5, Math.round(12 * grainMult)) + "文)")
             : (LS.State.fmtWen(dailyFood) + (p.seekingLivelihood ? (" (谋生破庙节流 · 半饱杂糠" + halfFood + "文)") : ""));
-          body.innerHTML =
-            "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>当前地界：<span class='gold'>" + esc(LS.World.getZoneTitle(p.x, p.y, p.z)) + "</span>" +
-            (dis ? ("（正逢<span class='red'>【" + esc(dis.name) + "】</span>）") : "") +
-            " ｜ 实时粮价：<span class='" + (grainMult >= 1.35 ? "red" : "gold") + "'>" + grainMult.toFixed(2) + "x</span>" +
-            " ｜ 今日食宿预估：<span class='gold'>" + foodDesc + "</span>：</div>" +
-            "<div class='wb-grid'>" + jobCards + "</div>";
+          var summaryLine = mobile
+            ? ("<div class='muted' style='font-size:11.5px;margin-bottom:6px'>实时粮价：<span class='" + (grainMult >= 1.35 ? "red" : "gold") + "'>" + grainMult.toFixed(2) + "x</span>" +
+               (dis ? (" · <span class='red'>【" + esc(dis.name) + "】</span>") : "") +
+               " ｜ 今日食宿预估：<span class='gold'>" + foodDesc + "</span></div>")
+            : ("<div class='muted' style='font-size:11.5px;margin-bottom:6px'>当前地界：<span class='gold'>" + esc(LS.World.getZoneTitle(p.x, p.y, p.z)) + "</span>" +
+               (dis ? ("（正逢<span class='red'>【" + esc(dis.name) + "】</span>）") : "") +
+               " ｜ 实时粮价：<span class='" + (grainMult >= 1.35 ? "red" : "gold") + "'>" + grainMult.toFixed(2) + "x</span>" +
+               " ｜ 今日食宿预估：<span class='gold'>" + foodDesc + "</span>：</div>");
+          body.innerHTML = summaryLine + "<div class='wb-grid'>" + jobCards + "</div>";
           return;
         }
 
@@ -823,14 +870,21 @@
         return;
       }
 
-      head.innerHTML =
-        "<div style='display:flex;align-items:center;gap:6px;flex-wrap:wrap'><span class='gold' style='font-weight:700'>【" + esc(intentMeta.name) + "行事台】</span>" +
-        liveBadgeHtml +
-        "<span class='muted' style='font-size:11.5px'>" + esc(intentMeta.desc) + "</span></div>" +
-        "<div style='display:flex;align-items:center;gap:8px'>" +
-        "<span class='muted' style='font-size:11px'>粮价 " + grainMult.toFixed(2) + "x ｜ 现钱 <span class='gold'>" + LS.State.fmtWen(p.wen) + "</span></span>" +
-        collapseBtn + "</div>";
-      if (this.wbCollapsed) return;
+      if (mobile) {
+        head.innerHTML =
+          "<div style='display:flex;justify-content:space-between;align-items:center;width:100%'>" +
+          "<div><span class='gold' style='font-weight:700'>【" + esc(intentMeta.name) + "行事台】</span>" + liveBadgeHtml + "</div>" +
+          "<span class='muted' style='font-size:11px'>粮价 " + grainMult.toFixed(2) + "x</span></div>";
+      } else {
+        head.innerHTML =
+          "<div style='display:flex;align-items:center;gap:6px;flex-wrap:wrap'><span class='gold' style='font-weight:700'>【" + esc(intentMeta.name) + "行事台】</span>" +
+          liveBadgeHtml +
+          "<span class='muted' style='font-size:11.5px'>" + esc(intentMeta.desc) + "</span></div>" +
+          "<div style='display:flex;align-items:center;gap:8px'>" +
+          "<span class='muted' style='font-size:11px'>粮价 " + grainMult.toFixed(2) + "x ｜ 现钱 <span class='gold'>" + LS.State.fmtWen(p.wen) + "</span></span>" +
+          collapseBtn + "</div>";
+      }
+      if (isCollapsed) return;
 
       if (p.intent === "martial") {
         var trainOpts = [{ id: "auto", name: "随心演武（主修成名技+偶发切磋）" }, { id: "solo", name: "闭门苦修（谢绝同格切磋）" }]

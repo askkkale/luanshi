@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>乱世 · 纯文字沙盒挂机模拟器 (EA v2.0.1 洛州界)</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=2.0.1_5" />
 </head>
 <body data-mobile-screen="jianghu">
   <header class="topbar">
     <div class="brand">
       <span class="brand-title">乱世</span>
-      <span class="brand-sub">EA v2.0.1 · 洛州界·模块化架构 &amp; 移动端四主屏适配</span>
+      <span class="brand-sub">EA v2.0.1 · 洛州界·模块化架构 &amp; 移动端五主屏适配</span>
     </div>
     <div id="world-banner" class="world-banner">加载乱世时间线...</div>
     <div class="top-actions">
@@ -52,8 +52,9 @@
       </div>
       <div id="log-stream" class="log-stream"></div>
 
-      <!-- 中栏下半区（蓝线以下）：随挂机意图联动的日常营生/商行/拍卖/修炼工作台 -->
+      <!-- 中栏下半区（蓝线以下，手机端独立为【行事】全屏主屏）：随挂机意图联动的日常营生/商行/拍卖/修炼工作台 -->
       <div id="workbench-wrap" class="workbench-wrap">
+        <div id="mobile-intent-bar" class="mobile-intent-bar"></div>
         <div id="workbench-head" class="workbench-head"></div>
         <div id="workbench-body" class="workbench-body"></div>
       </div>
@@ -89,11 +90,15 @@
     </section>
   </main>
 
-  <!-- 移动端底部 App 式四主屏导航栏（电脑端隐藏） -->
+  <!-- 移动端底部 App 式五主屏导航栏（电脑端隐藏） -->
   <nav id="mobile-nav" class="mobile-nav">
     <button class="mnav-btn active" data-screen="jianghu" onclick="LS.UI.setMobileScreen('jianghu')">
       <span class="mnav-title">江湖</span>
-      <small id="mnav-sub-jianghu" class="mnav-sub">日志·营生</small>
+      <small id="mnav-sub-jianghu" class="mnav-sub">日志风闻</small>
+    </button>
+    <button class="mnav-btn" data-screen="work" onclick="LS.UI.setMobileScreen('work')">
+      <span class="mnav-title">行事</span>
+      <small id="mnav-sub-work" class="mnav-sub">意图·营生</small>
     </button>
     <button class="mnav-btn" data-screen="map" onclick="LS.UI.setMobileScreen('map')">
       <span class="mnav-title">舆图</span>
@@ -101,7 +106,7 @@
     </button>
     <button class="mnav-btn" data-screen="world" onclick="LS.UI.setMobileScreen('world')">
       <span class="mnav-title">众生 <em id="mnav-npc-badge" class="mnav-badge">0</em></span>
-      <small class="mnav-sub">交互·势力</small>
+      <small class="mnav-sub">同格·势力</small>
     </button>
     <button class="mnav-btn" data-screen="char" onclick="LS.UI.setMobileScreen('char')">
       <span class="mnav-title">命盘 <em id="mnav-char-dot" class="mnav-dot hidden"></em></span>
@@ -121,28 +126,28 @@
   </div>
 
   <!-- 严格按模块化依赖顺序引入脚本，零 ES6 import/export -->
-  <script src="js/data/world_data.js"></script>
-  <script src="js/data/martial_data.js"></script>
-  <script src="js/data/economy_data.js"></script>
-  <script src="js/core/state.js"></script>
-  <script src="js/core/actor.js"></script>
-  <script src="js/core/check.js"></script>
-  <script src="js/world/space.js"></script>
-  <script src="js/world/factions.js"></script>
-  <script src="js/world/dungeons.js"></script>
-  <script src="js/world/clock.js"></script>
-  <script src="js/economy/living.js"></script>
-  <script src="js/economy/jobs.js"></script>
-  <script src="js/economy/commerce.js"></script>
-  <script src="js/economy/services.js"></script>
-  <script src="js/economy/industry.js"></script>
-  <script src="js/combat/duel.js"></script>
-  <script src="js/combat/physiology.js"></script>
-  <script src="js/combat/actions.js"></script>
-  <script src="js/ai/brain.js"></script>
-  <script src="js/ai/deduction.js"></script>
-  <script src="js/ui/ui_panels.js"></script>
-  <script src="js/ui/ui_modals.js"></script>
-  <script src="js/ui/dev.js"></script>
+  <script src="js/data/world_data.js?v=2.0.1_5"></script>
+  <script src="js/data/martial_data.js?v=2.0.1_5"></script>
+  <script src="js/data/economy_data.js?v=2.0.1_5"></script>
+  <script src="js/core/state.js?v=2.0.1_5"></script>
+  <script src="js/core/actor.js?v=2.0.1_5"></script>
+  <script src="js/core/check.js?v=2.0.1_5"></script>
+  <script src="js/world/space.js?v=2.0.1_5"></script>
+  <script src="js/world/factions.js?v=2.0.1_5"></script>
+  <script src="js/world/dungeons.js?v=2.0.1_5"></script>
+  <script src="js/world/clock.js?v=2.0.1_5"></script>
+  <script src="js/economy/living.js?v=2.0.1_5"></script>
+  <script src="js/economy/jobs.js?v=2.0.1_5"></script>
+  <script src="js/economy/commerce.js?v=2.0.1_5"></script>
+  <script src="js/economy/services.js?v=2.0.1_5"></script>
+  <script src="js/economy/industry.js?v=2.0.1_5"></script>
+  <script src="js/combat/duel.js?v=2.0.1_5"></script>
+  <script src="js/combat/physiology.js?v=2.0.1_5"></script>
+  <script src="js/combat/actions.js?v=2.0.1_5"></script>
+  <script src="js/ai/brain.js?v=2.0.1_5"></script>
+  <script src="js/ai/deduction.js?v=2.0.1_5"></script>
+  <script src="js/ui/ui_panels.js?v=2.0.1_5"></script>
+  <script src="js/ui/ui_modals.js?v=2.0.1_5"></script>
+  <script src="js/ui/dev.js?v=2.0.1_5"></script>
 </body>
 </html>
