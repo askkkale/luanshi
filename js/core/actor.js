@@ -1,0 +1,1195 @@
+(function (LS) {
+  "use strict";
+
+  LS.State = LS.State || {};
+
+  LS.extend(LS.State, {
+    // =========================================================================
+    // 1. 识字文理熟练度系统（literacyExp -> 0.0% ~ 100.0%）
+    // =========================================================================
+    getLiteracyPct: function (actor) {
+      if (!actor) return 0;
+      var exp = Math.max(0, Number(actor.literacyExp) || 0);
+      var tiers = LS.Data.LITERACY_TIERS;
+      var rem = exp;
+      for (var i = 0; i < tiers.length; i++) {
+        var t = tiers[i];
+        var spanPct = t.maxPct - t.minPct;
+        if (rem <= t.expSpan) {
+          var pct = t.minPct + (rem / t.expSpan) * spanPct;
+          return Math.round(this.clamp(pct, 0, 100) * 10) / 10;
+        }
+        rem -= t.expSpan;
+      }
+      return 100.0;
+    },
+
+    literacyPctToExp: function (targetPct) {
+      var p = this.clamp(Number(targetPct) || 0, 0, 100);
+      var tiers = LS.Data.LITERACY_TIERS;
+      var sum = 0;
+      for (var i = 0; i < tiers.length; i++) {
+        var t = tiers[i];
+        if (p <= t.maxPct) {
+          var ratio = (p - t.minPct) / Math.max(1, t.maxPct - t.minPct);
+          return Math.round(sum + ratio * t.expSpan);
+        }
+        sum += t.expSpan;
+      }
+      return sum;
+    },
+
+    getLiteracyTitle: function (pct) {
+      if (pct >= 90) return "大儒宿学";
+      if (pct >= 70) return "博通经史";
+      if (pct >= 40) return "通晓文理";
+      if (pct >= 10) return "粗识字墨";
+      return "目不识丁";
+    },
+
+    addLiteracyExp: function (actor, deltaExp, maxCapPct) {
+      if (!actor || deltaExp <= 0) return { prevPct: 0, nextPct: 0, gained: 0 };
+      var prevPct = this.getLiteracyPct(actor);
+      var capPct = maxCapPct !== undefined ? maxCapPct : 100;
+      if (prevPct >= capPct) return { prevPct: prevPct, nextPct: prevPct, gained: 0 };
+      var capExp = this.literacyPctToExp(capPct);
+      actor.literacyExp = Math.min(capExp, Math.max(0, (actor.literacyExp || 0) + deltaExp));
+      var nextPct = this.getLiteracyPct(actor);
+      return { prevPct: prevPct, nextPct: nextPct, gained: Math.round((nextPct - prevPct) * 10) / 10 };
+    },
+
+    // =========================================================================
+    // 2. 太吾九品秘籍参悟与三段后天天赋加成（同系只取最高一本，不叠加）
+    // =========================================================================
+    getBookState: function (actor, manualId) {
+      if (!actor) return null;
+      if (!actor.bookProgress) actor.bookProgress = {};
+      return actor.bookProgress[manualId] || null;
+    },
+
+    getBookPct: function (actor, manualId) {
+      var st = this.getBookState(actor, manualId);
+      if (!st) return 0;
+      var meta = LS.Data.getManualMeta(manualId);
+      if (!meta) return 0;
+      var rule = LS.Data.getGradeRule(meta.grade);
+      return Math.round(this.clamp((st.exp / rule.expCap) * 100, 0, 100) * 10) / 10;
+    },
+
+    getBookSelfMaxPct: function (actor, manualMeta) {
+      if (!actor || !manualMeta) return 25;
+      var rule = LS.Data.getGradeRule(manualMeta.grade);
+      var intVal = (actor.attrs && actor.attrs.int) ? actor.attrs.int : 30;
+      if (intVal >= rule.intReq) return 100;
+      return this.clamp(Math.round(100 - (rule.intReq - intVal) * 1.5), 25, 99);
+    },
+
+    getBookUnlockedBonus: function (actor, manualMeta) {
+      if (!actor || !manualMeta) return 0;
+      var pct = this.getBookPct(actor, manualMeta.id);
+      var rule = LS.Data.getGradeRule(manualMeta.grade);
+      if (pct >= 100) return rule.bonuses[2];
+      if (pct >= 70) return rule.bonuses[1];
+      if (pct >= 30) return rule.bonuses[0];
+      return 0;
+    },
+
+    getBestBookBonus: function (actor, skillId) {
+      if (!actor || !actor.bookProgress) return 0;
+      var best = 0;
+      var keys = Object.keys(actor.bookProgress);
+      for (var i = 0; i < keys.length; i++) {
+        var meta = LS.Data.getManualMeta(keys[i]);
+        if (meta && meta.skill === skillId) {
+          var b = this.getBookUnlockedBonus(actor, meta);
+          if (b > best) best = b;
+        }
+      }
+      return best;
+    },
+
+    getTotalAptitude: function (actor, skillId) {
+      if (!actor || !actor.skills || !actor.skills[skillId]) return 20;
+      var innate = actor.skills[skillId].apt || 20;
+      if (LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1) {
+        return innate + this.getBestBookBonus(actor, skillId);
+      }
+      return innate;
+    },
+
+    getEffectiveSkillCap: function (actor, skillId) {
+      if (!actor || !actor.skills || !actor.skills[skillId]) return 40;
+      var isMartial = LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1;
+      if (!isMartial) {
+        var baseCap = this.clamp(Math.floor((actor.skills[skillId].apt || 30) * 2.4), 60, 220);
+        return actor.age < 16 ? Math.min(baseCap, 20 + Math.max(0, actor.age - 8) * 10) : baseCap;
+      }
+      var totalApt = this.getTotalAptitude(actor, skillId);
+      var aptCap = Math.min(220, Math.floor(totalApt * 1.5));
+      var ageCap = actor.age < 16 ? (20 + Math.max(0, actor.age - 8) * 10) : 220;
+      return Math.min(aptCap, ageCap);
+    },
+
+    getSkillExpReq: function (lv) {
+      var L = Math.max(0, Math.floor(lv || 0));
+      return 25 + Math.floor(1.8 * L) + Math.floor((L * L) / 18);
+    },
+
+    acquireManual: function (actor, manualMeta, opts) {
+      if (!actor || !manualMeta) return { added: false, label: "" };
+      if (!actor.bookProgress) actor.bookProgress = {};
+      if (!actor.manuals) actor.manuals = [];
+      var already = !!actor.bookProgress[manualMeta.id];
+      var rule = LS.Data.getGradeRule(manualMeta.grade);
+      if (!already) {
+        var initExp = (opts && opts.initPct) ? Math.round(rule.expCap * (opts.initPct / 100)) : 0;
+        actor.bookProgress[manualMeta.id] = {
+          exp: initExp,
+          stolen: !!(opts && opts.stolen),
+          secretTaught: !!(opts && opts.secretTaught)
+        };
+        if (actor.manuals.indexOf(manualMeta.name) === -1) {
+          actor.manuals.push(manualMeta.name);
+        }
+      } else if (opts && opts.initPct) {
+        var targetExp = Math.round(rule.expCap * (opts.initPct / 100));
+        if (actor.bookProgress[manualMeta.id].exp < targetExp) {
+          actor.bookProgress[manualMeta.id].exp = targetExp;
+        }
+      }
+      if (manualMeta.evil && !already) {
+        actor.hidden.karma = this.clamp(actor.hidden.karma + 3, 0, 200);
+        actor.hidden.sensitivity = this.clamp(actor.hidden.sensitivity + 2, 0, 100);
+      }
+      if (manualMeta.poison && !actor.weaponPoison && this.getBookPct(actor, manualMeta.id) >= 30) {
+        actor.weaponPoison = manualMeta.poison;
+      }
+      return { added: !already, label: manualMeta.name, gain: 0 };
+    },
+
+    addBookExp: function (actor, manualMeta, deltaExp, maxCapPct) {
+      if (!actor || !manualMeta || deltaExp <= 0) return { prevPct: 0, nextPct: 0, stageUnlocked: "" };
+      if (!actor.bookProgress || !actor.bookProgress[manualMeta.id]) {
+        this.acquireManual(actor, manualMeta);
+      }
+      var rule = LS.Data.getGradeRule(manualMeta.grade);
+      var st = actor.bookProgress[manualMeta.id];
+      var prevPct = this.getBookPct(actor, manualMeta.id);
+      var capPct = maxCapPct !== undefined ? this.clamp(maxCapPct, 0, 100) : 100;
+      if (prevPct >= capPct) return { prevPct: prevPct, nextPct: prevPct, stageUnlocked: "" };
+      var capExp = Math.round(rule.expCap * (capPct / 100));
+      st.exp = Math.min(capExp, st.exp + Math.round(deltaExp));
+      var nextPct = this.getBookPct(actor, manualMeta.id);
+      var stageUnlocked = "";
+      if (prevPct < 30 && nextPct >= 30) stageUnlocked = "入门篇(+" + rule.bonuses[0] + "天赋)";
+      else if (prevPct < 70 && nextPct >= 70) stageUnlocked = "精义篇(+" + rule.bonuses[1] + "天赋)";
+      else if (prevPct < 100 && nextPct >= 100) stageUnlocked = "化境篇(+" + rule.bonuses[2] + "天赋)";
+      if (manualMeta.poison && !actor.weaponPoison && nextPct >= 30) {
+        actor.weaponPoison = manualMeta.poison;
+      }
+      return { prevPct: prevPct, nextPct: nextPct, stageUnlocked: stageUnlocked };
+    },
+
+    // =========================================================================
+    // 3. 统一兵甲原子替换接口（彻底根除 weaponId / weaponName 错位 Bug）
+    // =========================================================================
+    equipWeapon: function (actor, weaponMetaOrId, customName, customBonus) {
+      if (!actor) return;
+      var meta = typeof weaponMetaOrId === "string" ? LS.Data.getWeaponMeta(weaponMetaOrId) : weaponMetaOrId;
+      if (!meta) meta = LS.Data.WEAPONS[0];
+      actor.weaponId = meta.id;
+      actor.weaponName = customName || meta.name;
+      actor.weaponBonus = customBonus !== undefined ? customBonus : meta.power;
+      actor.weaponDur = 100;
+    },
+
+    equipArmor: function (actor, armorMetaOrId, customName, customBonus) {
+      if (!actor) return;
+      var meta = typeof armorMetaOrId === "string" ? LS.Data.getArmorMeta(armorMetaOrId) : armorMetaOrId;
+      if (!meta) meta = LS.Data.ARMORS[0];
+      actor.armorId = meta.id;
+      actor.armorName = customName || meta.name;
+      actor.armorBonus = customBonus !== undefined ? customBonus : meta.def;
+      actor.armorDur = 100;
+    },
+
+    // =========================================================================
+    // 4. 五人同道队伍系统（玩家与NPC同权，每队上限5人含队长）
+    // =========================================================================
+    getPartyLeader: function (actor) {
+      if (!actor) return null;
+      if (!actor.partyLeaderId) return actor;
+      var ld = this.findActor(actor.partyLeaderId);
+      if (!ld || !ld.alive) {
+        actor.partyLeaderId = null;
+        return actor;
+      }
+      return ld;
+    },
+
+    getPartyMembers: function (actor, includeLeader) {
+      var ld = this.getPartyLeader(actor);
+      if (!ld) return [];
+      var list = includeLeader ? [ld] : [];
+      var ids = ld.partyMembers || [];
+      var cleanIds = [];
+      for (var i = 0; i < ids.length; i++) {
+        var m = this.findActor(ids[i]);
+        if (m && m.alive && m.id !== ld.id && m.partyLeaderId === ld.id) {
+          cleanIds.push(m.id);
+          list.push(m);
+        }
+      }
+      ld.partyMembers = cleanIds;
+      return list;
+    },
+
+    joinParty: function (leader, member, roleLabel, wageWen) {
+      if (!leader || !member || leader.id === member.id || !leader.alive || !member.alive) return false;
+      var trueLeader = this.getPartyLeader(leader);
+      var current = this.getPartyMembers(trueLeader, true);
+      if (current.length >= 5) return false;
+      if (member.partyLeaderId === trueLeader.id) return true;
+      if (member.partyLeaderId) this.leaveParty(member);
+      if (member.partyMembers && member.partyMembers.length) {
+        var self = this;
+        member.partyMembers.slice().forEach(function (cid) {
+          var cm = self.findActor(cid);
+          if (cm) cm.partyLeaderId = null;
+        });
+        member.partyMembers = [];
+      }
+      if (!trueLeader.partyMembers) trueLeader.partyMembers = [];
+      trueLeader.partyMembers.push(member.id);
+      member.partyLeaderId = trueLeader.id;
+      member.partyRole = roleLabel || "同道";
+      member.partyWageWen = wageWen || 0;
+      member.x = trueLeader.x;
+      member.y = trueLeader.y;
+      member.z = trueLeader.z;
+      return true;
+    },
+
+    leaveParty: function (member) {
+      if (!member || !member.partyLeaderId) return false;
+      var ld = this.findActor(member.partyLeaderId);
+      if (ld && ld.partyMembers) {
+        var idx = ld.partyMembers.indexOf(member.id);
+        if (idx !== -1) ld.partyMembers.splice(idx, 1);
+      }
+      member.partyLeaderId = null;
+      member.partyRole = "";
+      member.partyWageWen = 0;
+      return true;
+    },
+
+    syncPartyPosition: function (leader) {
+      if (!leader || !leader.alive || !leader.partyMembers || !leader.partyMembers.length) return;
+      var mems = this.getPartyMembers(leader, false);
+      mems.forEach(function (m) {
+        m.x = leader.x;
+        m.y = leader.y;
+        m.z = leader.z;
+      });
+    },
+
+    canBeLovers: function (a, b) {
+      if (!a || !b || a.id === b.id) return false;
+      if (a.age < 16 || b.age < 16) return false;
+      var sameSex = a.gender === b.gender;
+      var okA = a.orientation === "双性恋" || (sameSex ? a.orientation === "同性恋" : a.orientation === "异性恋");
+      var okB = b.orientation === "双性恋" || (sameSex ? b.orientation === "同性恋" : b.orientation === "异性恋");
+      return okA && okB;
+    },
+
+    pruneRelLedger: function (actor) {
+      if (!actor || !actor.relLedger) return;
+      var s = this.current;
+      var keys = Object.keys(actor.relLedger);
+      for (var i = 0; i < keys.length; i++) {
+        var rid = keys[i];
+        var r = actor.relLedger[rid];
+        if (!r) { delete actor.relLedger[rid]; continue; }
+        var isZero = (r.favor || 0) === 0 && (r.hatred || 0) === 0 && (r.fear || 0) === 0 && (r.grace || 0) === 0 && !r.title;
+        if (isZero) {
+          delete actor.relLedger[rid];
+          continue;
+        }
+        if (s) {
+          var ref = this.findActor(rid);
+          var isDead = !ref || !ref.alive;
+          var keepTitle = r.title && (r.title.indexOf("亲") !== -1 || r.title.indexOf("伴侣") !== -1 || r.title.indexOf("师") !== -1 || r.title.indexOf("徒") !== -1 || r.title.indexOf("仇") !== -1 || r.title.indexOf("孽缘") !== -1 || r.title.indexOf("子") !== -1 || r.title.indexOf("父") !== -1 || r.title.indexOf("母") !== -1);
+          if (isDead && !keepTitle && (r.hatred || 0) < 50 && (r.favor || 0) < 60) {
+            delete actor.relLedger[rid];
+          }
+        }
+      }
+    },
+
+    // 创建角色（玩家与后台所有具名NPC完全同构，含性别、现实性取向、三槽熟练度底座）
+    createActor: function (id, age, isPlayer, rolePreset, forcedGender) {
+      var randInt = this.randInt;
+      var clamp = this.clamp;
+      var pick = this.pick;
+      var D = LS.Data;
+      var actualAge = age !== undefined && age !== null ? age : 16;
+      var isMinor = actualAge < 16;
+      var origin = pick(D.ORIGINS);
+      var gender = forcedGender || (Math.random() < 0.5 ? "男" : "女");
+      var oRoll = Math.random();
+      var orientation = oRoll < 0.86 ? "异性恋" : (oRoll < 0.95 ? "双性恋" : "同性恋");
+      var useCommon = !rolePreset && (isMinor || Math.random() < 0.42);
+      var name;
+      if (rolePreset === "monk") {
+        gender = "男";
+        name = "释" + pick(D.MONK_NAMES);
+      } else if (gender === "女") {
+        name = pick(D.SURNAMES) + (useCommon ? pick(D.COMMON_FEMALE) : (pick(D.GIVEN_FEMALE_A) + pick(D.GIVEN_FEMALE_B)));
+      } else {
+        name = pick(D.SURNAMES) + (useCommon ? pick(D.COMMON_MALE) : (pick(D.GIVEN_MALE_A) + pick(D.GIVEN_MALE_B)));
+      }
+
+      var attrs = {};
+      D.ATTRS.forEach(function (a) {
+        var baseA = isMinor ? randInt(16, 58) : randInt(24, 76);
+        attrs[a.id] = baseA;
+      });
+
+      var curve = pick(["early", "steady", "late"]);
+      var ageYears = Math.max(0, actualAge - 16);
+      var ageCapMinor = isMinor ? (20 + Math.max(0, actualAge - 8) * 10) : 220;
+
+      var skills = {};
+      var skillExp = {};
+      D.SKILL_GROUPS.forEach(function (g) {
+        g.items.forEach(function (s) {
+          var apt = randInt(18, 92);
+          var isMartial = D.MARTIAL_ALL_SKILLS.indexOf(s.id) !== -1;
+          var baseLv = isMinor
+            ? randInt(0, Math.max(2, Math.floor(actualAge * 0.5)))
+            : ((origin.bonus[s.id] || 0) + randInt(0, 8));
+          if (ageYears > 0) {
+            baseLv += Math.round(ageYears * (apt / 190) * (Math.random() * 0.7 + 0.2));
+          }
+          var maxInit = isMartial ? Math.min(ageCapMinor, Math.floor(apt * 1.5)) : Math.min(ageCapMinor, 140);
+          skills[s.id] = { apt: apt, lv: clamp(baseLv, 0, maxInit) };
+          skillExp[s.id] = 0;
+        });
+      });
+
+      var initLitPct = isMinor
+        ? randInt(0, 12)
+        : (origin.title === "破落书生" ? randInt(32, 55) : (origin.title === "道观火工" || origin.title === "药铺杂役" ? randInt(12, 26) : randInt(0, 14)));
+      if (ageYears > 6 && !isPlayer) initLitPct = clamp(initLitPct + randInt(4, Math.min(35, ageYears)), 0, 85);
+
+      var wounds = {};
+      D.BODY_PARTS.forEach(function (bp) {
+        wounds[bp.id] = { ext: 0, int: 0 };
+      });
+
+      var poisons = {};
+      D.POISONS.forEach(function (p) {
+        poisons[p.id] = 0;
+      });
+
+      var hidden = {
+        luck: randInt(12, 90),
+        explore: randInt(20, 80),
+        discipline: randInt(20, 80),
+        social: randInt(20, 80),
+        kindness: randInt(20, 80),
+        greed: randInt(15, 85),
+        sensitivity: randInt(15, 75),
+        maxAge: clamp(54 + Math.round((attrs.bon + attrs.con) * 0.25) + randInt(-8, 14), 48, 98),
+        chronicProg: 0,
+        curve: curve,
+        affinity: randInt(1, 100),
+        karma: 0,
+        lecherCount: 0
+      };
+
+      var initW = isMinor ? D.WEAPONS[0] : (Math.random() < 0.35 ? pick(D.WEAPONS.slice(0, 8)) : D.WEAPONS[0]);
+      var initA = D.ARMORS[0];
+
+      var initWen = isMinor
+        ? randInt(15, 160)
+        : (randInt(origin.wen[0], origin.wen[1]) + (ageYears > 0 ? randInt(120, ageYears * 450) : 0));
+
+      var actor = {
+        id: id,
+        isPlayer: !!isPlayer,
+        alive: true,
+        name: name,
+        gender: gender,
+        orientation: orientation,
+        age: actualAge,
+        origin: isMinor ? "乱世少年" : origin.title,
+        roleTag: isMinor ? "江湖少年" : "",
+        outsideSect: "",
+        x: 0,
+        y: 0,
+        z: 0,
+        travel: null,
+        autoDest: null,
+        stamina: 100,
+        wen: initWen,
+        bankWen: 0,
+        silver: Math.floor(initWen / 1000),
+        lodging: "inn",
+        jobId: "auto",
+        trainFocus: "auto",
+        cartId: "cart_none",
+        cargo: {},
+        freeMealTick: 0,
+        wildForagedTick: 0,
+        seekingLivelihood: false,
+        monthDutyDays: 0,
+        busyTick: 0,
+        activeOverrideTag: "",
+        lastLivingStr: "",
+        literacyExp: this.literacyPctToExp(initLitPct),
+        fame: ageYears > 8 ? randInt(0, ageYears * 2) : 0,
+        infamy: 0,
+        bounty: 0,
+        stance: this.deriveStanceFromHidden(hidden, true),
+        factionId: null,
+        rank: isMinor ? "少年" : "散人",
+        rankLv: -1,
+        merit: 0,
+        contrib: 0,
+        troops: 0,
+        intent: isPlayer ? "wealth" : (isMinor ? pick(["martial", "wander", "survive"]) : pick(["martial", "wealth", "social", "wander", "power", "survive"])),
+        starveDays: 0,
+        weaponId: initW.id,
+        weaponName: initW.name,
+        weaponBonus: initW.power,
+        weaponDur: 100,
+        armorId: initA.id,
+        armorName: initA.name,
+        armorBonus: initA.def,
+        armorDur: 100,
+        weaponPoison: null,
+        partyLeaderId: null,
+        partyMembers: [],
+        partyRole: "",
+        partyWageWen: 0,
+        pregnancy: null,
+        birthParentId: null,
+        birthParentName: "",
+        secretKillerId: null,
+        adoptedById: null,
+        truthRevealed: false,
+        attrs: attrs,
+        skills: skills,
+        skillExp: skillExp,
+        bookProgress: {},
+        teachCd: {},
+        wounds: wounds,
+        poisons: poisons,
+        chronics: [],
+        traits: [],
+        manuals: [],
+        bag: isPlayer ? { hook: 1, torch: 1, salve: 1, wine: 1 } : {},
+        hidden: hidden,
+        lifeLedger: [],
+        relLedger: {}
+      };
+
+      // 按预设身份微调后台生态人物（掌门、长老、舵主、名医、术士、游侠）
+      if (rolePreset === "leader" || rolePreset === "branch_chief") {
+        var isHQLead = rolePreset === "leader";
+        actor.attrs.str = clamp(actor.attrs.str + 16, 48, 95);
+        actor.attrs.wil = clamp(actor.attrs.wil + 18, 52, 95);
+        actor.attrs.int = clamp(actor.attrs.int + 16, 55, 95);
+        actor.literacyExp = this.literacyPctToExp(isHQLead ? randInt(78, 95) : randInt(52, 72));
+        actor.skills.neigong.apt = clamp(actor.skills.neigong.apt + 18, 60, 95);
+        actor.skills.tongyu.lv = randInt(55, 95);
+        this.addWen(actor, isHQLead ? randInt(15000, 45000) : randInt(8000, 26000));
+        actor.bankWen = isHQLead ? randInt(25000, 80000) : randInt(12000, 40000);
+        actor.fame += isHQLead ? randInt(90, 220) : randInt(45, 110);
+        this.equipWeapon(actor, isHQLead ? pick(D.WEAPONS.slice(8)) : pick(D.WEAPONS.slice(1, 8)));
+        this.equipArmor(actor, isHQLead ? pick(D.ARMORS.slice(2, 4)) : D.ARMORS[1]);
+      } else if (rolePreset === "elder" || rolePreset === "inspector") {
+        actor.attrs.int = clamp(actor.attrs.int + 14, 52, 95);
+        actor.literacyExp = this.literacyPctToExp(randInt(68, 88));
+        actor.skills.neigong.apt = clamp(actor.skills.neigong.apt + 14, 55, 92);
+        actor.skills.tongyu.lv = randInt(38, 75);
+        this.addWen(actor, randInt(8000, 28000));
+        actor.bankWen = randInt(10000, 40000);
+        actor.fame += randInt(35, 110);
+        this.equipWeapon(actor, pick(D.WEAPONS.slice(1, 8)));
+        this.equipArmor(actor, D.ARMORS[1]);
+      } else if (rolePreset === "doctor") {
+        actor.roleTag = "坐堂名医";
+        actor.intent = "wealth";
+        actor.jobId = "master_doctor";
+        actor.skills.yishu.apt = randInt(78, 98);
+        actor.skills.yishu.lv = randInt(75, 120);
+        actor.literacyExp = this.literacyPctToExp(randInt(45, 72));
+        actor.hidden.kindness = clamp(actor.hidden.kindness + 18, 45, 95);
+        this.addWen(actor, randInt(12000, 38000));
+      } else if (rolePreset === "smith") {
+        actor.roleTag = "铸兵名匠";
+        actor.intent = "wealth";
+        actor.jobId = "master_smith";
+        actor.skills.duanzao.apt = randInt(78, 98);
+        actor.skills.duanzao.lv = randInt(72, 118);
+        this.addWen(actor, randInt(10000, 32000));
+      } else if (rolePreset === "seer") {
+        actor.roleTag = "隐世术士";
+        actor.skills.xuanshu.apt = randInt(75, 99);
+        actor.skills.xuanshu.lv = randInt(72, 110);
+        actor.attrs.int = clamp(actor.attrs.int + 18, 55, 96);
+        actor.literacyExp = this.literacyPctToExp(randInt(65, 92));
+        this.addWen(actor, randInt(9000, 30000));
+      } else if (rolePreset === "merchant" || rolePreset === "auto_merchant") {
+        actor.roleTag = "四方行商";
+        actor.rank = "四方行商";
+        actor.intent = "wealth";
+        actor.jobId = "auto_merchant";
+        actor.skills.shangjia.apt = randInt(70, 96);
+        actor.skills.shangjia.lv = randInt(45, 90);
+        actor.skills.koucai.lv = Math.max(actor.skills.koucai.lv, randInt(32, 68));
+        actor.cartId = Math.random() < 0.55 ? "cart_mule" : "cart_barrow";
+        this.addWen(actor, randInt(1200, 2800));
+        actor.bankWen = randInt(800, 2600);
+      } else if (rolePreset === "charlatan") {
+        actor.roleTag = "江湖术医";
+        actor.skills.yishu.lv = randInt(6, 24);
+        actor.skills.xuanshu.lv = randInt(6, 24);
+        actor.skills.koucai.lv = randInt(48, 85);
+        actor.hidden.kindness = randInt(15, 45);
+      } else if (rolePreset === "child") {
+        actor.roleTag = pick(["流民孤童", "市井小童", "药铺学徒"]);
+        actor.rank = actor.roleTag;
+      } else if (!isPlayer && !isMinor) {
+        if (Math.random() < 0.25) {
+          var lowPool = D.MANUALS.filter(function (m) { return m.grade >= 7; });
+          if (lowPool.length) this.acquireManual(actor, pick(lowPool), { initPct: randInt(25, 85) });
+        }
+        if (actor.skills.shangjia.lv >= 35 && Math.random() < 0.35) {
+          this.addWen(actor, randInt(15000, 60000));
+          actor.cartId = "cart_mule";
+        }
+      }
+
+      if (LS.Events && LS.Events.refreshResultTraits) {
+        LS.Events.refreshResultTraits(actor);
+      }
+      return actor;
+    },
+
+    deriveStanceFromHidden: function (h, initial) {
+      if (h.kindness <= 24 && h.discipline <= 42) return "唯我";
+      if (h.kindness <= 28 && h.explore >= 62) return "叛逆";
+      if (h.kindness >= 74 && h.discipline >= 62) return "刚正";
+      if (h.kindness >= 70) return "仁厚";
+      if (h.discipline <= 24 && h.explore >= 68) return "叛逆";
+      if (h.discipline >= 76 && h.kindness >= 48) return "刚正";
+      return initial ? this.pick(LS.Data.STANCES) : "中庸";
+    },
+
+    recordLife: function (actor, text, drift, isMajor) {
+      if (!actor || !actor.alive) return;
+      var clamp = this.clamp;
+      var s = this.current;
+      var dateStr = this.formatDate(s);
+
+      if (drift) {
+        var h = actor.hidden;
+        if (drift.explore) h.explore = clamp(h.explore + drift.explore, 0, 100);
+        if (drift.discipline) h.discipline = clamp(h.discipline + drift.discipline, 0, 100);
+        if (drift.social) h.social = clamp(h.social + drift.social, 0, 100);
+        if (drift.kindness) h.kindness = clamp(h.kindness + drift.kindness, 0, 100);
+        if (drift.sensitivity) h.sensitivity = clamp(h.sensitivity + drift.sensitivity, 0, 100);
+        if (drift.luck) h.luck = clamp(h.luck + drift.luck, 1, 100);
+        if (drift.karma) h.karma = clamp(h.karma + drift.karma, 0, 200);
+
+        var nextStance = this.deriveStanceFromHidden(h, false);
+        if (nextStance !== "中庸" && nextStance !== actor.stance) {
+          var extreme =
+            h.kindness <= 22 || h.kindness >= 78 ||
+            h.discipline <= 20 || h.discipline >= 80 ||
+            (h.explore >= 78 && h.discipline <= 28);
+          if (extreme) {
+            var oldStance = actor.stance;
+            actor.stance = nextStance;
+            var flipMsg = "历经世事磨砺，心性暗移，表层立场由【" + oldStance + "】翻面为【" + nextStance + "】";
+            actor.lifeLedger.unshift({ tick: s ? s.tick : 1, date: dateStr, text: flipMsg, major: true });
+            if (actor.isPlayer) {
+              this.addLog("important", "【立场翻面】你" + flipMsg + "！");
+            }
+          }
+        }
+      }
+
+      if (text) {
+        actor.lifeLedger.unshift({
+          tick: s ? s.tick : 1,
+          date: dateStr,
+          text: text,
+          major: !!isMajor
+        });
+        var cap = actor.isPlayer ? 120 : 28;
+        if (actor.lifeLedger.length > cap) {
+          var kept = [];
+          for (var i = 0; i < actor.lifeLedger.length; i++) {
+            if (kept.length < cap || (actor.isPlayer && actor.lifeLedger[i].major && kept.length < 180)) {
+              kept.push(actor.lifeLedger[i]);
+            }
+          }
+          actor.lifeLedger = kept;
+        }
+      }
+    },
+
+    getRel: function (actor, targetId, targetName) {
+      if (!actor.relLedger[targetId]) {
+        actor.relLedger[targetId] = {
+          id: targetId,
+          name: targetName || "无名氏",
+          favor: 0,
+          hatred: 0,
+          fear: 0,
+          grace: 0,
+          title: ""
+        };
+      } else if (targetName) {
+        actor.relLedger[targetId].name = targetName;
+      }
+      return actor.relLedger[targetId];
+    },
+
+    adjustRel: function (actor, target, delta, newTitle) {
+      if (!actor || !target || actor.id === target.id) return;
+      var clamp = this.clamp;
+      var r = this.getRel(actor, target.id, target.name);
+      if (delta.favor) r.favor = clamp(r.favor + delta.favor, -100, 100);
+      if (delta.hatred) r.hatred = clamp(r.hatred + delta.hatred, 0, 150);
+      if (delta.fear) r.fear = clamp(r.fear + delta.fear, 0, 100);
+      if (delta.grace) r.grace = clamp(r.grace + delta.grace, 0, 100);
+      if (newTitle) r.title = newTitle;
+      if (!r.title && r.hatred >= 65) r.title = "死仇";
+      else if (r.title === "死仇" && r.hatred < 30) r.title = "";
+    },
+
+    gainSkillExp: function (actor, skillId, rawExp) {
+      if (!actor || !actor.skills || !actor.skills[skillId] || rawExp <= 0) return { expAdded: 0, lvGained: 0, capped: false };
+      var sk = actor.skills[skillId];
+      var cap = this.getEffectiveSkillCap(actor, skillId);
+      if (sk.lv >= cap) return { expAdded: 0, lvGained: 0, capped: true };
+      if (!actor.skillExp) actor.skillExp = {};
+
+      var curveMult = 1.0;
+      if (actor.hidden.curve === "early") {
+        curveMult = actor.age < 24 ? 1.25 : (actor.age > 38 ? 0.80 : 1.0);
+      } else if (actor.hidden.curve === "late") {
+        curveMult = actor.age < 24 ? 0.75 : (actor.age > 32 ? 1.30 : 1.05);
+      } else {
+        curveMult = actor.age >= 45 ? 0.90 : 1.0;
+      }
+
+      var expAdded = Math.max(1, Math.round(rawExp * curveMult));
+      actor.skillExp[skillId] = (actor.skillExp[skillId] || 0) + expAdded;
+      var lvGained = 0;
+      while (sk.lv < cap) {
+        var req = this.getSkillExpReq(sk.lv);
+        if (actor.skillExp[skillId] >= req) {
+          actor.skillExp[skillId] -= req;
+          sk.lv += 1;
+          lvGained += 1;
+        } else {
+          break;
+        }
+      }
+      if (sk.lv >= cap) actor.skillExp[skillId] = 0;
+      return { expAdded: expAdded, lvGained: lvGained, capped: sk.lv >= cap };
+    },
+
+    gainSkill: function (actor, skillId, baseGain) {
+      var sk = actor && actor.skills ? actor.skills[skillId] : null;
+      if (!sk) return 0;
+      if (LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1) {
+        var totalApt = this.getTotalAptitude(actor, skillId);
+        var expVal = Math.max(8, Math.round(totalApt * 0.45 * Math.max(1, baseGain || 1)));
+        var res = this.gainSkillExp(actor, skillId, expVal);
+        return res.lvGained;
+      }
+      var cap = this.getEffectiveSkillCap(actor, skillId);
+      if (sk.lv >= cap) return 0;
+      var aptMult = 0.55 + (sk.apt / 100) * 0.75 + (actor.attrs.int / 240);
+      var gain = Math.max(1, Math.round((baseGain || 1) * aptMult));
+      var prev = sk.lv;
+      sk.lv = this.clamp(sk.lv + gain, 0, cap);
+      return sk.lv - prev;
+    },
+
+    learnManual: function (actor, manualObj, isFragment) {
+      if (!manualObj) return { added: false, gain: 0, label: "" };
+      return this.acquireManual(actor, manualObj, { initPct: isFragment ? 10 : 0 });
+    },
+
+    // 自动拼装死后《本纪》
+    generateBiography: function (actor, cause) {
+      var D = LS.Data;
+      var s = this.current;
+      var fac = this.getFaction(actor.factionId);
+      var bestSkillId = "quanzhang";
+      var bestLv = -1;
+      D.SKILL_GROUPS.forEach(function (g) {
+        g.items.forEach(function (it) {
+          if (actor.skills[it.id].lv > bestLv) {
+            bestLv = actor.skills[it.id].lv;
+            bestSkillId = it.id;
+          }
+        });
+      });
+
+      var traitBios = [];
+      D.RESULT_TRAITS.forEach(function (rt) {
+        if (actor.traits.indexOf(rt.name) !== -1) traitBios.push(rt.bio);
+      });
+
+      var relNotes = [];
+      Object.keys(actor.relLedger).forEach(function (rid) {
+        var r = actor.relLedger[rid];
+        if (r.title) relNotes.push("与【" + r.name + "】结为" + r.title);
+        else if (r.hatred >= 60) relNotes.push("与【" + r.name + "】结下血海深仇");
+        else if (r.favor >= 65) relNotes.push("与【" + r.name + "】引为莫逆之交");
+      });
+
+      var majorDeeds = actor.lifeLedger
+        .filter(function (e) { return e.major; })
+        .slice(0, 6)
+        .reverse()
+        .map(function (e) { return e.date + "，" + e.text; });
+
+      var p1 = "【" + actor.name + "】者，出身微末，本为乱世" + actor.origin + "。十六岁踏足红尘，秉持「" + actor.stance + "」之风。" +
+        (fac ? ("生前曾入【" + fac.name + "】，官居/位列「" + actor.rank + "」。") : "一生未受宗门庙堂羁绊，以布衣散人行于天地。");
+      var p2 = "其人尤擅「" + D.getSkillName(bestSkillId) + "」（造诣 " + bestLv + "）" +
+        (actor.manuals.length ? ("，兼修《" + actor.manuals.slice(0, 3).join("》《") + "》") : "") +
+        "。" + (traitBios.length ? ("时人观其一生：" + traitBios.join("，") + "。") : "平生行事低调内敛，未显奇癖。") +
+        "声望达 " + actor.fame + "，恶名累 " + actor.infamy + "。";
+      var p3 = majorDeeds.length
+        ? ("稽其生平要事：" + majorDeeds.join("；") + "。")
+        : "生平多在市井山野间奔波求存，随波逐流于烽火乱世。";
+      var p4 = (relNotes.length ? ("人际恩怨：" + relNotes.slice(0, 4).join("，") + "。") : "") +
+        this.formatDate(s) + "，因「" + cause + "」殒命于坐标 (" + actor.x + ", " + actor.y + ", " + actor.z + ")，享年 " + actor.age + " 岁。后人敛其遗物，立无主孤冢于荒烟之中。";
+
+      return [p1, p2, p3, p4].join("\n\n");
+    },
+
+    // 统一死亡与立冢逻辑（玩家与NPC共用）
+    killActor: function (actor, cause, killer) {
+      if (!actor || !actor.alive) return null;
+      var randInt = this.randInt;
+      var clamp = this.clamp;
+      var s = this.current;
+      actor.alive = false;
+      actor.travel = null;
+
+      if (killer && killer.alive) {
+        killer.hidden.karma = clamp(killer.hidden.karma + 12, 0, 200);
+        this.recordLife(killer, "手刃【" + actor.name + "】", { kindness: -6, sensitivity: 4, karma: 10 }, true);
+      }
+
+      this.recordLife(actor, "因「" + cause + "」身死道消", null, true);
+      var bio = this.generateBiography(actor, cause);
+
+      var grave = null;
+      this.syncMoney(actor);
+      var totalLeaveWen = actor.wen + (actor.bankWen || 0);
+
+      var partyAll = this.getPartyMembers(actor, true).filter(function (m) { return m.id !== actor.id && m.alive; });
+      if (actor.partyLeaderId) this.leaveParty(actor);
+      if (actor.partyMembers && actor.partyMembers.length) {
+        var selfRef = this;
+        actor.partyMembers.slice().forEach(function (cid) {
+          var cm = selfRef.findActor(cid);
+          if (cm) cm.partyLeaderId = null;
+        });
+        actor.partyMembers = [];
+      }
+
+      var inheritedBy = null;
+      if (partyAll.length > 0) {
+        inheritedBy = partyAll[0];
+        if (totalLeaveWen > 0) this.addWen(inheritedBy, totalLeaveWen);
+        if (actor.manuals && actor.manuals.length) {
+          actor.manuals.forEach(function (mName) {
+            var meta = LS.Data.getManualMeta(mName);
+            if (meta) LS.State.acquireManual(inheritedBy, meta);
+          });
+        }
+        if ((actor.weaponBonus || 0) > (inheritedBy.weaponBonus || 0)) {
+          this.equipWeapon(inheritedBy, actor.weaponId, actor.weaponName, actor.weaponBonus);
+        }
+        if (actor.bag) {
+          Object.keys(actor.bag).forEach(function (iid) {
+            if (actor.bag[iid] > 0) LS.State.addItem(inheritedBy, iid, actor.bag[iid]);
+          });
+        }
+        if (killer && killer.alive) {
+          partyAll.forEach(function (pm) {
+            LS.State.adjustRel(pm, killer, { hatred: 75, favor: -60 }, "血仇");
+          });
+        }
+        actor.wen = 0; actor.bankWen = 0; actor.silver = 0;
+        this.recordLife(inheritedBy, "收敛同道【" + actor.name + "】遗骨与全部遗物", { kindness: 2 }, true);
+        if (actor.isPlayer || inheritedBy.isPlayer) {
+          this.addLog("important", "【同道承遗】【" + actor.name + "】身陨，随身银钱、秘籍与兵甲尽由同道【" + inheritedBy.name + "】现场收敛承继！");
+        }
+      }
+
+      var actorPower = LS.Combat ? LS.Combat.calcPower(actor) : 30;
+      var worth = Math.floor(totalLeaveWen / 250) + (actor.manuals ? actor.manuals.length * 40 : 0) + (actor.fame || 0);
+      if ((!inheritedBy && (actor.isPlayer || actorPower >= 115 || worth >= 240)) || actor.isPlayer) {
+        var bestCombat = "quanzhang";
+        var bestVal = 0;
+        LS.Data.COMBAT_SKILLS.forEach(function (cid) {
+          if (actor.skills[cid].lv > bestVal) {
+            bestVal = actor.skills[cid].lv;
+            bestCombat = cid;
+          }
+        });
+
+        grave = {
+          id: "grave_" + s.tick + "_" + randInt(100, 999),
+          ownerId: actor.id,
+          name: actor.name,
+          origin: actor.origin,
+          isPlayerGen: actor.isPlayer ? s.gen : 0,
+          age: actor.age,
+          stance: actor.stance,
+          x: actor.x,
+          y: actor.y,
+          z: actor.isPlayer ? actor.z : -1,
+          isDungeon: !actor.isPlayer,
+          depth: 0,
+          maxDepth: 3,
+          deathDate: this.formatDate(s),
+          cause: cause,
+          wen: inheritedBy ? 0 : Math.max(0, totalLeaveWen),
+          silver: inheritedBy ? 0 : Math.floor(totalLeaveWen / 1000),
+          manuals: inheritedBy ? [] : actor.manuals.slice(0, 3),
+          bag: inheritedBy ? {} : JSON.parse(JSON.stringify(actor.bag || {})),
+          weaponId: actor.weaponId || "w_dagger",
+          weaponName: (!inheritedBy && actor.weaponBonus > 6) ? actor.weaponName : "",
+          weaponBonus: inheritedBy ? 0 : (actor.weaponBonus || 0),
+          echoSkill: bestCombat,
+          echoGain: Math.max(2, Math.round(bestVal * 0.15)),
+          bio: bio,
+          looted: !!inheritedBy,
+          lootedBy: inheritedBy ? inheritedBy.name : ""
+        };
+        s.graves.unshift(grave);
+        if (s.graves.length > 35) s.graves.length = 35;
+        if (grave.isDungeon && LS.World && LS.World.getSparseNode) {
+          var subNd = LS.World.getSparseNode(grave.x, grave.y, -1, true);
+          subNd.tombDungeonId = grave.id;
+        }
+        actor.wen = 0;
+        actor.bankWen = 0;
+        actor.silver = 0;
+      }
+
+      if (killer && killer.alive && !(actor.bounty >= 3)) {
+        var myRelK = this.getRel(killer, actor.id, actor.name);
+        if ((myRelK.hatred || 0) < 50) {
+          var bountyAdd = actor.rankLv >= 3 ? randInt(15, 45) : (actor.factionId ? randInt(8, 22) : randInt(3, 10));
+          killer.bounty = clamp((killer.bounty || 0) + bountyAdd, 0, 200);
+          if (LS.World && LS.World.getSparseNode) {
+            var crimeNd = LS.World.getSparseNode(actor.x, actor.y, 0, false);
+            if (crimeNd && crimeNd.security !== undefined) {
+              crimeNd.security = Math.max(20, crimeNd.security - 4);
+            }
+          }
+          if (killer.factionId) {
+            var kFac = this.getFaction(killer.factionId);
+            if (kFac && kFac.righteous && LS.World && LS.World.enforceSectDiscipline) {
+              LS.World.enforceSectDiscipline(killer, "无故滥杀【" + actor.name + "】", 2);
+            }
+          }
+        }
+      }
+
+      if (actor.factionId) {
+        var fac = this.getFaction(actor.factionId);
+        if (fac && fac.leaderId === actor.id) {
+          fac.leaderId = null;
+          if (LS.World && LS.World.electFactionLeader) {
+            LS.World.electFactionLeader(fac, "前任掌权者【" + actor.name + "】身死");
+          }
+        }
+      }
+
+      if (actor.isPlayer) {
+        if (LS.World && LS.World.setSpeed) LS.World.setSpeed(0);
+        this.addLog(
+          "important",
+          "【命陨立冢】第 " + s.gen + " 世【" + actor.name + "】因「" + cause + "」殒命于 (" + actor.x + "," + actor.y + "," + actor.z + ")，享年 " + actor.age + " 岁！原地已立无主遗冢。"
+        );
+        this.save();
+        if (LS.UI && LS.UI.showBiographyModal && grave) {
+          LS.UI.showBiographyModal(grave, true);
+        }
+      } else {
+        if (actor.rankLv >= 4 || (s.player && s.player.relLedger[actor.id])) {
+          this.addLog("world", "江湖传闻：【" + actor.name + "】（" + actor.rank + "）因「" + cause + "」身死于 (" + actor.x + "," + actor.y + "," + actor.z + ")。");
+        }
+        if (killer && killer.isPlayer && actor.age >= 24 && LS.Events && LS.Events.pushUrgent && Math.random() < 0.32) {
+          var childAge = randInt(2, 11);
+          LS.Events.pushUrgent({
+            type: "orphan_aftermath",
+            parentId: actor.id,
+            parentName: actor.name,
+            childAge: childAge,
+            x: actor.x,
+            y: actor.y,
+            z: actor.z,
+            title: "仇敌【" + actor.name + "】伏诛后遗下一名 " + childAge + " 岁幼童",
+            desc: "血战落幕，瓦砾旁蜷缩着一名约莫 " + childAge + " 岁的孩童，正是【" + actor.name + "】的骨肉。" +
+              (childAge <= 5 ? "孩童尚在懵懂之龄，只怯生生抓着衣角啼哭。" : "孩童眼中惊恐未褪，死死盯着你手中兵刃。"),
+            options: ["隐瞒身世收养膝下", "留些碎银托付乡邻寺庙", "拂袖离去任其自生自灭"]
+          });
+        }
+        this.replenishNpcPool();
+      }
+      return grave;
+    },
+
+    digGrave: function (actor, graveId) {
+      var s = this.current;
+      if (!actor || !actor.alive) return false;
+      var g = null;
+      for (var i = 0; i < s.graves.length; i++) {
+        if (s.graves[i].id === graveId && !s.graves[i].looted) {
+          g = s.graves[i];
+          break;
+        }
+      }
+      if (!g) return false;
+      if (g.x !== actor.x || g.y !== actor.y || g.z !== actor.z) return false;
+
+      g.looted = true;
+      g.lootedBy = actor.name;
+
+      var gains = [];
+      var graveWen = g.wen !== undefined ? g.wen : Math.round((g.silver || 0) * 1000);
+      if (graveWen > 0) {
+        this.addWen(actor, graveWen);
+        gains.push(this.fmtWen(graveWen));
+      }
+      if (g.manuals && g.manuals.length) {
+        g.manuals.forEach(function (mName) {
+          var cleanName = mName.replace("·残篇", "");
+          var meta = LS.Data.getManualMeta(cleanName);
+          if (meta) {
+            var res = LS.State.learnManual(actor, meta, mName.indexOf("残篇") !== -1);
+            gains.push("秘籍《" + res.label + "》");
+          }
+        });
+      }
+      if (g.weaponBonus > actor.weaponBonus) {
+        this.equipWeapon(actor, g.weaponId || "w_iron_sword", g.weaponName || "遗冢古兵", g.weaponBonus);
+        gains.push("兵刃【" + actor.weaponName + "(+" + g.weaponBonus + ")】");
+      }
+      if (g.bag) {
+        Object.keys(g.bag).forEach(function (itemId) {
+          var cnt = g.bag[itemId];
+          if (cnt > 0) {
+            LS.State.addItem(actor, itemId, cnt);
+            gains.push(LS.Data.getItemMeta(itemId).name + "×" + cnt);
+          }
+        });
+      }
+      var skGain = this.gainSkill(actor, g.echoSkill || "quanzhang", g.echoGain || 4);
+      gains.push(LS.Data.getSkillName(g.echoSkill || "quanzhang") + "余韵 +" + skGain);
+
+      if (!g.isPlayerGen) {
+        actor.infamy += 4;
+        actor.hidden.karma = this.clamp(actor.hidden.karma + 6, 0, 200);
+      }
+
+      var summary = "掘开【" + g.name + "】之无主遗冢，获：" + gains.join("、");
+      this.recordLife(actor, summary, { explore: 4, kindness: g.isPlayerGen ? 0 : -3 }, true);
+      if (actor.isPlayer) {
+        this.addLog("important", "【掘冢承遗】你在 (" + g.x + "," + g.y + "," + g.z + ") " + summary + "！");
+      }
+      this.save();
+      return true;
+    },
+
+    reincarnatePlayer: function (heirId) {
+      var s = this.current;
+      var oldPlayer = s.player;
+      s.gen += 1;
+      s.urgentBox = [];
+
+      var heir = heirId ? this.findActor(heirId) : null;
+      if (heir && heir.alive && !heir.isPlayer) {
+        var idx = s.npcs.indexOf(heir);
+        if (idx !== -1) s.npcs.splice(idx, 1);
+        heir.isPlayer = true;
+        if (heir.age < 16) {
+          heir.age = 16;
+          if (heir.rank === "少年" || heir.rank === "流民孤童" || heir.rank === "市井小童") {
+            heir.rank = heir.factionId ? LS.Data.RANKS[this.getFaction(heir.factionId).line][0].title : "散人";
+          }
+          heir.roleTag = "";
+        }
+        s.player = heir;
+        this.recordLife(heir, "承继先人【" + (oldPlayer ? oldPlayer.name : "故人") + "】遗志，执掌第 " + s.gen + " 世命途", null, true);
+        this.addLog(
+          "important",
+          "【薪火相传 · 第 " + s.gen + " 世】先人已矣，你正式接管【" + heir.name + "】（" + heir.age + "岁·" + heir.rank + "）于 (" + heir.x + "," + heir.y + "," + heir.z + ") 续写乱世！"
+        );
+      } else {
+        var nextPlayer = this.createActor("player_" + s.gen + "_" + s.tick, 16, true);
+        nextPlayer.x = this.randInt(-4, 4);
+        nextPlayer.y = this.randInt(-4, 4);
+        nextPlayer.z = 0;
+        s.player = nextPlayer;
+
+        var t = LS.World ? LS.World.getTerrainAt(nextPlayer.x, nextPlayer.y, 0) : { name: "乱世荒野" };
+        var unlooted = s.graves.filter(function (g) { return !g.looted; }).length;
+        this.recordLife(nextPlayer, "十六岁以" + nextPlayer.origin + "之身踏入乱世", null, true);
+        this.addLog(
+          "important",
+          "【轮回重开 · 第 " + s.gen + " 世】乱世岁月未曾停歇，16岁的" + nextPlayer.origin + "【" + nextPlayer.name +
+          "】于 (" + nextPlayer.x + "," + nextPlayer.y + ",0) " + t.name + "踏入江湖！（世间现存 " + unlooted + " 座未掘遗冢）"
+        );
+      }
+
+      this.save();
+      if (LS.UI && LS.UI.renderIntentBar) {
+        LS.UI.renderIntentBar();
+        LS.UI.renderAll();
+      }
+    },
+
+    recruitFromBasePop: function (actor) {
+      var randInt = this.randInt;
+      var clamp = this.clamp;
+      var pick = this.pick;
+      var s = this.current;
+      if (!actor || !actor.factionId) return false;
+      var fac = this.getFaction(actor.factionId);
+      if (!fac) return false;
+      if ((fac.basePop || 0) <= 50) {
+        if (actor.isPlayer) this.addLog("normal", "【" + fac.name + "】眼下外门丁口凋敝（仅余 " + (fac.basePop || 0) + " 人），暂难抽调良才。");
+        return false;
+      }
+      if (actor.rankLv < 2 && actor.merit < 20) {
+        if (actor.isPlayer) this.addLog("normal", "需至少位列执事/都尉或消耗 20 点功劳，方可自外门选拔良才。");
+        return false;
+      }
+      if (actor.rankLv < 2) actor.merit -= 20;
+      fac.basePop -= 1;
+      s.npcSeq = (s.npcSeq || 400) + 1;
+      var isYoung = Math.random() < 0.45;
+      var recruit = this.createActor("npc_" + s.npcSeq, isYoung ? randInt(12, 15) : randInt(16, 22), false, isYoung ? "child" : null);
+      recruit.attrs.bon = clamp(recruit.attrs.bon + randInt(12, 24), 52, 96);
+      recruit.attrs.int = clamp(recruit.attrs.int + randInt(8, 20), 48, 95);
+      var mainSk = pick(LS.Data.COMBAT_SKILLS);
+      recruit.skills[mainSk].apt = randInt(72, 98);
+      recruit.factionId = fac.id;
+      recruit.rankLv = 0;
+      recruit.rank = isYoung ? (fac.line === "court" ? "亲卫少年" : "内门剑童") : LS.Data.RANKS[fac.line][0].title;
+      recruit.roleTag = isYoung ? recruit.rank : "";
+      recruit.x = fac.x;
+      recruit.y = fac.y;
+      recruit.z = fac.z;
+      this.adjustRel(recruit, actor, { favor: 32, grace: 24 }, isYoung ? "师徒" : "同门");
+      this.adjustRel(actor, recruit, { favor: 25 }, isYoung ? "师徒" : "同门");
+      this.recordLife(recruit, "获【" + actor.name + "】慧眼识珠，自【" + fac.name + "】外门人海中提拔入室", { discipline: 4 }, true);
+      s.npcs.push(recruit);
+      if (actor.isPlayer) {
+        this.addLog(
+          "important",
+          "【外门选苗】你在【" + fac.name + "】演武场校阅外门弟子，物色出根骨奇佳的 " + recruit.age + " 岁苗子【" + recruit.name +
+          "】（根骨 " + recruit.attrs.bon + " · " + LS.Data.getSkillName(mainSk) + "资质 " + recruit.skills[mainSk].apt + "），正式录入门墙！"
+        );
+      }
+      return recruit;
+    },
+
+    replenishNpcPool: function () {
+      var randInt = this.randInt;
+      var pick = this.pick;
+      var s = this.current;
+      if (!s) return;
+      var aliveList = [];
+      var importantDead = [];
+      var pRel = s.player ? s.player.relLedger : {};
+      for (var i = 0; i < s.npcs.length; i++) {
+        var n = s.npcs[i];
+        if (n.alive) aliveList.push(n);
+        else if (pRel[n.id] && importantDead.length < 24) importantDead.push(n);
+      }
+      var merchantCount = aliveList.filter(function (x) { return x.roleTag === "四方行商"; }).length;
+      var marketHubs = [
+        { x: 0, y: 0 }, { x: -4, y: 4 }, { x: 3, y: -3 }, { x: 4, y: 3 }, { x: 2, y: 0 }
+      ];
+      while (aliveList.length < 320) {
+        s.npcSeq = (s.npcSeq || 360) + 1;
+        var needMerchant = merchantCount < 12;
+        var roleRoll = Math.random();
+        var preset = needMerchant
+          ? "merchant"
+          : (roleRoll < 0.03 ? "doctor" : (roleRoll < 0.05 ? "smith" : (roleRoll < 0.08 ? "seer" : (roleRoll < 0.13 ? "charlatan" : (roleRoll < 0.25 ? "child" : null)))));
+        var age = preset === "merchant"
+          ? randInt(22, 52)
+          : ((preset === "doctor" || preset === "seer" || preset === "smith") ? randInt(30, 56) : (preset === "child" ? randInt(6, 14) : randInt(16, 30)));
+        var fresh = this.createActor("npc_" + s.npcSeq, age, false, preset);
+        if (preset === "merchant") {
+          var mHub = marketHubs[merchantCount % marketHubs.length];
+          fresh.x = mHub.x;
+          fresh.y = mHub.y;
+          fresh.z = 0;
+          merchantCount++;
+        } else {
+          fresh.x = randInt(-6, 6);
+          fresh.y = randInt(-6, 6);
+          fresh.z = 0;
+        }
+        if (preset !== "merchant" && Math.random() < 0.34 && s.factions.length > 0) {
+          var eligible = s.factions.filter(function (f) { return !f.maleOnly || fresh.gender === "男"; });
+          if (eligible.length) {
+            var fac = pick(eligible);
+            fresh.factionId = fac.id;
+            fresh.rankLv = 0;
+            fresh.rank = preset === "child" ? (fac.line === "court" ? "军营小厮" : (fac.id === "sect_shaolin" ? "小沙弥" : "山门学徒")) : LS.Data.getRankTitle(fac, 0);
+            if (Math.random() < 0.76) {
+              fresh.x = fac.x;
+              fresh.y = fac.y;
+              fresh.z = fac.z;
+            }
+          }
+        }
+        aliveList.push(fresh);
+      }
+      s.npcs = aliveList.concat(importantDead);
+    },
+
+    grantInitialFactionManuals: function (actor, fac) {
+      if (!actor || !fac) return;
+      var minG = actor.rankLv >= 5 ? 1 : (actor.rankLv >= 4 ? 2 : (actor.rankLv >= 3 ? 4 : (actor.rankLv >= 2 ? 6 : 8)));
+      if (!fac.isHQ && minG < 4) minG = 4;
+      var pool = LS.Data.getManualsByFaction(fac.id, minG);
+      if (!pool.length) {
+        pool = LS.Data.MANUALS.filter(function (m) { return m.grade >= Math.max(7, minG); });
+      }
+      var count = actor.rankLv >= 4 ? 3 : (actor.rankLv >= 2 ? 2 : 1);
+      for (var i = 0; i < Math.min(count, pool.length); i++) {
+        var m = pool[i];
+        var initPct = actor.rankLv >= 4 ? this.randInt(75, 100) : (actor.rankLv >= 2 ? this.randInt(45, 85) : this.randInt(20, 60));
+        this.acquireManual(actor, m, { initPct: initPct });
+        var cap = this.getEffectiveSkillCap(actor, m.skill);
+        if (actor.skills[m.skill]) {
+          actor.skills[m.skill].lv = this.clamp(Math.round(cap * (0.45 + actor.rankLv * 0.1)), 10, cap);
+        }
+      }
+    }
+  });
+})(window.LS = window.LS || {});

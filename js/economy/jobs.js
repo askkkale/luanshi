@@ -1,0 +1,438 @@
+(function (LS) {
+  "use strict";
+
+  LS.Events = LS.Events || {};
+
+  LS.extend(LS.Events, {
+    // =========================================================================
+    // 本地招工榜筛选与「零工 ≈ 温饱」手停口停日结及门派月度当差
+    // =========================================================================
+    getAvailableJobs: function (actor) {
+      if (!actor) return [];
+      var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
+      var dis = LS.World.getDisasterAt(actor.x, actor.y);
+      var inMarket = t.hasMarket && actor.z === 0;
+      var inUnderworld = (t.hasMarket && actor.z < 0) || actor.factionId === "sect_jieqing" || actor.factionId === "sect_xuehou";
+      var inWaterTop = t.id === "water" && actor.z === 0;
+      var inWaterDeep = t.id === "water" && actor.z < 0;
+      var inWild = !t.hasMarket && t.id !== "water";
+      var wanted = (actor.bounty || 0) >= 3;
+      var pwr = LS.Combat.calcPower(actor);
+      var stam = actor.stamina !== undefined ? actor.stamina : 100;
+
+      var list = [];
+      LS.Data.JOBS.forEach(function (j) {
+        if (j.mode === "auto") {
+          list.push({ meta: j, enabled: true, reason: "" });
+          return;
+        }
+        if (j.mode === "trade") {
+          var canTrade = inMarket || LS.State.getCargoUsed(actor) > 0;
+          if (canTrade) {
+            list.push({ meta: j, enabled: stam >= (j.minStam || 0), reason: stam < (j.minStam || 0) ? "体力不足" : (inMarket ? "" : "押货赶赴市集中") });
+          }
+          return;
+        }
+        if (j.mode === "market" && !inMarket) return;
+        if (j.mode === "disaster" && (!inMarket || !dis)) return;
+        if (j.mode === "underworld" && !inUnderworld) return;
+        if (j.mode === "water_top" && !inWaterTop) return;
+        if (j.mode === "water_deep" && !inWaterDeep) return;
+        if (j.mode === "wild" && !inWild) return;
+
+        var enabled = true;
+        var reason = "";
+        if (j.closeOnDis && dis && j.closeOnDis.indexOf(dis.id) !== -1) {
+          enabled = false;
+          reason = "逢【" + dis.name + "】铺面暂歇";
+        } else if (!j.allowWanted && wanted) {
+          enabled = false;
+          reason = "海捕通缉在身，东家不敢收留";
+        } else if (j.minLv && actor.skills[j.skill] && actor.skills[j.skill].lv < j.minLv) {
+          enabled = false;
+          reason = "需" + LS.Data.getSkillName(j.skill) + "≥" + j.minLv;
+        } else if (j.minPower && pwr < j.minPower) {
+          enabled = false;
+          reason = "需战力≥" + j.minPower;
+        } else if (j.minStam && stam < j.minStam) {
+          enabled = false;
+          reason = "需体力≥" + j.minStam;
+        }
+        list.push({ meta: j, enabled: enabled, reason: reason });
+      });
+      return list;
+    },
+
+    pickBestAutoJob: function (actor, availList, disallowTrade) {
+      var valid = availList.filter(function (x) {
+        if (!x.enabled || x.meta.id === "auto") return false;
+        if (disallowTrade && x.meta.id === "merchant_run") return false;
+        return true;
+      });
+      if (!valid.length) return "street_odd";
+      if (!disallowTrade &&
+          (LS.State.getCargoUsed(actor) > 0 || (LS.State.getTotalWen(actor) >= 900 && actor.skills.shangjia.lv >= 22)) &&
+          valid.some(function (x) { return x.meta.id === "merchant_run"; }) &&
+          this.Commerce.hasProfitableTrade(actor)) {
+        return "merchant_run";
+      }
+      var isLegalActor = actor.isPlayer || (actor.hidden.kindness >= 36 && actor.hidden.discipline >= 38 && (actor.bounty || 0) < 3);
+      var order = isLegalActor
+        ? ["master_doctor", "master_smith", "disaster_porridge", "mansion_guard", "herb_clerk", "smithy_hand", "scribe_teller", "disaster_corpse", "water_diver", "water_ferry", "wild_hunt", "wild_mine", "tavern_waiter", "dock_labor", "black_bouncer", "street_odd"]
+        : ["master_doctor", "master_smith", "black_bouncer", "black_pit", "disaster_corpse", "disaster_porridge", "mansion_guard", "herb_clerk", "smithy_hand", "scribe_teller", "water_diver", "water_ferry", "wild_hunt", "wild_mine", "tavern_waiter", "dock_labor", "street_odd"];
+      for (var i = 0; i < order.length; i++) {
+        for (var k = 0; k < valid.length; k++) {
+          if (valid[k].meta.id === order[i]) {
+            if ((order[i] === "dock_labor" || order[i] === "street_odd") && actor.rankLv >= 3 && valid.length > 1) continue;
+            return order[i];
+          }
+        }
+      }
+      return valid[0].meta.id;
+    },
+
+    runWealthWork: function (actor, hereNpcs, forcedPrefix, forceLegalOnly) {
+      var h = actor.hidden;
+      var style = forcedPrefix ? (forcedPrefix + this.stylizePrefix(actor)) : this.stylizePrefix(actor);
+      var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
+      var dis = LS.World.getDisasterAt(actor.x, actor.y);
+      var hOpts = { hungerPen: true };
+
+      var actorFac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
+      var isRighteousSectMember = !!(actorFac && actorFac.righteous);
+      var marks = (hereNpcs || []).filter(function (x) { return !LS.State.isChild(x) && x.partyLeaderId !== actor.id && actor.partyLeaderId !== x.id; });
+      if (!forceLegalOnly && !isRighteousSectMember && (!actor.isPlayer || actor.jobId === "auto") && !LS.State.isChild(actor) && marks.length > 0 &&
+          h.kindness <= 20 && h.discipline <= 32 && Math.random() < (actor.isPlayer ? 0.10 : 0.22)) {
+        var mark = LS.State.pick(marks);
+        if (h.kindness <= 16 && LS.Combat.canInitiateCombat(actor) && LS.Combat.calcPower(actor) > LS.Combat.calcPower(mark)) {
+          actor.infamy += 8;
+          if (actor.isPlayer) LS.State.addLog("combat", style + "你见【" + mark.name + "】货担钱袋沉甸，恶向胆边生拦路劫掠！");
+          var dRes = LS.Combat.resolveDuel(actor, mark, true, !actor.isPlayer && !mark.isPlayer);
+          if (dRes.win) LS.Combat.lootVictim(actor, mark, !actor.isPlayer);
+        } else {
+          LS.Combat.stealFromNpc(actor, mark);
+        }
+        return;
+      }
+
+      var nd = LS.World.getSparseNode(actor.x, actor.y, actor.z, false);
+      if (!forcedPrefix && (!actor.jobId || actor.jobId === "auto") && !t.hasMarket && nd && nd.resource && nd.resource.stock > 0 && actor.stamina >= 18) {
+        LS.World.harvestNodeResource(actor);
+        return;
+      }
+
+      var avail = this.getAvailableJobs(actor);
+      var rawJobId = forcedPrefix ? "auto" : (actor.jobId || "auto");
+      var chosenId = rawJobId === "auto_merchant" ? "merchant_run" : rawJobId;
+      var matched = avail.filter(function (x) { return x.meta.id === chosenId && x.enabled; })[0];
+      if (!matched || chosenId === "auto") {
+        if (!forcedPrefix && (rawJobId === "auto_merchant" || rawJobId === "merchant_run" || actor.roleTag === "四方行商") && actor.stamina >= 10) {
+          if (this.Commerce.runAutoMerchantStep(actor)) return;
+        }
+        var fallbackId = this.pickBestAutoJob(actor, avail, !!forcedPrefix);
+        if (actor.isPlayer && !forcedPrefix && chosenId !== "auto" && chosenId !== fallbackId) {
+          var oldMeta = LS.Data.getJobMeta(chosenId);
+          var newMeta = LS.Data.getJobMeta(fallbackId);
+          LS.State.addLog("normal", "此地暂无法从事「" + oldMeta.name + "」，改作「" + newMeta.name + "」。");
+        }
+        chosenId = fallbackId;
+      }
+
+      if (chosenId === "merchant_run") {
+        var traded = this.Commerce.runAutoTradeStep(actor);
+        if (traded) return;
+        chosenId = this.pickBestAutoJob(actor, avail, true);
+      }
+
+      if (chosenId === "street_odd") {
+        actor.stamina = Math.max(0, actor.stamina - Math.min(actor.stamina, 5));
+        var oddPay = LS.State.randInt(14, 22);
+        LS.State.addWen(actor, oddPay);
+        if (actor.rankLv >= 2 && hereNpcs && hereNpcs.length > 0 && Math.random() < 0.3) {
+          actor.fame = Math.max(0, actor.fame - 4);
+        }
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", style + "你在街巷茶寮帮闲跑腿拾荒一日，混得零散铜钱 " + LS.State.fmtWen(oddPay) + "。");
+        }
+        return;
+      }
+
+      if (chosenId === "dock_labor") {
+        actor.stamina = Math.max(0, actor.stamina - 14);
+        var lChk = this.rollCheck(actor, actor.attrs.str + Math.round(actor.attrs.con * 0.4), 38, "脚行扛包", 0, hOpts);
+        var wPay = lChk.ok ? LS.State.randInt(22, 36) : 14;
+        LS.State.addWen(actor, wPay);
+        if (actor.rankLv >= 3 && hereNpcs && hereNpcs.length > 0 && Math.random() < 0.35) {
+          actor.fame = Math.max(0, actor.fame - 6);
+          if (actor.isPlayer) LS.State.addLog("important", "【斯文扫地】你身为【" + actor.rank + "】竟在码头赤膊扛麻袋，被同格江湖客认出引为笑谈（声望 -6）！");
+        } else if (actor.isPlayer) {
+          LS.State.addLog("normal", style + "你在码头汗流浃背扛了一日大包，领到脚力钱 " + LS.State.fmtWen(wPay) + "。", lChk.tag);
+        }
+        if (lChk.fumble) LS.Combat.inflictWound(actor, LS.Data.BODY_PARTS[1], 5, 3, null);
+        return;
+      }
+
+      if (chosenId === "tavern_waiter") {
+        actor.stamina = Math.max(0, actor.stamina - 10);
+        var wChk = this.rollCheck(actor, actor.skills.koucai.lv + Math.round(actor.attrs.agi * 0.4), 40, "茶寮跑堂", 0, hOpts);
+        var tPay = wChk.ok ? LS.State.randInt(22, 36) : 14;
+        LS.State.addWen(actor, tPay);
+        LS.State.gainSkill(actor, "koucai", 1);
+        var tipMsg = "";
+        if (wChk.crit && Math.random() < 0.4) {
+          var tip = LS.State.randInt(6, 14);
+          LS.State.addWen(actor, tip);
+          tipMsg = "，豪客随手赏了茶钱 " + tip + "文";
+        }
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", style + "你在酒肆端茶跑堂一日，得工钱 " + LS.State.fmtWen(tPay) + tipMsg + "。", wChk.tag);
+        }
+        return;
+      }
+
+      if (chosenId === "herb_clerk" || chosenId === "master_doctor") {
+        var isMasterDoc = chosenId === "master_doctor";
+        actor.stamina = Math.max(0, actor.stamina - 10);
+        var yChk = this.rollCheck(actor, actor.skills.yishu.lv + Math.round(actor.attrs.int * 0.35), isMasterDoc ? 62 : 46, isMasterDoc ? "名医坐馆" : "药铺切药", 0, hOpts);
+        LS.State.gainSkill(actor, "yishu", 1);
+        var plagueMult = (dis && dis.id === "plague") ? 1.3 : 1.0;
+        if (yChk.ok) {
+          var yBase = isMasterDoc ? LS.State.randInt(115, 210) : LS.State.randInt(45, 82);
+          var yPay = Math.round(yBase * plagueMult);
+          LS.State.addWen(actor, yPay);
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", style + "你在药铺" + (isMasterDoc ? "悬壶坐堂诊治疑难杂症" : "切脉抓方配药") + "一日，分得诊酬 " + LS.State.fmtWen(yPay) + (plagueMult > 1 ? "（疫病求医者众）" : "") + "。", yChk.tag);
+          }
+        } else {
+          var lowPay = isMasterDoc ? 48 : 20;
+          LS.State.addWen(actor, lowPay);
+          if (actor.isPlayer) LS.State.addLog("normal", style + "今日求诊者寥寥，仅帮药柜分拣晒药领到补贴 " + LS.State.fmtWen(lowPay) + "。", yChk.tag);
+        }
+        return;
+      }
+
+      if (chosenId === "smithy_hand" || chosenId === "master_smith") {
+        var isMasterSm = chosenId === "master_smith";
+        actor.stamina = Math.max(0, actor.stamina - (isMasterSm ? 15 : 14));
+        var dChk = this.rollCheck(actor, actor.skills.duanzao.lv + Math.round(actor.attrs.str * 0.4), isMasterSm ? 62 : 46, isMasterSm ? "名匠开炉" : "司炉打铁", 0, hOpts);
+        LS.State.gainSkill(actor, "duanzao", 1);
+        var warMult = (dis && dis.id === "war") ? 1.28 : 1.0;
+        if (dChk.ok) {
+          var dBase = isMasterSm ? LS.State.randInt(110, 205) : LS.State.randInt(45, 82);
+          var dPay = Math.round(dBase * warMult);
+          LS.State.addWen(actor, dPay);
+          if (actor.isPlayer) LS.State.addLog("normal", style + "你在铁匠铺" + (isMasterSm ? "掌锤精锻百炼兵甲" : "拉风箱挥锤司炉") + "一日，领工钱 " + LS.State.fmtWen(dPay) + "。", dChk.tag);
+        } else {
+          var baseD = dChk.fumble ? 0 : (isMasterSm ? 42 : 18);
+          LS.State.addWen(actor, baseD);
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", style + (dChk.fumble ? "火候失手烧废铁胚被扣光工钱，今日分文未得。" : ("炉火打杂一日，仅得粗工钱 " + LS.State.fmtWen(baseD) + "。")), dChk.tag);
+          }
+        }
+        return;
+      }
+
+      if (chosenId === "scribe_teller") {
+        actor.stamina = Math.max(0, actor.stamina - 8);
+        var zChk = this.rollCheck(actor, Math.max(actor.skills.zaxue.lv, actor.skills.koucai.lv) + Math.round(actor.attrs.int * 0.4), 46, "代笔说书", 0, hOpts);
+        LS.State.gainSkill(actor, "zaxue", 1);
+        if (zChk.ok) {
+          var zPay = LS.State.randInt(45, 78);
+          LS.State.addWen(actor, zPay);
+          if (actor.isPlayer) LS.State.addLog("normal", style + "你在街口支摊代写家书兼茶楼说书，共收赏钱 " + LS.State.fmtWen(zPay) + "。", zChk.tag);
+        } else {
+          LS.State.addWen(actor, 16);
+          if (actor.isPlayer) LS.State.addLog("normal", style + "茶客寥落无人捧场，仅替老妇写了一封平安信收得 16文。", zChk.tag);
+        }
+        return;
+      }
+
+      if (chosenId === "mansion_guard") {
+        actor.stamina = Math.max(0, actor.stamina - 14);
+        var pwrVal = LS.Combat.calcPower(actor);
+        var gChk = this.rollCheck(actor, pwrVal, 52, "护院押车", 0, hOpts);
+        var bestC = LS.Combat.getBestCombatSkill(actor);
+        LS.State.gainSkill(actor, bestC.id, 1);
+        if (gChk.ok) {
+          var gPay = LS.State.randInt(50, 85);
+          LS.State.addWen(actor, gPay);
+          if (actor.isPlayer) LS.State.addLog("normal", style + "你按刀替大户商号弹压宵小巡院一日，东家奉上酬劳 " + LS.State.fmtWen(gPay) + "。", gChk.tag);
+        } else {
+          LS.Combat.inflictWound(actor, null, LS.State.randInt(7, 15), 0, null);
+          LS.State.addWen(actor, 24);
+          if (actor.isPlayer && actor.alive) {
+            LS.State.addLog("combat", style + "巡护途中撞上悍匪滋事，你挂彩受伤，仅领到汤药补贴 24文！", gChk.tag);
+          }
+        }
+        return;
+      }
+
+      if (chosenId === "disaster_corpse") {
+        actor.stamina = Math.max(0, actor.stamina - 14);
+        var cPay = LS.State.randInt(110, 190);
+        LS.State.addWen(actor, cPay);
+        var pChk = this.rollCheck(actor, actor.attrs.con + Math.round(actor.skills.yishu.lv * 0.4), 56, "避秽敛尸", 0, hOpts);
+        if (!pChk.ok) {
+          actor.poisons.blood = LS.State.clamp((actor.poisons.blood || 0) + 7, 0, 100);
+          actor.poisons.erode = LS.State.clamp((actor.poisons.erode || 0) + 4, 0, 100);
+          if (actor.isPlayer) LS.State.addLog("combat", style + "你在义庄搬运疫死饿殍领到凶险补贴 " + LS.State.fmtWen(cPay) + "，却不慎吸入尸瘴（血毒+7/蚀毒+4）！", pChk.tag);
+        } else if (actor.isPlayer) {
+          LS.State.addLog("normal", style + "你以药巾掩口替官府义庄掩埋荒冢遗骸，领到补贴 " + LS.State.fmtWen(cPay) + "（且积阴德）。", pChk.tag);
+        }
+        actor.hidden.karma = Math.max(0, actor.hidden.karma - 2);
+        return;
+      }
+
+      if (chosenId === "disaster_porridge") {
+        actor.freeMealTick = LS.State.current.tick;
+        actor.stamina = Math.max(0, actor.stamina - 13);
+        var rChk = this.rollCheck(actor, LS.Combat.calcPower(actor) + Math.round(actor.skills.tongyu.lv * 0.4), 52, "粥棚弹压", 0, hOpts);
+        var rPay = rChk.ok ? LS.State.randInt(55, 85) : 28;
+        LS.State.addWen(actor, rPay);
+        if (!rChk.ok) LS.Combat.inflictWound(actor, null, 7, 0, null);
+        if (actor.isPlayer && actor.alive) {
+          LS.State.addLog(rChk.ok ? "normal" : "combat", style + "你在官府赈灾粥棚值守一日（管饱免口粮费），" + (rChk.ok ? "喝退哄抢溃兵" : "混乱中被饥民冲撞挂彩") + "，领饷 " + LS.State.fmtWen(rPay) + "。", rChk.tag);
+        }
+        return;
+      }
+
+      if (chosenId === "black_bouncer") {
+        actor.stamina = Math.max(0, actor.stamina - 12);
+        var bChk = this.rollCheck(actor, actor.skills.qiaogong.lv + Math.round(actor.attrs.agi * 0.5), 48, "鬼市销赃", 0, hOpts);
+        LS.State.gainSkill(actor, "qiaogong", 1);
+        actor.hidden.karma = LS.State.clamp(actor.hidden.karma + 2, 0, 200);
+        if (bChk.ok) {
+          var bPay = LS.State.randInt(110, 185);
+          LS.State.addWen(actor, bPay);
+          if (Math.random() < 0.25) actor.infamy += 2;
+          if (actor.isPlayer) LS.State.addLog("normal", style + "你在暗渠鬼市替黑道坐馆看场分赃，分得黑钱 " + LS.State.fmtWen(bPay) + "。", bChk.tag);
+        } else {
+          actor.bounty = Math.min(200, (actor.bounty || 0) + 2);
+          if (actor.isPlayer) LS.State.addLog("combat", style + "鬼市遭洛州捕快夜巡冲散，今日分文未得反添 2 两海捕风声！", bChk.tag);
+        }
+        return;
+      }
+
+      if (chosenId === "black_pit") {
+        actor.stamina = Math.max(0, actor.stamina - 20);
+        var pitChk = this.rollCheck(actor, LS.Combat.calcPower(actor), 60, "血笼黑拳", 0, hOpts);
+        var bc = LS.Combat.getBestCombatSkill(actor);
+        LS.State.gainSkill(actor, bc.id, 2);
+        actor.hidden.karma = LS.State.clamp(actor.hidden.karma + 3, 0, 200);
+        if (pitChk.ok) {
+          var pitWin = LS.State.randInt(125, 220);
+          LS.State.addWen(actor, pitWin);
+          LS.Combat.inflictWound(actor, null, LS.State.randInt(4, 9), 0, null);
+          if (actor.isPlayer && actor.alive) LS.State.addLog("combat", style + "你在地下铁笼浴血搏倒对手，庄家抛下赏钱 " + LS.State.fmtWen(pitWin) + "！", pitChk.tag);
+        } else {
+          LS.Combat.inflictWound(actor, null, LS.State.randInt(16, 28), LS.State.randInt(8, 16), null);
+          if (actor.isPlayer && actor.alive) LS.State.addLog("combat", style + "你在地下黑拳惨遭重创抬出铁笼，分文未得且内外俱伤！", pitChk.tag);
+        }
+        return;
+      }
+
+      if (chosenId === "water_ferry") {
+        actor.stamina = Math.max(0, actor.stamina - 12);
+        var fChk = this.rollCheck(actor, actor.skills.cailie.lv + Math.round(actor.attrs.str * 0.4), 42, "渡口摇橹", 0, hOpts);
+        LS.State.gainSkill(actor, "cailie", 1);
+        var fPay = fChk.ok ? LS.State.randInt(24, 42) : 14;
+        LS.State.addWen(actor, fPay);
+        if (actor.isPlayer) LS.State.addLog("normal", style + "你在江河渡口撑船载客兼撒网卖鱼，收得铜钱 " + LS.State.fmtWen(fPay) + "。", fChk.tag);
+        return;
+      }
+
+      if (chosenId === "water_diver") {
+        actor.stamina = Math.max(0, actor.stamina - 18);
+        var dvChk = this.rollCheck(actor, actor.attrs.con + Math.round(actor.skills.neigong.lv * 0.45), 56, "潜渊摸船", 0, hOpts);
+        if (dvChk.ok) {
+          var dvPay = dvChk.crit ? LS.State.randInt(175, 220) : LS.State.randInt(115, 170);
+          LS.State.addWen(actor, dvPay);
+          if (actor.isPlayer) LS.State.addLog("important", style + "你闭气潜入水底沉船残骸，摸出旧钱器物折合 " + LS.State.fmtWen(dvPay) + "！", dvChk.tag);
+        } else {
+          actor.poisons.cold = LS.State.clamp((actor.poisons.cold || 0) + 5, 0, 100);
+          if (actor.isPlayer) LS.State.addLog("normal", style + "水下暗流刺骨，摸索半日空手浮出水面（寒毒 +5）。", dvChk.tag);
+        }
+        return;
+      }
+
+      // 荒野猎兽采药 / 荒岭刨矿伐薪
+      var isMine = chosenId === "wild_mine";
+      var wSk = isMine ? "kance" : "cailie";
+      actor.stamina = Math.max(0, actor.stamina - (isMine ? 15 : 12));
+      var wildChk = this.rollCheck(actor, actor.skills[wSk].lv + Math.round((isMine ? actor.attrs.str : actor.attrs.agi) * 0.4), 46, isMine ? "荒岭刨矿" : "山野采猎", 0, hOpts);
+      LS.State.gainSkill(actor, wSk, 1);
+
+      if (!isMine && (wildChk.ok || (actor.starveDays || 0) >= 1)) {
+        actor.wildForagedTick = LS.State.current.tick;
+        actor.starveDays = Math.max(0, (actor.starveDays || 0) - 1);
+      }
+
+      if (wildChk.ok) {
+        var prodGoodId = isMine ? "g_iron" : (Math.random() < 0.5 ? "g_fur" : "g_herb");
+        var gMeta = LS.Data.getGoodMeta(prodGoodId);
+        var added = LS.State.addCargo(actor, prodGoodId, wildChk.crit ? 2 : 1, 0);
+        var bonusRare = "";
+        if (wildChk.crit && Math.random() < 0.35) {
+          var rareId = isMine ? "ore" : "herb";
+          LS.State.addItem(actor, rareId, 1);
+          bonusRare = "，更意外觅得珍品【" + LS.Data.getItemMeta(rareId).name + "×1】";
+        }
+        if (!actor.isPlayer && LS.State.getCargoUsed(actor) >= LS.State.getCargoMax(actor)) {
+          var nearM = LS.World.findNearestMarket(actor.x, actor.y);
+          LS.World.moveToward(actor, nearM.x, nearM.y, 0);
+        }
+        if (actor.isPlayer) {
+          if (added > 0) {
+            LS.State.addLog("normal", style + "荒野无人发薪，你苦干一日" + (!isMine ? "猎得野味果腹并" : "") + "收获实物【" + gMeta.name + " ×" + added + "担】入货担" + bonusRare + "。", wildChk.tag);
+          } else {
+            LS.State.addLog("normal", style + (!isMine ? "你猎得野味填饱肚子，但" : "") + "货担已满（" + LS.State.getCargoUsed(actor) + "/" + LS.State.getCargoMax(actor) + "担），请回城镇商行变现！" + bonusRare, wildChk.tag);
+          }
+        }
+      } else {
+        if (wildChk.fumble) LS.Combat.inflictWound(actor, null, LS.State.randInt(6, 13), 0, null);
+        if (actor.isPlayer && actor.alive) {
+          LS.State.addLog(wildChk.fumble ? "combat" : "normal", style + (wildChk.fumble ? "深山劳作惊动凶兽毒虫，狼狈逃回并挂彩！" : (!isMine ? "山野寻觅半日仅采得些许野果充饥，未获整担皮毛药材。" : "荒岭刨掘一日未出好矿。")), wildChk.tag);
+        }
+      }
+    },
+
+    // 第二层：门派本分履职（为本派公库真实创收 55~160 文/日，获功绩 +2~4，计入月度考勤）
+    runFactionDutyStep: function (actor, fac, quota) {
+      actor.stamina = Math.max(0, actor.stamina - 12);
+      var bestC = LS.Combat.getBestCombatSkill(actor);
+      var specialties = [
+        { id: bestC.id, val: bestC.lv, label: "山门巡防督武" },
+        { id: "cailie", val: actor.skills.cailie.lv, label: "采办粮秣山货" },
+        { id: "duanzao", val: actor.skills.duanzao.lv, label: "武库锻修兵械" },
+        { id: "yishu", val: actor.skills.yishu.lv, label: "药堂炮制丹散" },
+        { id: "shangjia", val: actor.skills.shangjia.lv, label: "堂口核算商账" },
+        { id: "yingzao", val: actor.skills.yingzao.lv, label: "修缮寨墙殿宇" }
+      ];
+      specialties.sort(function (a, b) { return b.val - a.val; });
+      var pickSp = specialties[0];
+
+      var dChk = this.rollCheck(actor, pickSp.val + Math.round(actor.attrs.con * 0.35), 46, pickSp.label, 0, { hungerPen: true });
+      var rawRev = dChk.ok
+        ? (LS.State.randInt(75, 130) + Math.round(pickSp.val * 0.35))
+        : LS.State.randInt(55, 76);
+      var revWen = LS.State.clamp(rawRev, 55, 160);
+      var meritAdd = dChk.ok ? LS.State.randInt(3, 4) : 2;
+
+      LS.State.addFactionWen(fac, revWen);
+      actor.merit += meritAdd;
+      actor.contrib = (actor.contrib || 0) + meritAdd * 4;
+      actor.monthDutyDays = (actor.monthDutyDays || 0) + 1;
+      LS.State.gainSkill(actor, pickSp.id, 1);
+
+      if (actor.isPlayer) {
+        LS.State.addLog(
+          "normal",
+          "【门派当差 (" + actor.monthDutyDays + "/" + quota + "日)】你在【" + fac.name + "】当值「" + pickSp.label +
+          "」，为本派公库创收 " + LS.State.fmtWen(revWen) + "，获门派贡献 +" + (meritAdd * 4) + "。",
+          dChk.tag
+        );
+      }
+      LS.World.promoteInFaction(actor);
+    }
+  });
+})(window.LS = window.LS || {});

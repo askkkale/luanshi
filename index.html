@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>乱世 · 纯文字沙盒挂机模拟器 (EA v1.4.2 模块化基线)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-title">乱世</span>
+      <span class="brand-sub">EA v1.4.2 · 洛州界·模块化重构基线 (同步 v1.4.1 全量逻辑)</span>
+    </div>
+    <div id="world-banner" class="world-banner">加载乱世时间线...</div>
+    <div class="top-actions">
+      <button id="btn-urgent-box" class="btn btn-gold">急报箱 <span id="urgent-badge" class="badge">0</span></button>
+      <button id="btn-save-modal" class="btn">存档/备份</button>
+      <button id="btn-hard-reset" class="btn btn-danger">重开新乱世</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- 左栏：角色明数大表、生理伤毒、结果词条、行囊功法 -->
+    <section class="panel col-left">
+      <div class="panel-tabs" data-group="left">
+        <button class="tab active" data-tab="left-char">命盘/同道</button>
+        <button class="tab" data-tab="left-skills">武艺/识字</button>
+        <button class="tab" data-tab="left-bag">秘籍/行囊</button>
+      </div>
+      <div id="left-char" class="tab-pane active"></div>
+      <div id="left-skills" class="tab-pane"></div>
+      <div id="left-bag" class="tab-pane"></div>
+    </section>
+
+    <!-- 中栏：半透明日志流 + 底部时钟与宏观意图栏 -->
+    <section class="panel col-center">
+      <div class="log-header">
+        <div class="log-filters">
+          <button class="chip active" data-filter="all">全部日志</button>
+          <button class="chip" data-filter="important">命途大事</button>
+          <button class="chip" data-filter="combat">交锋伤毒</button>
+          <button class="chip" data-filter="world">天下风雷</button>
+        </div>
+        <label class="autopause-wrap">
+          <input type="checkbox" id="chk-urgent-pause" /> 急报自动暂停
+        </label>
+      </div>
+      <div id="log-stream" class="log-stream"></div>
+
+      <!-- 中栏下半区（蓝线以下）：随挂机意图联动的日常营生/商行/拍卖/修炼工作台 -->
+      <div id="workbench-wrap" class="workbench-wrap">
+        <div id="workbench-head" class="workbench-head"></div>
+        <div id="workbench-body" class="workbench-body"></div>
+      </div>
+
+      <footer class="control-bar">
+        <div class="clock-controls">
+          <button class="btn speed-btn" data-speed="0" id="sp-0">暂停</button>
+          <button class="btn" id="btn-step">+1日</button>
+          <button class="btn speed-btn active" data-speed="1" id="sp-1">1x</button>
+          <button class="btn speed-btn" data-speed="3" id="sp-3">3x</button>
+          <button class="btn speed-btn" data-speed="9" id="sp-9">极速</button>
+        </div>
+        <div class="intent-controls">
+          <span class="ctrl-label">挂机意图：</span>
+          <div id="intent-bar" class="intent-group"></div>
+        </div>
+      </footer>
+    </section>
+
+    <!-- 右栏：XYZ立体空间、同格交互与消费出口、乱世势力、双账本与遗冢 -->
+    <section class="panel col-right">
+      <div class="panel-tabs" data-group="right">
+        <button class="tab active" data-tab="right-map">立体空间/市井</button>
+        <button class="tab" data-tab="right-npcs">同格众生</button>
+        <button class="tab" data-tab="right-factions">天下势力</button>
+        <button class="tab" data-tab="right-ledgers">双账本/遗冢</button>
+      </div>
+      <div id="right-map" class="tab-pane active"></div>
+      <div id="right-npcs" class="tab-pane"></div>
+      <div id="right-factions" class="tab-pane"></div>
+      <div id="right-ledgers" class="tab-pane"></div>
+    </section>
+  </main>
+
+  <!-- 通用弹窗容器（急报拍板 / 人物交互 / 《本纪》生死轮回 / 存档导入导出） -->
+  <div id="modal-overlay" class="modal-overlay hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modal-title">详情</h3>
+        <button id="modal-close" class="btn-icon">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 严格按模块化依赖顺序引入脚本，零 ES6 import/export -->
+  <script src="js/data/world_data.js"></script>
+  <script src="js/data/martial_data.js"></script>
+  <script src="js/data/economy_data.js"></script>
+  <script src="js/core/state.js"></script>
+  <script src="js/core/actor.js"></script>
+  <script src="js/core/check.js"></script>
+  <script src="js/world/space.js"></script>
+  <script src="js/world/factions.js"></script>
+  <script src="js/world/dungeons.js"></script>
+  <script src="js/world/clock.js"></script>
+  <script src="js/economy/living.js"></script>
+  <script src="js/economy/jobs.js"></script>
+  <script src="js/economy/commerce.js"></script>
+  <script src="js/economy/services.js"></script>
+  <script src="js/economy/industry.js"></script>
+  <script src="js/combat/duel.js"></script>
+  <script src="js/combat/physiology.js"></script>
+  <script src="js/combat/actions.js"></script>
+  <script src="js/ai/brain.js"></script>
+  <script src="js/ai/deduction.js"></script>
+  <script src="js/ui/ui_panels.js"></script>
+  <script src="js/ui/ui_modals.js"></script>
+  <script src="js/ui/dev.js"></script>
+</body>
+</html>
