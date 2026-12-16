@@ -7,7 +7,7 @@
   LS.Dev = {
     help: function () {
       var msg = [
-        "=== 《乱世》EA v1.4.2 洛州界开发者控制台命令 (window.dev) ===",
+        "=== 《乱世》EA v2.0.1 洛州界开发者控制台命令 (window.dev) ===",
         "dev.money(10)                    -> 增减主角纹银（单位：两，传 10 即 +10两=10000文）",
         "dev.wen(500)                     -> 增减主角铜钱（单位：文）",
         "dev.lit(60)                      -> 设定主角识字百分比 (0~100)",
@@ -176,7 +176,7 @@
   window.addEventListener("DOMContentLoaded", function () {
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v1.4.2 洛州界（模块化基线）已就绪。按 F12 在控制台输入 dev.help() 可查看调试命令。");
+      console.info("《乱世》EA v2.0.1 洛州界（模块化 + 移动端四主屏）已就绪。按 F12 在控制台输入 dev.help() 可查看调试命令。");
     }
   });
 })(window.LS = window.LS || {});

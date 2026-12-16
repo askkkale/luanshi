@@ -48,10 +48,22 @@ button, input, textarea, select {
   flex: 1;
   display: grid;
   grid-template-columns: 325px 1fr 355px;
-  gap: 8px;
+  grid-template-rows: 1fr auto;
+  column-gap: 8px;
+  row-gap: 0;
   padding: 8px;
   overflow: hidden;
+  min-height: 0;
 }
+.col-left { grid-column: 1; grid-row: 1 / 3; }
+.col-center {
+  grid-column: 2;
+  grid-row: 1;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+}
+.col-right { grid-column: 3; grid-row: 1 / 3; }
+.mobile-only, .mobile-status-bar, .mobile-nav { display: none; }
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -282,7 +294,10 @@ button, input, textarea, select {
 .log-check { color: var(--gold); font-size: 11px; margin-left: 5px; opacity: 0.9; }
 
 .control-bar {
-  border-top: 1px solid var(--border);
+  grid-column: 2;
+  grid-row: 2;
+  border: 1px solid var(--border);
+  border-radius: 0 0 4px 4px;
   background: var(--panel-alt);
   padding: 8px 10px;
   display: flex;
@@ -394,8 +409,316 @@ textarea.save-box {
 }
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-thumb { background: #2c3342; border-radius: 3px; }
+.hidden { display: none !important; }
+
+/* =========================================================================
+   移动端 App 式四主屏单屏响应式布局 (<= 1080px 生效，零破坏电脑端三栏)
+   ========================================================================= */
 @media (max-width: 1080px) {
-  body { height: auto; overflow: auto; }
-  .layout { grid-template-columns: 1fr; height: auto; }
-  .log-stream { max-height: 460px; }
+  body {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .desktop-only { display: none !important; }
+  .mobile-only { display: inline-flex !important; align-items: center; justify-content: center; }
+
+  /* 1. 顶部双行紧凑栏：第一行日期地标 + 急报/系统；第二行常驻迷你生存条 */
+  .topbar {
+    height: auto;
+    min-height: 42px;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .brand-sub { display: none; }
+  .brand-title { font-size: 15px; letter-spacing: 1px; }
+  .world-banner {
+    flex: 1;
+    min-width: 0;
+    font-size: 11.5px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .top-actions { gap: 5px; flex-shrink: 0; }
+  .top-actions .btn { padding: 5px 8px; font-size: 11.5px; min-height: 30px; }
+
+  .mobile-status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 10px;
+    background: #0e1218;
+    border-bottom: 1px solid var(--border);
+    font-size: 11.5px;
+    flex-shrink: 0;
+    cursor: pointer;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .mobile-status-bar::-webkit-scrollbar { display: none; }
+  .ms-metrics { display: flex; align-items: center; gap: 8px; }
+  .ms-pill {
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 10.5px;
+    border: 1px solid var(--border);
+    background: var(--panel-alt);
+  }
+  .ms-dead {
+    width: 100%;
+    text-align: center;
+    color: #ff8a8a;
+    font-weight: 700;
+    padding: 2px 0;
+  }
+
+  /* 2. 主体容器锁死一屏内部滚动，按 data-mobile-screen 切换四大主屏 */
+  .layout {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+  }
+  .panel {
+    flex: 1;
+    min-height: 0;
+    border: none;
+    border-radius: 0;
+  }
+  body[data-mobile-screen="jianghu"] .col-left,
+  body[data-mobile-screen="jianghu"] .col-right { display: none !important; }
+
+  body[data-mobile-screen="map"] .col-left,
+  body[data-mobile-screen="map"] .col-center { display: none !important; }
+  body[data-mobile-screen="map"] .col-right > .panel-tabs { display: none !important; }
+  body[data-mobile-screen="map"] #right-map { display: block !important; }
+  body[data-mobile-screen="map"] #right-npcs,
+  body[data-mobile-screen="map"] #right-factions,
+  body[data-mobile-screen="map"] #right-ledgers { display: none !important; }
+
+  body[data-mobile-screen="world"] .col-left,
+  body[data-mobile-screen="world"] .col-center { display: none !important; }
+  body[data-mobile-screen="world"] .col-right > .panel-tabs .tab[data-tab="right-map"] { display: none !important; }
+  body[data-mobile-screen="world"] #right-map { display: none !important; }
+
+  body[data-mobile-screen="char"] .col-center,
+  body[data-mobile-screen="char"] .col-right { display: none !important; }
+
+  /* 江湖屏内部：日志流与可折叠工作台弹性分配 */
+  .log-header {
+    padding: 6px 8px;
+    gap: 6px;
+    overflow-x: auto;
+  }
+  .log-filters { flex-shrink: 0; }
+  .autopause-wrap { display: none; }
+  .log-stream {
+    flex: 1 1 52%;
+    min-height: 110px;
+    max-height: none;
+    padding: 8px 10px;
+  }
+  .workbench-wrap {
+    flex: 0 0 46%;
+    max-height: 50%;
+  }
+  .workbench-head { padding: 6px 8px; }
+  .workbench-body { padding: 8px; }
+  .wb-grid { grid-template-columns: 1fr; }
+
+  /* 3. 触控热区加大，防小按钮误触 */
+  .tab { padding: 10px 4px; font-size: 12.5px; }
+  .tab-pane { padding: 8px; -webkit-overflow-scrolling: touch; }
+  .btn {
+    min-height: 34px;
+    padding: 6px 10px;
+    font-size: 12px;
+    touch-action: manipulation;
+  }
+  .btn-sm {
+    min-height: 32px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+  }
+  .chip {
+    padding: 4px 10px;
+    font-size: 11.5px;
+    min-height: 28px;
+    touch-action: manipulation;
+  }
+  .compass-grid { gap: 6px; margin: 8px 0; }
+  .compass-grid .btn { min-height: 40px; font-weight: 600; }
+  .npc-row, .list-row { padding: 8px 0; }
+
+  /* 4. 四方商行表格在窄屏自动转为双行商贸卡片（零横向挤压） */
+  .market-table thead { display: none; }
+  .market-table, .market-table tbody { display: block; width: 100%; }
+  .market-table tr.market-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 5px 8px;
+    align-items: center;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px 9px;
+    margin-bottom: 6px;
+  }
+  .market-table tr.market-row td {
+    border-bottom: none;
+    padding: 0;
+  }
+  .market-table td.m-col-name { grid-column: 1; grid-row: 1; font-size: 12.5px; }
+  .market-table td.m-col-act { grid-column: 2; grid-row: 1; }
+  .market-table td.m-col-buy {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-size: 11.5px;
+  }
+  .market-table td.m-col-sell {
+    grid-column: 1;
+    grid-row: 3;
+    font-size: 11.5px;
+  }
+  .market-table td.m-col-held {
+    grid-column: 2;
+    grid-row: 3;
+    font-size: 11.5px;
+    text-align: right;
+  }
+  .market-table td[data-label]::before {
+    content: attr(data-label) "：";
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  /* 5. 底部常驻时钟与意图条（紧凑两排，在四主屏上方全局悬浮） */
+  .control-bar {
+    order: 10;
+    flex-shrink: 0;
+    border: none;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    padding: 6px 8px;
+    gap: 5px;
+    background: #141820;
+  }
+  .clock-controls {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+  }
+  .clock-controls .btn {
+    min-height: 31px;
+    padding: 3px 2px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+  .intent-controls {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .intent-controls .ctrl-label { display: none; }
+  .intent-group {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 4px;
+  }
+  .intent-group .btn {
+    min-height: 31px;
+    padding: 3px 2px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+
+  /* 6. 底部四大主屏 App 导航栏（适配全面屏安全区） */
+  .mobile-nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: #0d1015;
+    border-top: 1px solid #2b3342;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    flex-shrink: 0;
+    z-index: 30;
+  }
+  .mnav-btn {
+    background: transparent;
+    border: none;
+    border-top: 2px solid transparent;
+    padding: 6px 2px 7px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    color: var(--muted);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .mnav-btn.active {
+    color: var(--gold);
+    border-top-color: var(--gold);
+    background: rgba(201, 165, 92, 0.07);
+  }
+  .mnav-title {
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .mnav-sub {
+    font-size: 10px;
+    opacity: 0.8;
+  }
+  .mnav-badge {
+    font-style: normal;
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: #232a36;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .mnav-btn.active .mnav-badge {
+    background: var(--gold);
+    color: #111;
+  }
+  .mnav-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--red);
+    display: inline-block;
+  }
+
+  /* 7. 弹窗改为手机单手友好的贴底圆角抽屉 (Bottom Sheet) */
+  .modal-overlay {
+    align-items: flex-end;
+  }
+  .modal-box {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 86vh;
+    max-height: 86dvh;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    border-radius: 12px 12px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .modal-head { padding: 12px 14px; }
+  .btn-icon { font-size: 18px; padding: 4px 8px; }
+  .modal-body { padding: 12px; -webkit-overflow-scrolling: touch; }
 }

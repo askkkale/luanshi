@@ -16,36 +16,161 @@
     logFilter: "all",
     wealthTab: "jobs",
     wbCollapsed: false,
+    mobileScreen: "jianghu",
+    worldSubTab: "right-npcs",
+    pointerDown: false,
+    pendingRender: false,
+    _pointerTimer: null,
+
+    isMobile: function () {
+      return window.innerWidth <= 1080;
+    },
+
+    setHtmlKeepScroll: function (elId, html) {
+      var el = document.getElementById(elId);
+      if (!el) return;
+      var prevTop = el.scrollTop;
+      el.innerHTML = html;
+      if (prevTop > 0) {
+        el.scrollTop = prevTop;
+      }
+    },
 
     init: function () {
       LS.State.loadOrInit();
       this.bindTabs();
       this.bindControls();
+      this.bindTouchGuard();
       this.renderIntentBar();
       this.updateSpeedButtons();
-      this.renderAll();
+      this.syncMobileNavUI();
+      this.renderAll(true);
+    },
+
+    bindTouchGuard: function () {
+      var self = this;
+      var layoutEl = document.querySelector(".layout");
+      if (!layoutEl) return;
+      var onDown = function () {
+        self.pointerDown = true;
+        if (self._pointerTimer) clearTimeout(self._pointerTimer);
+        self._pointerTimer = setTimeout(function () {
+          self.pointerDown = false;
+          if (self.pendingRender) {
+            self.pendingRender = false;
+            self.renderAll(true);
+          }
+        }, 650);
+      };
+      var onUp = function () {
+        self.pointerDown = false;
+        if (self._pointerTimer) {
+          clearTimeout(self._pointerTimer);
+          self._pointerTimer = null;
+        }
+        if (self.pendingRender) {
+          setTimeout(function () {
+            if (self.pendingRender && !self.pointerDown) {
+              self.pendingRender = false;
+              self.renderAll(true);
+            }
+          }, 40);
+        }
+      };
+      layoutEl.addEventListener("pointerdown", onDown, { passive: true });
+      window.addEventListener("pointerup", onUp, { passive: true });
+      window.addEventListener("pointercancel", onUp, { passive: true });
+      window.addEventListener("resize", function () {
+        self.syncMobileNavUI();
+        self.renderAll(true);
+      });
+    },
+
+    setMobileScreen: function (scr) {
+      this.mobileScreen = scr || "jianghu";
+      document.body.setAttribute("data-mobile-screen", this.mobileScreen);
+      this.syncMobileNavUI();
+      this.renderAll(true);
+    },
+
+    syncMobileNavUI: function () {
+      var self = this;
+      document.body.setAttribute("data-mobile-screen", this.mobileScreen);
+      document.querySelectorAll("#mobile-nav .mnav-btn").forEach(function (btn) {
+        btn.classList.toggle("active", btn.getAttribute("data-screen") === self.mobileScreen);
+      });
+      var rightPanel = document.querySelector(".col-right");
+      if (!rightPanel) return;
+      if (this.isMobile()) {
+        if (this.mobileScreen === "world") {
+          var targetTab = this.worldSubTab || "right-npcs";
+          rightPanel.querySelectorAll(".tab").forEach(function (b) {
+            b.classList.toggle("active", b.getAttribute("data-tab") === targetTab);
+          });
+          rightPanel.querySelectorAll(".tab-pane").forEach(function (p) {
+            p.classList.toggle("active", p.id === targetTab);
+          });
+        }
+      } else {
+        var hasActive = rightPanel.querySelector(".tab.active");
+        if (!hasActive) {
+          var firstTab = rightPanel.querySelector('.tab[data-tab="right-map"]');
+          var firstPane = document.getElementById("right-map");
+          if (firstTab) firstTab.classList.add("active");
+          if (firstPane) firstPane.classList.add("active");
+        }
+      }
     },
 
     bindTabs: function () {
+      var self = this;
       document.querySelectorAll(".panel-tabs .tab").forEach(function (btn) {
         btn.addEventListener("click", function () {
           var parent = btn.closest(".panel");
+          var tabId = btn.getAttribute("data-tab");
           parent.querySelectorAll(".tab").forEach(function (b) { b.classList.remove("active"); });
           parent.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.remove("active"); });
           btn.classList.add("active");
-          var pane = document.getElementById(btn.getAttribute("data-tab"));
+          var pane = document.getElementById(tabId);
           if (pane) pane.classList.add("active");
+          if (tabId && tabId.indexOf("right-") === 0 && tabId !== "right-map") {
+            self.worldSubTab = tabId;
+          }
+          self.renderAll(true);
         });
       });
+    },
+
+    confirmHardReset: function () {
+      var self = this;
+      if (confirm("确定彻底毁灭当前世界、清空所有前世遗冢并重新生成新乱世吗？")) {
+        LS.World.setSpeed(0);
+        LS.State.createNewWorld();
+        var chkPause = document.getElementById("chk-urgent-pause");
+        if (chkPause) chkPause.checked = !!LS.State.current.autoPauseUrgent;
+        self.closeModal();
+        self.renderIntentBar();
+        self.updateSpeedButtons();
+        self.renderAll(true);
+      }
+    },
+
+    toggleAutoPauseUrgent: function (checked) {
+      LS.State.current.autoPauseUrgent = !!checked;
+      var chkPause = document.getElementById("chk-urgent-pause");
+      if (chkPause) chkPause.checked = !!checked;
+      LS.State.save();
     },
 
     bindControls: function () {
       var self = this;
       document.getElementById("btn-step").addEventListener("click", function () {
+        self.pointerDown = false;
         LS.World.stepDay(false);
       });
       document.querySelectorAll(".speed-btn").forEach(function (btn) {
         btn.addEventListener("click", function () {
+          self.pointerDown = false;
           LS.World.setSpeed(Number(btn.getAttribute("data-speed")));
         });
       });
@@ -61,8 +186,7 @@
       var chkPause = document.getElementById("chk-urgent-pause");
       chkPause.checked = !!LS.State.current.autoPauseUrgent;
       chkPause.addEventListener("change", function () {
-        LS.State.current.autoPauseUrgent = chkPause.checked;
-        LS.State.save();
+        self.toggleAutoPauseUrgent(chkPause.checked);
       });
 
       document.getElementById("btn-urgent-box").addEventListener("click", function () {
@@ -71,15 +195,14 @@
       document.getElementById("btn-save-modal").addEventListener("click", function () {
         self.openSaveModal();
       });
+      var btnMobileSys = document.getElementById("btn-mobile-sys");
+      if (btnMobileSys) {
+        btnMobileSys.addEventListener("click", function () {
+          self.openSaveModal();
+        });
+      }
       document.getElementById("btn-hard-reset").addEventListener("click", function () {
-        if (confirm("确定彻底毁灭当前世界、清空所有前世遗冢并重新生成新乱世吗？")) {
-          LS.World.setSpeed(0);
-          LS.State.createNewWorld();
-          chkPause.checked = !!LS.State.current.autoPauseUrgent;
-          self.renderIntentBar();
-          self.updateSpeedButtons();
-          self.renderAll();
-        }
+        self.confirmHardReset();
       });
 
       var overlay = document.getElementById("modal-overlay");
@@ -129,33 +252,125 @@
     },
 
     act: function (fn) {
+      this.pointerDown = false;
+      this.pendingRender = false;
       fn();
       LS.State.save();
-      this.renderAll();
+      this.renderAll(true);
+    },
+
+    // 移动端顶部迷你生存条与底部四主屏角标轻量刷新
+    renderMobileChrome: function (s, p) {
+      var bar = document.getElementById("mobile-status-bar");
+      if (!bar) return;
+
+      var hereCount = 0;
+      for (var i = 0; i < s.npcs.length; i++) {
+        var n = s.npcs[i];
+        if (n.alive && n.x === p.x && n.y === p.y && n.z === p.z) hereCount++;
+      }
+      var npcBadge = document.getElementById("mnav-npc-badge");
+      if (npcBadge) npcBadge.textContent = hereCount;
+
+      var subMap = document.getElementById("mnav-sub-map");
+      if (subMap) subMap.textContent = "(" + p.x + "," + p.y + "," + p.z + ")";
+
+      var wTotals = LS.State.totalWounds(p);
+      var maxTol = Math.round(135 + p.attrs.con * 1.8);
+      var healthPct = LS.State.clamp(Math.round(100 - (wTotals.sum / maxTol) * 100), 0, 100);
+      var pTotal = LS.State.totalPoisons(p);
+      var charDot = document.getElementById("mnav-char-dot");
+      if (charDot) {
+        var needAlert = !p.alive || healthPct <= 45 || (p.starveDays || 0) >= 2 || pTotal >= 25;
+        charDot.classList.toggle("hidden", !needAlert);
+      }
+
+      if (!p.alive) {
+        bar.innerHTML = "<div class='ms-dead'>【命陨立冢】点此进入【命盘】展读《本纪》或接管传人轮回 ▸</div>";
+        return;
+      }
+
+      var hCls = healthPct <= 35 ? "red" : (healthPct <= 65 ? "gold" : "green");
+      var sCls = p.stamina <= 25 ? "red" : (p.stamina <= 55 ? "gold" : "blue");
+      var overrideTag = p.activeOverrideTag || (p.seekingLivelihood ? "迫于生计" : "");
+      var statusRight = "";
+      if ((p.starveDays || 0) > 0) {
+        statusRight = "<span class='ms-pill red'>饿 " + p.starveDays + "/" + LS.World.getMaxStarveDays(p) + "日</span>";
+      } else if (overrideTag) {
+        statusRight = "<span class='ms-pill gold'>" + esc(overrideTag) + "</span>";
+      } else if (pTotal >= 15) {
+        statusRight = "<span class='ms-pill purple'>染毒 " + pTotal + "</span>";
+      } else {
+        statusRight = "<span class='muted' style='font-size:11px'>" + esc(p.name) + "·" + p.age + "岁 ▸</span>";
+      }
+
+      bar.innerHTML =
+        "<div class='ms-metrics'>" +
+        "<span>生机 <strong class='" + hCls + "'>" + healthPct + "%</strong></span>" +
+        "<span>体力 <strong class='" + sCls + "'>" + p.stamina + "</strong></span>" +
+        "<span>现钱 <strong class='gold'>" + LS.State.fmtWen(p.wen) + "</strong></span>" +
+        (p.bankWen > 0 ? ("<span class='muted'>票" + LS.State.fmtWen(p.bankWen) + "</span>") : "") +
+        "</div>" +
+        "<div>" + statusRight + "</div>";
     },
 
     // =========================================================================
-    // 主渲染总控
+    // 主渲染总控（支持触控按压防抖与移动端按需局部渲染）
     // =========================================================================
-    renderAll: function () {
+    renderAll: function (forceImmediate) {
       var s = LS.State.current;
       if (!s || !s.player) return;
       var p = s.player;
       var dis = LS.World.getDisasterAt(p.x, p.y);
-      var banner =
-        "第" + s.gen + "世 ｜ 乱世 " + s.year + "年" + s.month + "月" + s.day + "日 (" + LS.World.getSeason() +
-        ") ｜ (" + p.x + ", " + p.y + ", " + p.z + ") " + LS.World.getZoneTitle(p.x, p.y, p.z) +
-        (dis ? (" · 【" + dis.name + "】") : "") +
-        (p.travel ? (" · 跋涉中(余" + p.travel.daysLeft + "日)") : "");
+      var mobile = this.isMobile();
+
+      var banner = mobile
+        ? (s.year + "年" + s.month + "月" + s.day + "日(" + LS.World.getSeason() + ") · " +
+           LS.World.getZoneTitle(p.x, p.y, p.z) +
+           (dis ? ("·【" + dis.name + "】") : "") +
+           (p.travel ? ("·余" + p.travel.daysLeft + "日") : ""))
+        : ("第" + s.gen + "世 ｜ 乱世 " + s.year + "年" + s.month + "月" + s.day + "日 (" + LS.World.getSeason() +
+           ") ｜ (" + p.x + ", " + p.y + ", " + p.z + ") " + LS.World.getZoneTitle(p.x, p.y, p.z) +
+           (dis ? (" · 【" + dis.name + "】") : "") +
+           (p.travel ? (" · 跋涉中(余" + p.travel.daysLeft + "日)") : ""));
       document.getElementById("world-banner").textContent = banner;
 
       var uBadge = document.getElementById("urgent-badge");
       uBadge.textContent = s.urgentBox.length;
+      uBadge.classList.toggle("pulse", s.urgentBox.length > 0);
 
-      this.renderLeft(s, p);
-      this.renderLogs();
-      this.renderWorkbench(s, p);
-      this.renderRight(s, p);
+      this.renderMobileChrome(s, p);
+
+      // 若手指正按在屏幕上准备点击按钮，延后后台倍速 Tick 的列表 DOM 重建，确保一指必中
+      if (!forceImmediate && this.pointerDown) {
+        this.pendingRender = true;
+        return;
+      }
+      this.pendingRender = false;
+
+      if (!mobile) {
+        this.renderLeft(s, p);
+        this.renderLogs();
+        this.renderWorkbench(s, p);
+        this.renderRight(s, p);
+        return;
+      }
+
+      // 手机端：仅重绘当前激活的单一主屏，省去 75% 隐藏 DOM 重排开销
+      var scr = this.mobileScreen || "jianghu";
+      if (scr === "jianghu") {
+        this.renderLogs();
+        this.renderWorkbench(s, p);
+      } else if (scr === "map") {
+        this.renderMapPane(s, p);
+      } else if (scr === "world") {
+        var sub = this.worldSubTab || "right-npcs";
+        if (sub === "right-factions") this.renderFactionsPane(s, p);
+        else if (sub === "right-ledgers") this.renderLedgersPane(s, p);
+        else this.renderNpcsPane(s, p);
+      } else if (scr === "char") {
+        this.renderLeft(s, p);
+      }
     },
 
     // =========================================================================
@@ -259,7 +474,7 @@
         }).join("") : "<div class='muted' style='font-size:11.5px'>暂未结伴同行（可向师徒、伴侣、结义或散人发起「邀为同道/雇为护卫」）</div>") +
         "</div>";
 
-      document.getElementById("left-char").innerHTML =
+      this.setHtmlKeepScroll("left-char",
         deadBanner +
         "<div class='card'>" +
         "<div class='card-title'><span>" + esc(p.name) + " (" + esc(p.gender || "男") + ") · " + p.age + "岁 (第" + s.gen + "世)" + overrideBadge + "</span><span class='tag tag-gold'>立场：" + esc(p.stance) + "</span></div>" +
@@ -292,7 +507,8 @@
         "<div class='kv-grid'>" + woundHtml + "</div>" + chronicHtml + "</div>" +
         "<div class='card'><div class='card-title'><span>体内毒象</span></div><div>" + poisonHtml + "</div></div>" +
         "<div class='card'><div class='card-title'><span>风评词条</span></div><div>" + traitHtml + "</div>" +
-        "<div class='muted' style='margin-top:6px;font-size:11.5px'>" + esc(LS.Events.getPublicRumor(p)) + "</div></div>";
+        "<div class='muted' style='margin-top:6px;font-size:11.5px'>" + esc(LS.Events.getPublicRumor(p)) + "</div></div>"
+      );
 
       var litCard =
         "<div class='card'><div class='card-title'><span>识字文理 · " + litTitle + "</span><span class='blue'>" + litPct.toFixed(1) + "%</span></div>" +
@@ -301,7 +517,7 @@
         (p.alive ? "<div style='margin-top:5px'><button class='btn btn-sm btn-gold' onclick='LS.UI.doStudyLiteracy()'>今日认字听学</button></div>" : "") +
         "</div>";
 
-      document.getElementById("left-skills").innerHTML = litCard + LS.Data.SKILL_GROUPS.map(function (g) {
+      this.setHtmlKeepScroll("left-skills", litCard + LS.Data.SKILL_GROUPS.map(function (g) {
         var rows = g.items.map(function (it) {
           var sk = p.skills[it.id];
           var isMartial = LS.Data.MARTIAL_ALL_SKILLS.indexOf(it.id) !== -1;
@@ -315,7 +531,7 @@
           return "<div>" + it.name + " <span class='" + hi + "'>" + sk.lv + "/" + cap + "</span> <span class='muted' style='font-size:10.5px'>(" + aptStr + ")</span></div>";
         }).join("");
         return "<div class='card'><div class='card-title'><span>" + g.group + " (" + g.items.length + ")</span></div><div class='kv-grid'>" + rows + "</div></div>";
-      }).join("");
+      }).join(""));
 
       var t = LS.World.getTerrainAt(p.x, p.y, p.z);
       var wMeta = LS.Data.getWeaponMeta(p.weaponId);
@@ -372,11 +588,12 @@
           "</div>";
       }).join("") : "<div class='muted' style='font-size:11.5px'>货担空置（可在山野采猎刨矿，或于城镇「四方商行」购入特产跨城贩卖）</div>";
 
-      document.getElementById("left-bag").innerHTML =
+      this.setHtmlKeepScroll("left-bag",
         equipCard +
         "<div class='card'><div class='card-title'><span>商货车担 (" + cargoUsed + "/" + cargoMax + "担)</span><span class='muted'>" + esc(cartMeta.name) + "</span></div>" + cargoHtml + "</div>" +
         "<div class='card'><div class='card-title'><span>已习功法秘籍 (" + p.manuals.length + ")</span></div><div>" + manualHtml + "</div></div>" +
-        "<div class='card'><div class='card-title'><span>随身行囊细软</span></div>" + bagListHtml + "</div>";
+        "<div class='card'><div class='card-title'><span>随身行囊细软</span></div>" + bagListHtml + "</div>"
+      );
     },
 
     useMed: function (itemId) {
@@ -405,10 +622,15 @@
       var list = LS.State.current.logs.filter(function (l) {
         return f === "all" || l.tag === f;
       });
-      document.getElementById("log-stream").innerHTML = list.map(function (l) {
+      var html = list.map(function (l) {
         return "<div class='log-item " + esc(l.tag) + "'><span class='log-time'>[" + esc(l.time || ("Day " + l.tick)) + "]</span>" +
           esc(l.text) + (l.check ? (" <span class='log-check'>" + esc(l.check) + "</span>") : "") + "</div>";
       }).join("");
+      var stream = document.getElementById("log-stream");
+      if (!stream) return;
+      var prevTop = stream.scrollTop;
+      stream.innerHTML = html;
+      if (prevTop > 24) stream.scrollTop = prevTop;
     },
 
     renderWorkbench: function (s, p) {
@@ -503,12 +725,12 @@
             var held = (p.cargo && p.cargo[q.id]) ? p.cargo[q.id] : null;
             var heldStr = held ? (held.qty + "担 (均本" + (held.avgCost > 0 ? LS.State.fmtWen(held.avgCost) : "0") + ")") : "-";
             var multCls = q.mult >= 1.35 ? "red" : (q.mult <= 0.8 ? "green" : "muted");
-            return "<tr>" +
-              "<td><strong>" + esc(q.name) + "</strong> <span class='tag " + q.tagCls + "'>" + esc(q.tag) + "</span></td>" +
-              "<td><span class='gold'>" + LS.State.fmtWen(q.buyWen) + "</span> <span class='muted'>(存" + q.stock + "/" + q.targetStock + ")</span> <span class='" + multCls + "' style='font-size:11px'>" + q.mult.toFixed(2) + "x</span></td>" +
-              "<td><span class='green'>" + LS.State.fmtWen(q.sellWen) + "</span></td>" +
-              "<td>" + heldStr + "</td>" +
-              "<td><div style='display:flex;gap:3px;flex-wrap:wrap'>" +
+            return "<tr class='market-row'>" +
+              "<td class='m-col-name'><strong>" + esc(q.name) + "</strong> <span class='tag " + q.tagCls + "'>" + esc(q.tag) + "</span></td>" +
+              "<td class='m-col-buy' data-label='进价'><span class='gold'>" + LS.State.fmtWen(q.buyWen) + "</span> <span class='muted'>(存" + q.stock + "/" + q.targetStock + ")</span> <span class='" + multCls + "' style='font-size:11px'>" + q.mult.toFixed(2) + "x</span></td>" +
+              "<td class='m-col-sell' data-label='收价'><span class='green'>" + LS.State.fmtWen(q.sellWen) + "</span></td>" +
+              "<td class='m-col-held' data-label='持仓'>" + heldStr + "</td>" +
+              "<td class='m-col-act'><div style='display:flex;gap:3px;flex-wrap:wrap'>" +
               "<button class='btn btn-sm' " + (!p.alive || q.stock <= 0 || usedCap >= maxCap ? "disabled" : "") + " onclick='LS.UI.tradeGood(\"" + q.id + "\", 1)'>买1</button>" +
               "<button class='btn btn-sm' " + (!p.alive || q.stock <= 0 || usedCap >= maxCap ? "disabled" : "") + " onclick='LS.UI.tradeGood(\"" + q.id + "\", 5)'>买5</button>" +
               "<button class='btn btn-sm btn-gold' " + (!p.alive || !held ? "disabled" : "") + " onclick='LS.UI.tradeGood(\"" + q.id + "\", -999)'>全卖</button>" +
@@ -857,7 +1079,7 @@
         ? ("<div class='blue' style='font-size:11.5px;margin-bottom:4px'>驻地气象：【" + esc(hereFac.name) + "】总坛，在册外门弟子/驻军约 " + (hereFac.basePop || 0) + " 人</div>")
         : "";
 
-      document.getElementById("right-map").innerHTML =
+      this.setHtmlKeepScroll("right-map",
         "<div class='card'>" +
         "<div class='card-title'><span>(" + p.x + ", " + p.y + ", " + p.z + ") " + esc(t.name) + "</span><span class='tag'>" + zLabel + "</span></div>" +
         "<div style='font-size:12px;margin-bottom:4px'>" + esc(LS.World.getZoneTitle(p.x, p.y, p.z)) +
@@ -878,7 +1100,8 @@
         "<div class='mini-map'>" + cells.join("") + "</div>" +
         "</div>" +
         localSpecialHtml +
-        marketHtml;
+        marketHtml
+      );
     },
 
     doSurvey: function () {
@@ -971,9 +1194,10 @@
           "</div></div>";
       }).join("") : "<div class='muted'>此坐标层级四下无人，可移动至州城官道或各大势力驻地寻访众生。</div>";
 
-      document.getElementById("right-npcs").innerHTML =
+      this.setHtmlKeepScroll("right-npcs",
         "<div class='card'><div class='card-title'><span>同坐标活人 (" + hereNpcs.length + ")</span><span class='muted'>天下具名 " + aliveTotal + "</span></div>" +
-        rows + "</div>";
+        rows + "</div>"
+      );
     },
 
     quickSpar: function (npcId) {
@@ -1045,7 +1269,7 @@
           "</div>";
       }).join("");
 
-      document.getElementById("right-factions").innerHTML = topCard + listHtml;
+      this.setHtmlKeepScroll("right-factions", topCard + listHtml);
     },
 
     doJoinFac: function (facId) { this.act(function () { LS.World.joinFaction(LS.State.current.player, facId); }); },
@@ -1094,10 +1318,11 @@
           (e.major ? "<span class='gold'>★ </span>" : "") + esc(e.text) + "</div>";
       }).join("") : "<div class='muted'>尚无重大人生经历。</div>";
 
-      document.getElementById("right-ledgers").innerHTML =
+      this.setHtmlKeepScroll("right-ledgers",
         "<div class='card'><div class='card-title'><span>世间无主遗冢 (" + s.graves.length + ")</span></div>" + graveHtml + "</div>" +
         "<div class='card'><div class='card-title'><span>人物关系账本 (" + relIds.length + ")</span></div>" + relHtml + "</div>" +
-        "<div class='card'><div class='card-title'><span>本世经历账本 (" + p.lifeLedger.length + ")</span></div>" + lifeHtml + "</div>";
+        "<div class='card'><div class='card-title'><span>本世经历账本 (" + p.lifeLedger.length + ")</span></div>" + lifeHtml + "</div>"
+      );
     }
   });
 })(window.LS = window.LS || {});

@@ -2,23 +2,27 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>乱世 · 纯文字沙盒挂机模拟器 (EA v1.4.2 模块化基线)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>乱世 · 纯文字沙盒挂机模拟器 (EA v2.0.1 洛州界)</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body data-mobile-screen="jianghu">
   <header class="topbar">
     <div class="brand">
       <span class="brand-title">乱世</span>
-      <span class="brand-sub">EA v1.4.2 · 洛州界·模块化重构基线 (同步 v1.4.1 全量逻辑)</span>
+      <span class="brand-sub">EA v2.0.1 · 洛州界·模块化架构 &amp; 移动端四主屏适配</span>
     </div>
     <div id="world-banner" class="world-banner">加载乱世时间线...</div>
     <div class="top-actions">
-      <button id="btn-urgent-box" class="btn btn-gold">急报箱 <span id="urgent-badge" class="badge">0</span></button>
-      <button id="btn-save-modal" class="btn">存档/备份</button>
-      <button id="btn-hard-reset" class="btn btn-danger">重开新乱世</button>
+      <button id="btn-urgent-box" class="btn btn-gold">急报 <span id="urgent-badge" class="badge">0</span></button>
+      <button id="btn-save-modal" class="btn desktop-only">存档/备份</button>
+      <button id="btn-hard-reset" class="btn btn-danger desktop-only">重开新乱世</button>
+      <button id="btn-mobile-sys" class="btn mobile-only" title="存档、设置与重开">⚙ 系统</button>
     </div>
   </header>
+
+  <!-- 移动端专属常驻迷你生存条（电脑端隐藏，点击可直达【命盘】） -->
+  <div id="mobile-status-bar" class="mobile-status-bar" onclick="LS.UI.setMobileScreen('char')"></div>
 
   <main class="layout">
     <!-- 左栏：角色明数大表、生理伤毒、结果词条、行囊功法 -->
@@ -33,7 +37,7 @@
       <div id="left-bag" class="tab-pane"></div>
     </section>
 
-    <!-- 中栏：半透明日志流 + 底部时钟与宏观意图栏 -->
+    <!-- 中栏：半透明日志流 + 联动工作台 -->
     <section class="panel col-center">
       <div class="log-header">
         <div class="log-filters">
@@ -53,21 +57,22 @@
         <div id="workbench-head" class="workbench-head"></div>
         <div id="workbench-body" class="workbench-body"></div>
       </div>
-
-      <footer class="control-bar">
-        <div class="clock-controls">
-          <button class="btn speed-btn" data-speed="0" id="sp-0">暂停</button>
-          <button class="btn" id="btn-step">+1日</button>
-          <button class="btn speed-btn active" data-speed="1" id="sp-1">1x</button>
-          <button class="btn speed-btn" data-speed="3" id="sp-3">3x</button>
-          <button class="btn speed-btn" data-speed="9" id="sp-9">极速</button>
-        </div>
-        <div class="intent-controls">
-          <span class="ctrl-label">挂机意图：</span>
-          <div id="intent-bar" class="intent-group"></div>
-        </div>
-      </footer>
     </section>
+
+    <!-- 全局时钟与挂机意图栏（电脑端位于中栏底部，手机端四主屏底部全局常驻） -->
+    <footer id="global-control-bar" class="control-bar">
+      <div class="clock-controls">
+        <button class="btn speed-btn" data-speed="0" id="sp-0">暂停</button>
+        <button class="btn" id="btn-step">+1日</button>
+        <button class="btn speed-btn active" data-speed="1" id="sp-1">1x</button>
+        <button class="btn speed-btn" data-speed="3" id="sp-3">3x</button>
+        <button class="btn speed-btn" data-speed="9" id="sp-9">极速</button>
+      </div>
+      <div class="intent-controls">
+        <span class="ctrl-label">挂机意图：</span>
+        <div id="intent-bar" class="intent-group"></div>
+      </div>
+    </footer>
 
     <!-- 右栏：XYZ立体空间、同格交互与消费出口、乱世势力、双账本与遗冢 -->
     <section class="panel col-right">
@@ -83,6 +88,26 @@
       <div id="right-ledgers" class="tab-pane"></div>
     </section>
   </main>
+
+  <!-- 移动端底部 App 式四主屏导航栏（电脑端隐藏） -->
+  <nav id="mobile-nav" class="mobile-nav">
+    <button class="mnav-btn active" data-screen="jianghu" onclick="LS.UI.setMobileScreen('jianghu')">
+      <span class="mnav-title">江湖</span>
+      <small id="mnav-sub-jianghu" class="mnav-sub">日志·营生</small>
+    </button>
+    <button class="mnav-btn" data-screen="map" onclick="LS.UI.setMobileScreen('map')">
+      <span class="mnav-title">舆图</span>
+      <small id="mnav-sub-map" class="mnav-sub">移动·坊市</small>
+    </button>
+    <button class="mnav-btn" data-screen="world" onclick="LS.UI.setMobileScreen('world')">
+      <span class="mnav-title">众生 <em id="mnav-npc-badge" class="mnav-badge">0</em></span>
+      <small class="mnav-sub">交互·势力</small>
+    </button>
+    <button class="mnav-btn" data-screen="char" onclick="LS.UI.setMobileScreen('char')">
+      <span class="mnav-title">命盘 <em id="mnav-char-dot" class="mnav-dot hidden"></em></span>
+      <small class="mnav-sub">属性·行囊</small>
+    </button>
+  </nav>
 
   <!-- 通用弹窗容器（急报拍板 / 人物交互 / 《本纪》生死轮回 / 存档导入导出） -->
   <div id="modal-overlay" class="modal-overlay hidden">

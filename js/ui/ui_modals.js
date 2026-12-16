@@ -431,11 +431,19 @@
       LS.State.reincarnatePlayer(heirId);
     },
 
-    // 弹窗3：明文 .json 存档下载/导入 + 世界数据简报 + Base64 兼容备份
+    // 弹窗3：系统设置、明文 .json 存档下载/导入 + 世界数据简报 + Base64 兼容备份
     openSaveModal: function () {
+      var s = LS.State.current;
       var b64 = LS.State.exportSaveBase64();
       var brief = LS.State.buildWorldBriefing();
+      var autoChecked = (s && s.autoPauseUrgent) ? "checked" : "";
       var html =
+        "<div class='card'>" +
+        "<div class='card-title'><span>挂机偏好设置</span></div>" +
+        "<label style='display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px'>" +
+        "<input type='checkbox' " + autoChecked + " onchange='LS.UI.toggleAutoPauseUrgent(this.checked)' />" +
+        "<span>收到【江湖急报】时自动暂停世界时钟</span></label>" +
+        "</div>" +
         "<div class='card'>" +
         "<div class='card-title'><span>明文 .json 存档文件 (推荐联调复盘使用)</span></div>" +
         "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>可一键下载完整明文 JSON 存档文件发给开发者分析经济/人口分布，或随时从本地 JSON 文件恢复进度：</div>" +
@@ -451,8 +459,13 @@
         "<div class='btn-grid'>" +
         "<button class='btn' onclick='LS.UI.copySaveStr()'>复制 Base64 存档码</button>" +
         "<button class='btn' onclick='LS.UI.importSaveStr()'>从文本框导入 (支持 JSON 或 Base64)</button>" +
-        "</div></div>";
-      this.openModal("存档导出与世界简报", html);
+        "</div></div>" +
+        "<div class='card' style='border-color:#5c2323'>" +
+        "<div class='card-title'><span class='red'>危险操作 · 毁灭并重开乱世</span></div>" +
+        "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>彻底清空当前时间线与所有前世遗冢，重新生成第 1 世新世界（不可撤销）：</div>" +
+        "<button class='btn btn-danger' onclick='LS.UI.confirmHardReset()'>重开新乱世</button>" +
+        "</div>";
+      this.openModal("系统设置与存档备份", html);
     },
 
     downloadSaveJson: function () {
@@ -462,7 +475,7 @@
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;
-      a.download = "luanshi_v1.4.2_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
+      a.download = "luanshi_v2.0.1_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
