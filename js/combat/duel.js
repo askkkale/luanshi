@@ -49,9 +49,11 @@
       return 1.0;
     },
 
-    // 校验是否满足「主动发起比武切磋」硬门槛（体力>=35、头/躯干伤<40、饥饿未入二阶）
+    // 校验是否满足「主动发起/接受比武切磋」硬门槛（体力>=35、头/躯干伤<25、郁毒<15、饥饿未入二阶、未入狱戴枷）
     getSparBlockReason: function (actor) {
       if (!actor || !actor.alive) return "角色已无法行动。";
+      if (actor.prison) return "身陷囹圄铁锁加身，岂容寻常比武演练。";
+      if (actor.cangue || (actor.cangueDays || 0) > 0) return "项戴官府沉重木枷示众，动弹不得！";
       if ((actor.starveDays || 0) >= 9) {
         return "你已断粮 " + actor.starveDays + " 日（饿殍濒死），连兵刃都握不稳，无法发起交锋！";
       }
@@ -61,15 +63,34 @@
       if ((actor.stamina || 0) < 35) {
         return "精力不济（主动切磋需体力 ≥ 35，当前 " + actor.stamina + "），宜先歇息调养。";
       }
+      if ((actor.poisons.stagnant || 0) >= 15 || LS.State.totalPoisons(actor) >= 28) {
+        return "体内郁毒/奇毒淤积（郁毒 " + (actor.poisons.stagnant || 0) + "），强提真气过招极易震伤经脉，宜先闭门运功逼毒。";
+      }
       var w = actor.wounds;
-      if (w.head.ext >= 40 || w.head.int >= 40 || w.torso.ext >= 40 || w.torso.int >= 40) {
-        return "头胸要害伤势较重（单项 ≥ 40），强行切磋极易崩裂旧创，宜先调治。";
+      if (w.head.ext >= 25 || w.head.int >= 25 || w.torso.ext >= 25 || w.torso.int >= 25) {
+        return "头胸要害尚带伤势（单项 ≥ 25），强行切磋易崩裂旧创，宜先调治。";
       }
       return "";
     },
 
     canInitiateSpar: function (actor) {
       return this.getSparBlockReason(actor) === "";
+    },
+
+    // 受方接招防备大脑：带郁毒/伤势/饥饿力竭，或面对宿怨仇家、高恶名凶徒邀战时一律抱恙回绝
+    canAcceptSpar: function (defender, attacker) {
+      if (!defender || !defender.alive || !this.canInitiateSpar(defender)) return false;
+      if (!attacker) return true;
+      var rel = LS.State.getRel(defender, attacker.id, attacker.name);
+      if ((rel.hatred || 0) >= 25) return false;
+      var defAlert = (defender.attrs.wil || 35) + (defender.attrs.int || 35);
+      if (attacker.schemingTargetId === defender.id && defAlert >= 115 && (rel.favor || 0) < 25) {
+        return false;
+      }
+      if ((defender.isPlayer || defender.hidden.discipline >= 45) && (attacker.infamy || 0) >= 45 && (rel.favor || 0) < 30) {
+        return false;
+      }
+      return true;
     },
 
     canInitiateCombat: function (actor) {
@@ -112,17 +133,19 @@
       return res;
     },
 
-    // 发现角色身上自带的毒属性（来自所习毒功、随身涂毒兵器或高毒术）
+    // 发现角色身上真正激活的毒源（随身涂毒兵器、已参悟入门 >=30% 的诡邪毒功、或高毒术）
     getAttackPoisonType: function (actor) {
       if (actor.weaponPoison) return actor.weaponPoison;
-      if (actor.manuals && actor.manuals.length) {
-        for (var i = 0; i < actor.manuals.length; i++) {
-          var clean = actor.manuals[i].replace("·残篇", "");
-          var meta = LS.Data.getManualMeta(clean);
-          if (meta && meta.poison) return meta.poison;
+      if (actor.bookProgress) {
+        var bKeys = Object.keys(actor.bookProgress);
+        for (var i = 0; i < bKeys.length; i++) {
+          var meta = LS.Data.getManualMeta(bKeys[i]);
+          if (meta && meta.poison && meta.evil && LS.State.getBookPct(actor, meta.id) >= 30) {
+            return meta.poison;
+          }
         }
       }
-      if (actor.skills.dushu && actor.skills.dushu.lv >= 45 && Math.random() < 0.45) {
+      if (actor.skills.dushu && actor.skills.dushu.lv >= 45 && actor.hidden.kindness <= 38 && Math.random() < 0.45) {
         return LS.State.pick(LS.Data.POISONS).id;
       }
       return null;
@@ -201,27 +224,40 @@
     // =========================================================================
     // EA 核心比大小对决结算
     // =========================================================================
-    resolveDuel: function (attacker, defender, lethal, silentNpcDuel) {
+    resolveDuel: function (attacker, defender, lethal, silentNpcDuel, duelOpts) {
+      var opts = duelOpts || {};
       if (!attacker || !defender || !attacker.alive || !defender.alive) {
         return { win: false, diff: 0 };
       }
 
-      if (!lethal && !this.canInitiateSpar(attacker)) {
-        if (attacker.isPlayer && !silentNpcDuel) {
-          LS.State.addLog("normal", this.getSparBlockReason(attacker));
+      var isGentlemanSpar = !lethal && !opts.hiddenPoisonScheme && !opts.subduingCapture;
+      if (!lethal && !opts.subduingCapture) {
+        if (!this.canInitiateSpar(attacker)) {
+          if (attacker.isPlayer && !silentNpcDuel) {
+            LS.State.addLog("normal", this.getSparBlockReason(attacker));
+          }
+          return { win: false, diff: 0, blocked: true };
         }
-        return { win: false, diff: 0, blocked: true };
+        if (!opts.skipDefenderCheck && !this.canAcceptSpar(defender, attacker)) {
+          if (attacker.isPlayer && !silentNpcDuel) {
+            LS.State.addLog("normal", "【抱恙婉拒】【" + defender.name + "】气血未平或心存戒备，拱手谢绝了你的切磋之请。");
+          }
+          return { win: false, diff: 0, blocked: true };
+        }
       }
 
-      [attacker, defender].forEach(function (ac) {
-        if (ac.poisons.stagnant >= 15) {
-          var backfire = Math.max(3, Math.round(ac.poisons.stagnant * 0.28));
-          ac.wounds.torso.int = LS.State.clamp(ac.wounds.torso.int + backfire, 0, 120);
-          if (ac.isPlayer && !silentNpcDuel) {
-            LS.State.addLog("combat", "【郁毒反噬】你强提真气迎敌，体内郁毒冲撞经脉，躯干内伤 +" + backfire + "！");
+      // 唯有生死搏杀或强行缉拿时，强提十成真气才会引爆体内郁毒反噬；君子切磋点到为止不引爆反噬
+      if (lethal || opts.subduingCapture) {
+        [attacker, defender].forEach(function (ac) {
+          if (ac.poisons.stagnant >= 15) {
+            var backfire = Math.max(3, Math.round(ac.poisons.stagnant * 0.28));
+            ac.wounds.torso.int = LS.State.clamp(ac.wounds.torso.int + backfire, 0, 120);
+            if (ac.isPlayer && !silentNpcDuel) {
+              LS.State.addLog("combat", "【郁毒反噬】你强提真气拼命迎敌，体内郁毒冲撞经脉，躯干内伤 +" + backfire + "！");
+            }
           }
-        }
-      });
+        });
+      }
 
       var baseA = this.calcPower(attacker);
       var baseB = this.calcPower(defender);
@@ -292,9 +328,13 @@
       } else if (winWeapon && winWeapon.style === "sharp") {
         loseExt += 3;
       }
-      if (!lethal) {
-        loseExt = Math.round(loseExt * 0.65);
-        loseInt = Math.round(loseInt * 0.6);
+      if (isGentlemanSpar) {
+        // 君子切磋铁律：收劲敛毒、点到为止，单场外伤封顶 20、内伤封顶 10
+        loseExt = Math.min(20, Math.round(loseExt * 0.55));
+        loseInt = Math.min(10, Math.round(loseInt * 0.50));
+      } else if (!lethal) {
+        loseExt = Math.min(26, Math.round(loseExt * 0.70));
+        loseInt = Math.min(22, Math.round(loseInt * 0.75) + (opts.hiddenPoisonScheme ? 6 : 0));
       }
       if (attacker.weaponDur !== undefined) attacker.weaponDur = Math.max(0, attacker.weaponDur - (lethal ? 4 : 1));
       if (defender.armorDur !== undefined) defender.armorDur = Math.max(0, defender.armorDur - (lethal ? 4 : 1));
@@ -302,16 +342,19 @@
       var hitRes = this.inflictWound(loser, null, loseExt, loseInt, lethal ? winner : null);
       var winScratch = null;
       if (absDiff < 14 && winner.alive) {
-        winScratch = this.inflictWound(winner, null, LS.State.randInt(4, 10), LS.State.randInt(0, 5), null);
+        winScratch = this.inflictWound(winner, null, LS.State.randInt(3, isGentlemanSpar ? 6 : 10), LS.State.randInt(0, isGentlemanSpar ? 2 : 5), null);
       }
 
       var poisonNote = "";
-      var pType = this.getAttackPoisonType(winner);
+      var allowPoisonAttach = lethal || (opts.hiddenPoisonScheme && winner === attacker);
+      var pType = allowPoisonAttach ? (opts.schemePoisonType || this.getAttackPoisonType(winner) || (opts.hiddenPoisonScheme ? "stagnant" : null)) : null;
       if (pType && loser.alive) {
         var pMeta = LS.Data.POISONS.filter(function (x) { return x.id === pType; })[0];
-        var pDose = LS.State.randInt(8, 18) + Math.round((winner.skills.dushu ? winner.skills.dushu.lv : 0) * 0.15);
+        var pDose = LS.State.randInt(10, 20) + Math.round((winner.skills.dushu ? winner.skills.dushu.lv : 0) * 0.18);
         loser.poisons[pType] = LS.State.clamp((loser.poisons[pType] || 0) + pDose, 0, 100);
-        poisonNote = "，掌兵淬毒渗入【" + (pMeta ? pMeta.name : pType) + " +" + pDose + "】";
+        poisonNote = opts.hiddenPoisonScheme
+          ? ("，拆招间阴劲暗吐渗入【" + (pMeta ? pMeta.name : pType) + " +" + pDose + "】")
+          : ("，掌兵淬毒渗入【" + (pMeta ? pMeta.name : pType) + " +" + pDose + "】");
       }
 
       attacker.stamina = Math.max(0, attacker.stamina - 18);

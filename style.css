@@ -410,6 +410,21 @@ textarea.save-box {
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-thumb { background: #2c3342; border-radius: 3px; }
 .hidden { display: none !important; }
+.prison-banner {
+  background: #201214;
+  border: 1px solid #753030;
+  border-radius: 3px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.rumor-box {
+  background: #10141c;
+  border-left: 2px solid var(--blue);
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  color: #b7c4d8;
+}
 
 /* =========================================================================
    移动端 App 式五主屏单屏响应式布局 (<= 1080px 生效，零破坏电脑端三栏)
@@ -600,12 +615,12 @@ textarea.save-box {
   .m-wb-tabs {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 3px;
   }
   .m-wb-tabs .chip {
-    padding: 5px 2px;
-    font-size: 11.5px;
+    padding: 5px 1px;
+    font-size: 11px;
     text-align: center;
     border-radius: 4px;
     white-space: nowrap;

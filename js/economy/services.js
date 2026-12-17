@@ -286,6 +286,10 @@
       }
       LS.State.adjustRel(target, actor, { favor: 3 });
       var pieces = [];
+      if (LS.State.current && Array.isArray(LS.State.current.rumors) && LS.State.current.rumors.length > 0) {
+        var rPick = LS.State.pick(LS.State.current.rumors.slice(0, 6));
+        pieces.push("压低声音聊起茶肆风闻：「" + rPick.text + "」");
+      }
       if (target.lifeLedger && target.lifeLedger.length > 0) {
         pieces.push("谈及自身近况：「前些时日曾" + target.lifeLedger[0].text + "」");
       }
@@ -492,6 +496,36 @@
       LS.State.recordLife(player, "散财" + LS.State.fmtWen(cost) + "设粥棚赈济流民，涤荡血煞恶名", { kindness: 5, sensitivity: -8 }, true);
       LS.State.addLog("important", "【斋醮赈济】你散钱 " + LS.State.fmtWen(cost) + " 设粥棚施粮、延请高僧超度亡魂，坊间恶名消减，心头血煞亦随之涤荡一轻。");
       return true;
+    },
+
+    // v2.1.0 暗渠鬼市邪医「刮骨易容」（挨一刀头部重创，洗除【黥面罪徒】官府刺字）
+    removeTattooByDarkDoctor: function (actor) {
+      if (!actor || !actor.alive) return false;
+      if (!Array.isArray(actor.tattoos) || actor.tattoos.indexOf("黥面罪徒") === -1) {
+        if (actor.isPlayer) LS.State.addLog("normal", "你面上清白并无官府刺配墨印，何须受那刮骨剥皮之苦。");
+        return false;
+      }
+      if (!(actor.x === 0 && actor.y === 0 && actor.z === -1)) {
+        if (actor.isPlayer) LS.State.addLog("normal", "唯有潜入 (0,0,-1) 洛州城底暗渠鬼市，方寻得着敢替逃犯刮骨销印的鬼手邪医。");
+        return false;
+      }
+      var cost = 6800;
+      if (!LS.State.payWen(actor, cost, true)) {
+        if (actor.isPlayer) LS.State.addLog("normal", "暗渠邪医开价 " + LS.State.fmtWen(cost) + " 方肯动刀易容，盘缠不足。");
+        return false;
+      }
+      var jqFac = LS.State.getFaction("sect_jieqing");
+      if (jqFac) LS.State.addFactionWen(jqFac, Math.round(cost * 0.25));
+      actor.tattoos = actor.tattoos.filter(function (t) { return t !== "黥面罪徒"; });
+      LS.Combat.inflictWound(actor, LS.Data.BODY_PARTS[0], 26, 6, null);
+      if (actor.alive) {
+        LS.State.recordLife(actor, "于洛州暗渠鬼市忍痛让邪医刮皮销骨，洗去面上【黥面罪徒】刺字", { explore: 2 }, true);
+        if (LS.Events && LS.Events.refreshResultTraits) LS.Events.refreshResultTraits(actor);
+        if (actor.isPlayer) {
+          LS.State.addLog("important", "【刮骨易容】花费 " + LS.State.fmtWen(cost) + "，暗渠邪医以寒刃生生剜去你颊上刺字敷以秘药（头部外伤+26），【黥面罪徒】罪印终告洗除！");
+        }
+      }
+      return true;
     }
   });
 
@@ -594,6 +628,21 @@
         sellerName: "商行征集"
       });
 
+      // 接入充公无主铺面红契（入官牙雅拍）与州狱证物房贪墨私吞神兵/秘籍（入暗渠鬼市暗拍）
+      if (Array.isArray(s.seizedMarketPool) && s.seizedMarketPool.length > 0) {
+        var remainPool = [];
+        for (var pi = 0; pi < s.seizedMarketPool.length; pi++) {
+          var sLot = s.seizedMarketPool[pi];
+          var matchVenue = dark ? !!sLot.isBlackOnly : !sLot.isBlackOnly;
+          if (matchVenue && lots.length < 6) {
+            lots.unshift(sLot);
+          } else {
+            remainPool.push(sLot);
+          }
+        }
+        s.seizedMarketPool = remainPool;
+      }
+
       s.auction = {
         id: "auc_" + s.tick,
         title: venue.title,
@@ -635,7 +684,11 @@
             (LS.State.totalWounds(cand).sum >= 30 || LS.State.totalPoisons(cand) >= 20)) {
           maxWilling = lot.startWen * 3.2;
         }
-        if (budget >= nextBid + 800 && nextBid <= maxWilling) {
+        if (lot.kind === "deed") {
+          maxWilling = lot.startWen * 2.15;
+          if (cand.factionId === "sect_shaolin" || cand.roleTag === "四方行商") return;
+        }
+        if (budget >= nextBid + (lot.kind === "deed" ? 3000 : 800) && nextBid <= maxWilling) {
           lot.previousBidderId = lot.bidderId;
           lot.bidWen = nextBid;
           lot.bidderId = cand.id;
@@ -782,6 +835,16 @@
         }
       } else if (lot.kind === "item") {
         LS.State.addItem(winner, lot.refId, lot.count || 1);
+      } else if (lot.kind === "deed" && LS.Industry) {
+        var ind = LS.Industry.getIndustryById(lot.refId);
+        if (ind) {
+          if (winner.jobSlotId === ind.id) LS.Industry.resignStaff(winner, true);
+          ind.ownerId = winner.id;
+          ind.ownerName = winner.name;
+          ind.inAuction = false;
+          if (!Array.isArray(winner.estates)) winner.estates = [];
+          if (winner.estates.indexOf(ind.id) === -1) winner.estates.push(ind.id);
+        }
       }
     },
 
@@ -843,6 +906,14 @@
             }
           }
         } else {
+          if (lot.kind === "deed" && LS.Industry) {
+            var uInd = LS.Industry.getIndustryById(lot.refId);
+            if (uInd) {
+              uInd.inAuction = false;
+              uInd.ownerId = null;
+              uInd.ownerName = "官府牙行";
+            }
+          }
           if (seller && seller.alive) {
             self.deliverLot(seller, lot);
             if (seller.isPlayer) {

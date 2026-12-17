@@ -284,13 +284,33 @@
     },
 
     syncPartyPosition: function (leader) {
-      if (!leader || !leader.alive || !leader.partyMembers || !leader.partyMembers.length) return;
+      if (!leader || !leader.alive || leader.prison || leader.cangue || (leader.cangueDays || 0) > 0 || !leader.partyMembers || !leader.partyMembers.length) return;
       var mems = this.getPartyMembers(leader, false);
       mems.forEach(function (m) {
+        if (m.prison || m.cangue || (m.cangueDays || 0) > 0) return;
+        m.awaitingJailedLeader = false;
         m.x = leader.x;
         m.y = leader.y;
         m.z = leader.z;
       });
+    },
+
+    calibrateRighteousHidden: function (actor, fac) {
+      if (!actor || !actor.hidden || !fac || !fac.righteous) return;
+      if (actor.hidden.kindness < 32) actor.hidden.kindness = this.randInt(34, 78);
+      else if (actor.hidden.kindness > 88) actor.hidden.kindness = 88;
+      if (actor.hidden.discipline < 30) actor.hidden.discipline = this.randInt(34, 76);
+      if (actor.stance === "唯我") actor.stance = this.deriveStanceFromHidden(actor.hidden, false);
+    },
+
+    deriveOccupationId: function (actor) {
+      if (LS.Industry && LS.Industry.deriveNpcOccupation) {
+        return LS.Industry.deriveNpcOccupation(actor);
+      }
+      if (!actor || this.isChild(actor)) return "child";
+      if (actor.roleTag === "四方行商") return "caravan_merchant";
+      if (actor.factionId) return actor.rankLv >= 4 ? "grandmaster" : (actor.rankLv === 3 ? "hall_chief" : (actor.rankLv >= 1 ? "deacon" : "sect_outer"));
+      return "laborer";
     },
 
     canBeLovers: function (a, b) {
@@ -447,6 +467,20 @@
         busyTick: 0,
         activeOverrideTag: "",
         lastLivingStr: "",
+        occupationId: isMinor ? "child" : "vagabond",
+        jobSlotId: null,
+        jobAbsentDays: 0,
+        estates: [],
+        prison: null,
+        cangue: null,
+        cangueDays: 0,
+        tattoos: [],
+        expelledFactions: [],
+        promoteCdTick: 0,
+        schemingTargetId: null,
+        schemingUntilTick: 0,
+        merchantTargetSrc: null,
+        awaitingJailedLeader: false,
         literacyExp: this.literacyPctToExp(initLitPct),
         fame: ageYears > 8 ? randInt(0, ageYears * 2) : 0,
         infamy: 0,
@@ -841,6 +875,17 @@
         }
       }
 
+      if (LS.Industry && LS.Industry.transferEstatesOnDeath) {
+        LS.Industry.transferEstatesOnDeath(actor, inheritedBy);
+      }
+      if (s && killer && killer.alive) {
+        if (s.stats) s.stats.killCount = (s.stats.killCount || 0) + 1;
+        if (s.auditStats) {
+          var kTer = (LS.World && LS.World.getTerrainAt) ? LS.World.getTerrainAt(actor.x, actor.y, actor.z) : null;
+          if (!kTer || !kTer.hasMarket || actor.z < 0) s.auditStats.wildKills = (s.auditStats.wildKills || 0) + 1;
+        }
+      }
+
       var actorPower = LS.Combat ? LS.Combat.calcPower(actor) : 30;
       var worth = Math.floor(totalLeaveWen / 250) + (actor.manuals ? actor.manuals.length * 40 : 0) + (actor.fame || 0);
       if ((!inheritedBy && (actor.isPlayer || actorPower >= 115 || worth >= 240)) || actor.isPlayer) {
@@ -896,18 +941,28 @@
       if (killer && killer.alive && !(actor.bounty >= 3)) {
         var myRelK = this.getRel(killer, actor.id, actor.name);
         if ((myRelK.hatred || 0) < 50) {
-          var bountyAdd = actor.rankLv >= 3 ? randInt(15, 45) : (actor.factionId ? randInt(8, 22) : randInt(3, 10));
-          killer.bounty = clamp((killer.bounty || 0) + bountyAdd, 0, 200);
-          if (LS.World && LS.World.getSparseNode) {
-            var crimeNd = LS.World.getSparseNode(actor.x, actor.y, 0, false);
-            if (crimeNd && crimeNd.security !== undefined) {
-              crimeNd.security = Math.max(20, crimeNd.security - 4);
+          // 乱世死无对证原则：唯有同格存在存活的正道/官差/外人目击者时，命案方会走漏风声立案悬赏
+          var witnesses = s ? ([s.player].concat(s.npcs || [])).filter(function (w) {
+            return w && w.alive && w.id !== killer.id && w.id !== actor.id &&
+              w.partyLeaderId !== killer.id && killer.partyLeaderId !== w.id &&
+              w.x === actor.x && w.y === actor.y && w.z === actor.z;
+          }) : [];
+          var inGovTown = (actor.x === 0 && actor.y === 0 && actor.z === 0);
+          if (witnesses.length > 0 || inGovTown) {
+            var bountyAdd = actor.rankLv >= 3 ? randInt(15, 45) : (actor.factionId ? randInt(8, 22) : randInt(3, 10));
+            killer.bounty = clamp((killer.bounty || 0) + bountyAdd, 0, 200);
+            if (LS.World && LS.World.getSparseNode) {
+              var crimeNd = LS.World.getSparseNode(actor.x, actor.y, 0, false);
+              if (crimeNd && crimeNd.security !== undefined) {
+                crimeNd.security = Math.max(20, crimeNd.security - 4);
+              }
             }
-          }
-          if (killer.factionId) {
-            var kFac = this.getFaction(killer.factionId);
-            if (kFac && kFac.righteous && LS.World && LS.World.enforceSectDiscipline) {
-              LS.World.enforceSectDiscipline(killer, "无故滥杀【" + actor.name + "】", 2);
+            if (killer.factionId) {
+              var kFac = this.getFaction(killer.factionId);
+              var sameSectKill = (actor.factionId && actor.factionId === killer.factionId);
+              if (kFac && kFac.righteous && LS.World && LS.World.enforceSectDiscipline) {
+                LS.World.enforceSectDiscipline(killer, (sameSectKill ? "同室操戈弑杀同门【" : "无故滥杀【") + actor.name + "】", sameSectKill ? 3 : 2);
+              }
             }
           }
         }
@@ -1100,6 +1155,8 @@
       recruit.x = fac.x;
       recruit.y = fac.y;
       recruit.z = fac.z;
+      this.calibrateRighteousHidden(recruit, fac);
+      recruit.occupationId = this.deriveOccupationId(recruit);
       this.adjustRel(recruit, actor, { favor: 32, grace: 24 }, isYoung ? "师徒" : "同门");
       this.adjustRel(actor, recruit, { favor: 25 }, isYoung ? "师徒" : "同门");
       this.recordLife(recruit, "获【" + actor.name + "】慧眼识珠，自【" + fac.name + "】外门人海中提拔入室", { discipline: 4 }, true);
@@ -1160,6 +1217,10 @@
             fresh.factionId = fac.id;
             fresh.rankLv = 0;
             fresh.rank = preset === "child" ? (fac.line === "court" ? "军营小厮" : (fac.id === "sect_shaolin" ? "小沙弥" : "山门学徒")) : LS.Data.getRankTitle(fac, 0);
+            if (fac.righteous && fresh.hidden) {
+              fresh.hidden.kindness = this.clamp(Math.max(32, fresh.hidden.kindness), 32, 88);
+              fresh.stance = this.deriveStanceFromHidden(fresh.hidden, false);
+            }
             if (Math.random() < 0.76) {
               fresh.x = fac.x;
               fresh.y = fac.y;

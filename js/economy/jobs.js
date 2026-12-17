@@ -100,7 +100,11 @@
 
       var actorFac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
       var isRighteousSectMember = !!(actorFac && actorFac.righteous);
-      var marks = (hereNpcs || []).filter(function (x) { return !LS.State.isChild(x) && x.partyLeaderId !== actor.id && actor.partyLeaderId !== x.id; });
+      var marks = (hereNpcs || []).filter(function (x) {
+        if (LS.State.isChild(x) || x.prison || x.partyLeaderId === actor.id || actor.partyLeaderId === x.id) return false;
+        if (actor.factionId && x.factionId === actor.factionId) return false;
+        return LS.State.getWen(x) >= 200;
+      });
       if (!forceLegalOnly && !isRighteousSectMember && (!actor.isPlayer || actor.jobId === "auto") && !LS.State.isChild(actor) && marks.length > 0 &&
           h.kindness <= 20 && h.discipline <= 32 && Math.random() < (actor.isPlayer ? 0.10 : 0.22)) {
         var mark = LS.State.pick(marks);
@@ -396,8 +400,11 @@
       }
     },
 
-    // 第二层：门派本分履职（为本派公库真实创收 55~160 文/日，获功绩 +2~4，计入月度考勤）
-    runFactionDutyStep: function (actor, fac, quota) {
+    // 第二层：门派本分履职（为本派公库真实创收 55~160 文/日，获功绩 +2~4，按 stepMult 配平月度考勤）
+    runFactionDutyStep: function (actor, fac, quota, stepMult) {
+      var mult = stepMult || 1;
+      var prevDuty = actor.monthDutyDays || 0;
+      var daysAdded = Math.max(1, Math.min(mult, Math.max(1, (quota || 5) - prevDuty)));
       actor.stamina = Math.max(0, actor.stamina - 12);
       var bestC = LS.Combat.getBestCombatSkill(actor);
       var specialties = [
@@ -415,14 +422,17 @@
       var rawRev = dChk.ok
         ? (LS.State.randInt(75, 130) + Math.round(pickSp.val * 0.35))
         : LS.State.randInt(55, 76);
-      var revWen = LS.State.clamp(rawRev, 55, 160);
-      var meritAdd = dChk.ok ? LS.State.randInt(3, 4) : 2;
+      var revWen = LS.State.clamp(rawRev, 55, 160) * daysAdded;
+      var meritAdd = (dChk.ok ? LS.State.randInt(3, 4) : 2) * daysAdded;
 
       LS.State.addFactionWen(fac, revWen);
       actor.merit += meritAdd;
       actor.contrib = (actor.contrib || 0) + meritAdd * 4;
-      actor.monthDutyDays = (actor.monthDutyDays || 0) + 1;
-      LS.State.gainSkill(actor, pickSp.id, 1);
+      actor.monthDutyDays = prevDuty + daysAdded;
+      if (prevDuty < quota && actor.monthDutyDays >= quota && LS.State.current && LS.State.current.auditStats) {
+        LS.State.current.auditStats.dutyCompleted = (LS.State.current.auditStats.dutyCompleted || 0) + 1;
+      }
+      LS.State.gainSkill(actor, pickSp.id, daysAdded >= 3 ? 2 : 1);
 
       if (actor.isPlayer) {
         LS.State.addLog(

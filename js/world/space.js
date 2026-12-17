@@ -181,6 +181,21 @@
     // (X, Y, Z) 立体移动判定（含合法Z轴校验、垂直封闭规则、腿伤/重甲拖慢与攀爬潜入判定）
     moveActor: function (actor, dx, dy, dz, isManual) {
       if (!actor || !actor.alive) return false;
+      if (actor.prison) {
+        if (actor.isPlayer && isManual) {
+          LS.State.addLog("combat", "【铁窗锁身】你正被关押在【洛州州狱】中，唯有刑满、缴纳赎银保释或在【行事】台闯过三层越狱方可脱困！");
+          LS.UI.renderAll();
+        }
+        return false;
+      }
+      if (actor.cangue || (actor.cangueDays || 0) > 0) {
+        if (actor.isPlayer && isManual) {
+          var cLeft = actor.cangue ? actor.cangue.daysLeft : actor.cangueDays;
+          LS.State.addLog("combat", "【木枷锁颈】你正戴着官府沉重木枷在街头示众（尚余 " + cLeft + " 日），一步也挪动不得！");
+          LS.UI.renderAll();
+        }
+        return false;
+      }
 
       var nx = LS.State.clamp(actor.x + dx, -6, 6);
       var ny = LS.State.clamp(actor.y + dy, -6, 6);
@@ -331,23 +346,32 @@
           var taxMult = tollFac.taxRateMult || 1.0;
           var baseToll = Math.round((tollFac.id === "gov_luozhou" ? 15 : 20) * taxMult);
           var cargoTax = Math.round(cargoCnt * 8 * taxMult);
-          var tollFeeWen = baseToll + cargoTax;
+          var tattooExtort = (Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1) ? 65 : 0;
+          var tollFeeWen = baseToll + cargoTax + tattooExtort;
           if ((actor.bounty || 0) >= 3 && Math.random() < 0.35) {
-            if (actor.isPlayer) {
-              LS.State.addLog("combat", "【关卡盘查】行经【" + tollFac.name + "】城门关卡时，守关差役认出你的海捕画像，鸣锣围堵！");
-            }
-            var guardLeader = LS.State.findActor(tollFac.leaderId);
-            if (guardLeader && guardLeader.alive && guardLeader.x === nx && guardLeader.y === ny) {
-              LS.Combat.resolveDuel(guardLeader, actor, true, !actor.isPlayer);
+            var officersAtGate = this.getGovOfficersAt ? this.getGovOfficersAt(nx, ny, 0) : [];
+            var guardOfficer = officersAtGate.length > 0 ? officersAtGate[0] : LS.State.findActor(tollFac.leaderId);
+            if (guardOfficer && guardOfficer.alive && LS.Combat.calcPower(guardOfficer) >= LS.Combat.calcPower(actor) * 0.78) {
+              if (actor.isPlayer) {
+                LS.State.addLog("combat", "【关卡盘查】行经【" + tollFac.name + "】城门关卡时，守关武官【" + guardOfficer.name + "】认出你的海捕画像，鸣锣围捕！");
+              }
+              var gRes = LS.Combat.resolveDuel(guardOfficer, actor, false, !actor.isPlayer, { subduingCapture: true, skipDefenderCheck: true });
+              if (gRes.win && actor.alive && this.arrestActor) {
+                this.arrestActor(actor, 12 + Math.min(36, actor.bounty || 0), "闯越城门关卡被识破海捕通缉落网", {
+                  isDeathRow: (actor.bounty || 0) >= 65
+                });
+                return false;
+              }
               if (!actor.alive) return false;
             }
           } else if (LS.State.payWen(actor, tollFeeWen, false)) {
-            LS.State.addFactionWen(tollFac, tollFeeWen);
+            LS.State.addFactionWen(tollFac, tollFeeWen - tattooExtort);
             if (actor.isPlayer) {
               LS.State.addLog(
                 "normal",
                 "途经【" + tollFac.name + "】设卡辖境，缴纳路引关津税 " + LS.State.fmtWen(tollFeeWen) +
-                (cargoTax > 0 ? ("（含货担商税 " + LS.State.fmtWen(cargoTax) + "）") : "") + "。"
+                (cargoTax > 0 ? ("（含货担商税 " + LS.State.fmtWen(cargoTax) + "）") : "") +
+                (tattooExtort > 0 ? "（守门兵丁见你颊上【黥面罪徒】刺字，趁机多敲诈了65文买路钱）" : "") + "。"
               );
             }
           }

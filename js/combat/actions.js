@@ -100,13 +100,17 @@
           LS.World.enforceSectDiscipline(thief, "当街行窃败露", 1);
         }
         if (thief.isPlayer) {
-          LS.State.addLog("combat", "【行窃败露】你伸手探囊时被【" + target.name + "】一把扣住脉门，对方勃然大怒拔刃相向！", chk.tag);
+          LS.State.addLog("combat", "【行窃败露】你伸手探囊时被【" + target.name + "】一把扣住脉门，当场喝破拿贼！", chk.tag);
         } else if (target.isPlayer) {
-          LS.State.addLog("combat", "【捉贼拿赃】【" + thief.name + "】鬼祟探手欲摸你钱袋，被你当场扣住手腕，拔刃便打！", chk.tag);
+          LS.State.addLog("combat", "【捉贼拿赃】【" + thief.name + "】鬼祟探手欲摸你钱袋，被你当场扣住手腕喝破！", chk.tag);
         } else if (playerWatching) {
-          LS.State.addLog("combat", "【同格目击】【" + thief.name + "】行窃失手被【" + target.name + "】当街揪住，两人立时动起手来！");
+          LS.State.addLog("combat", "【同格目击】【" + thief.name + "】行窃失手被【" + target.name + "】当街揪住拿问！");
         }
-        this.resolveDuel(target, thief, true, !thief.isPlayer && !target.isPlayer);
+        if (LS.World && LS.World.handleCrimeExposed) {
+          LS.World.handleCrimeExposed(thief, target, "theft", "当街行窃失手");
+        } else {
+          this.resolveDuel(target, thief, false, !thief.isPlayer && !target.isPlayer, { subduingCapture: true });
+        }
         return false;
       }
     },
@@ -136,12 +140,21 @@
         }
         return true;
       } else {
-        actor.infamy += 9;
+        actor.infamy += 12;
         LS.State.adjustRel(target, actor, { hatred: 52, favor: -50 }, "死仇");
-        if (actor.isPlayer) {
-          LS.State.addLog("combat", "【下毒败露】【" + target.name + "】嗅出异香当场掀翻茶案，怒喝着向你扑杀过来！", chk.tag);
+        if (actor.factionId && LS.World && LS.World.enforceSectDiscipline) {
+          LS.World.enforceSectDiscipline(actor, "暗施奇毒害人败露", 2);
         }
-        this.resolveDuel(target, actor, true);
+        if (actor.isPlayer) {
+          LS.State.addLog("combat", "【下毒败露】【" + target.name + "】嗅出异香当场掀翻茶案，厉声喝破恶行！", chk.tag);
+        } else if (target.isPlayer) {
+          LS.State.addLog("combat", "【识破毒计】【" + actor.name + "】借敬茶暗弹毒粉，被你嗅出端倪当场掀案喝破！", chk.tag);
+        }
+        if (LS.World && LS.World.handleCrimeExposed) {
+          LS.World.handleCrimeExposed(actor, target, "poison", "暗中投毒害人败露");
+        } else {
+          this.resolveDuel(target, actor, true, !actor.isPlayer && !target.isPlayer);
+        }
         return false;
       }
     },
@@ -446,15 +459,19 @@
         LS.State.adjustRel(target, victim, { hatred: 48, favor: -40 });
         LS.State.adjustRel(victim, target, { hatred: 32, favor: -30 });
         LS.State.recordLife(actor, "巧施反间计令【" + target.name + "】与【" + victim.name + "】嫌隙深结", { kindness: -3, social: 2 }, false);
-        LS.State.addLog("important", "【挑拨离间】你旁敲侧击添油加醋，成功令【" + target.name + "】对【" + victim.name + "】怒火暗生，二人嫌隙大起！", chk.tag);
+        if (actor.isPlayer || target.isPlayer || victim.isPlayer) {
+          LS.State.addLog("important", "【挑拨离间】【" + actor.name + "】旁敲侧击添油加醋，成功令【" + target.name + "】对【" + victim.name + "】怒火暗生，二人嫌隙大起！", chk.tag);
+        }
         if (victim.x === target.x && victim.y === target.y && victim.z === target.z && Math.random() < 0.45) {
-          LS.Combat.resolveDuel(target, victim, false, false);
+          LS.Combat.resolveDuel(target, victim, false, !target.isPlayer && !victim.isPlayer, { skipDefenderCheck: true });
         }
         return true;
       } else {
         actor.infamy += 4;
         LS.State.adjustRel(target, actor, { hatred: 26, favor: -30 });
-        LS.State.addLog("combat", "【离间败露】【" + target.name + "】听出你话中挑唆之意，拍案冷哼，对你大起戒心与恶感！", chk.tag);
+        if (actor.isPlayer || target.isPlayer) {
+          LS.State.addLog("combat", "【离间败露】【" + target.name + "】听出话中挑唆之意，拍案冷哼，对【" + actor.name + "】大起戒心与恶感！", chk.tag);
+        }
         return false;
       }
     },
@@ -532,15 +549,23 @@
       if (killerPower >= targetPower + 22) {
         LS.State.killActor(target, "夜行遭神秘黑衣刺客一剑封喉", actor);
         LS.State.recordLife(actor, "斥重金买凶刺杀【" + target.name + "】得手", { kindness: -10, karma: 12 }, true);
-        LS.State.addLog("important", "【买凶得手】黑市死士夜袭得手，【" + target.name + "】已横死街头！");
+        if (actor.isPlayer || target.isPlayer) {
+          LS.State.addLog("important", "【买凶得手】黑市死士夜袭得手，【" + target.name + "】已横死暗巷！");
+        } else if (target.rankLv >= 3 || (target.estates && target.estates.length > 0)) {
+          LS.State.pushRumor(target.x + "," + target.y, "【" + target.name + "】昨夜遭界青门蒙面死士暗杀于巷口，幕后买主成谜！", "assassin");
+        }
       } else if (killerPower >= targetPower - 10) {
         LS.Combat.inflictWound(target, LS.Data.BODY_PARTS[1], 28, 22, null);
-        target.poisons.blood += 20;
-        LS.State.addLog("combat", "【刺杀重创】黑市刺客夜袭【" + target.name + "】，虽未取其性命，亦将其重创染毒！");
+        target.poisons.blood = LS.State.clamp((target.poisons.blood || 0) + 20, 0, 100);
+        if (actor.isPlayer || target.isPlayer) {
+          LS.State.addLog("combat", "【刺杀重创】黑市刺客夜袭【" + target.name + "】，虽未取其性命，亦将其重创染毒！");
+        }
       } else {
         actor.infamy += 12;
         LS.State.adjustRel(target, actor, { hatred: 75 }, "死仇");
-        LS.State.addLog("combat", "【买凶败露】刺客失手被擒并供出了你的名号，【" + target.name + "】与你结下不死血仇！");
+        if (actor.isPlayer || target.isPlayer) {
+          LS.State.addLog("combat", "【买凶败露】刺客失手被擒并供出了幕后主使【" + actor.name + "】，【" + target.name + "】立下不死血仇！");
+        }
       }
       return true;
     }

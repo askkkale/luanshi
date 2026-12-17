@@ -49,6 +49,12 @@
       return false;
     },
 
+    // v2.1.0 郁毒 >= 15 或全身总毒 >= 25 纳入第二层调养，切断郁毒锁死内伤自愈的死区
+    needsPoisonRecovery: function (actor) {
+      if (!actor || !actor.poisons) return false;
+      return (actor.poisons.stagnant || 0) >= 15 || LS.State.totalPoisons(actor) >= 25;
+    },
+
     hasCriticalWoundOrPoison: function (actor) {
       var w = actor.wounds;
       if (w.head.ext >= 65 || w.head.int >= 65 || w.torso.ext >= 65 || w.torso.int >= 65) return true;
@@ -133,30 +139,36 @@
 
       if (inMarket) {
         if ((actor.bankWen || 0) >= 100) {
-          var drawAmt = Math.min(actor.bankWen, 300);
+          var drawAmt = Math.min(actor.bankWen, 450);
           actor.bankWen -= drawAmt;
           LS.State.addWen(actor, drawAmt);
           if (actor.isPlayer) {
             LS.State.addLog("normal", prefix + "囊中告罄，你赴四方钱庄支取 " + LS.State.fmtWen(drawAmt) + " 充作伙食盘缠。");
           }
-          if ((actor.starveDays || 0) === 0 && actor.wen >= LS.World.getSurvivalExitWen(actor.x, actor.y)) {
+          if ((actor.starveDays || 0) === 0 && actor.wen >= LS.World.getSurvivalExitWen(actor.x, actor.y, actor)) {
             actor.seekingLivelihood = false;
             actor.activeOverrideTag = "";
           }
           return;
         }
         if (LS.State.getCargoUsed(actor) > 0) {
-          var beforeWen = LS.State.getWen(actor);
-          this.Commerce.sellAllGoods(actor, true);
-          var gainedWen = Math.max(0, LS.State.getWen(actor) - beforeWen);
-          if (actor.isPlayer) {
-            LS.State.addLog("normal", prefix + "你将货担所携物资在当地商行变现，换回口粮钱 " + LS.State.fmtWen(gainedWen) + "。");
+          // 四方行商与专职跑商在途护货锁：未陷入二阶深饥时绝不在半途市集亏税贱卖整车商货
+          var isProtectedMerchant = (actor.roleTag === "四方行商" || actor.jobId === "auto_merchant" || actor.jobId === "merchant_run") && (actor.starveDays || 0) < 6;
+          if (isProtectedMerchant) {
+            if (this.Commerce.runAutoTradeStep(actor)) return;
+          } else {
+            var beforeWen = LS.State.getWen(actor);
+            this.Commerce.sellAllGoods(actor, true);
+            var gainedWen = Math.max(0, LS.State.getWen(actor) - beforeWen);
+            if (actor.isPlayer) {
+              LS.State.addLog("normal", prefix + "你将货担所携物资在当地商行变现，换回口粮钱 " + LS.State.fmtWen(gainedWen) + "。");
+            }
+            if ((actor.starveDays || 0) === 0 && actor.wen >= LS.World.getSurvivalExitWen(actor.x, actor.y, actor)) {
+              actor.seekingLivelihood = false;
+              actor.activeOverrideTag = "";
+            }
+            return;
           }
-          if ((actor.starveDays || 0) === 0 && actor.wen >= LS.World.getSurvivalExitWen(actor.x, actor.y)) {
-            actor.seekingLivelihood = false;
-            actor.activeOverrideTag = "";
-          }
-          return;
         }
       }
 
@@ -168,14 +180,15 @@
         return;
       }
 
-      if (!actor.isPlayer && (actor.starveDays || 0) >= 1 &&
+      var myFacS = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
+      if (!actor.isPlayer && !(myFacS && myFacS.righteous) && (actor.starveDays || 0) >= 1 &&
           h.discipline <= 35 && h.kindness <= 24 && (actor.stance === "唯我" || actor.stance === "叛逆")) {
         var adultTargets = (hereNpcs || []).filter(function (o) {
-          return !LS.State.isChild(o) && LS.State.getWen(o) >= 25;
+          return !LS.State.isChild(o) && !o.prison && (!actor.factionId || o.factionId !== actor.factionId) && LS.State.getWen(o) >= 200;
         });
-        if (adultTargets.length > 0 && Math.random() < 0.45) {
+        if (adultTargets.length > 0 && Math.random() < 0.40) {
           var victim = LS.State.pick(adultTargets);
-          if (h.kindness <= 16 && LS.Combat.canInitiateCombat(actor) && LS.Combat.calcPower(actor) >= LS.Combat.calcPower(victim)) {
+          if (!inMarket && h.kindness <= 16 && LS.Combat.canInitiateCombat(actor) && LS.Combat.calcPower(actor) >= LS.Combat.calcPower(victim)) {
             actor.infamy += 8;
             var mugRes = LS.Combat.resolveDuel(actor, victim, true, !victim.isPlayer);
             if (mugRes.win) LS.Combat.lootVictim(actor, victim, !victim.isPlayer);
@@ -336,11 +349,12 @@
 
       var hStage = LS.Combat.getHungerStage(actor);
       var hMult = hStage >= 2 ? 0.5 : (hStage === 1 ? 0.85 : 1.0);
-      var expAdd = Math.max(1, Math.round(baseGain * mult * hMult));
+      var staffMult = (LS.Industry && LS.Industry.getActiveStaffTrainMult) ? LS.Industry.getActiveStaffTrainMult(actor) : 1.0;
+      var expAdd = Math.max(1, Math.round(baseGain * mult * hMult * staffMult));
       var res = LS.State.addLiteracyExp(actor, expAdd, capPct);
       actor.stamina = Math.max(0, actor.stamina - 8);
       if (actor.isPlayer) {
-        LS.State.addLog("normal", "【" + mode + "】你静心研读字墨，识字进度升至 " + res.nextPct + "%（" + LS.State.getLiteracyTitle(res.nextPct) + "）。");
+        LS.State.addLog("normal", "【" + mode + (staffMult < 1 ? "·半日挂职" : "") + "】你静心研读字墨，识字进度升至 " + res.nextPct + "%（" + LS.State.getLiteracyTitle(res.nextPct) + "）。");
       }
       return true;
     },
@@ -362,8 +376,9 @@
       var litBonus = litPct >= 90 ? 1.15 : 1.0;
       var hStage = LS.Combat.getHungerStage(actor);
       var hMult = hStage >= 2 ? 0.5 : (hStage === 1 ? 0.85 : 1.0);
+      var staffMult = (LS.Industry && LS.Industry.getActiveStaffTrainMult) ? LS.Industry.getActiveStaffTrainMult(actor) : 1.0;
       var intVal = (actor.attrs && actor.attrs.int) ? actor.attrs.int : 35;
-      var expAdd = Math.max(2, Math.round((4 + intVal * 0.30) * decay * litBonus * hMult * mult));
+      var expAdd = Math.max(2, Math.round((4 + intVal * 0.30) * decay * litBonus * hMult * staffMult * mult));
 
       var res = LS.State.addBookExp(actor, manualMeta, expAdd, selfMax);
       actor.stamina = Math.max(0, actor.stamina - 10);
@@ -371,7 +386,7 @@
         var stuckTip = res.nextPct >= selfMax && selfMax < 100 ? "（悟性所限已至自修瓶颈，须求名师点拨或生死恶战破障）" : "";
         LS.State.addLog(
           res.stageUnlocked ? "important" : "normal",
-          "【研读秘籍】你静坐参悟" + rule.name + "《" + manualMeta.name + "》，进度进至 " + res.nextPct + "%" +
+          "【研读秘籍" + (staffMult < 1 ? "·半日挂职" : "") + "】你静坐参悟" + rule.name + "《" + manualMeta.name + "》，进度进至 " + res.nextPct + "%" +
           (res.stageUnlocked ? ("，豁然解锁" + res.stageUnlocked + "！") : ("。" + stuckTip))
         );
       }
@@ -420,6 +435,24 @@
     },
 
     runRestRecoveryStep: function (actor, t) {
+      if (this.needsPoisonRecovery(actor)) {
+        if ((actor.bag.detox || 0) > 0) {
+          this.Economy.useBagMed(actor, "detox", !actor.isPlayer);
+          return;
+        }
+        if ((actor.bag.calm || 0) > 0 && (actor.poisons.illusion || 0) >= 18) {
+          this.Economy.useBagMed(actor, "calm", !actor.isPlayer);
+          return;
+        }
+        if (t.hasMarket && actor.z <= 0 && LS.State.getTotalWen(actor) >= 2100) {
+          this.Economy.clinicTreat(actor, "poison", !actor.isPlayer);
+          return;
+        }
+        if (LS.Combat.expelPoisonByQi && LS.Combat.expelPoisonByQi(actor, !actor.isPlayer)) {
+          return;
+        }
+      }
+
       var wTotals = LS.State.totalWounds(actor);
       if ((actor.bag.salve || 0) > 0 && wTotals.ext >= 25) {
         this.Economy.useBagMed(actor, "salve", !actor.isPlayer);
@@ -454,6 +487,26 @@
       var mult = stepMult || 1;
       var sCur = LS.State.current;
       if (sCur && (actor.busyUntilTick || actor.busyTick || 0) >= sCur.tick) return;
+
+      // 0A. 州狱服刑与枷号示众态自决分支
+      if (actor.prison) {
+        actor.activeOverrideTag = actor.prison.executionDays ? ("死牢候斩 余" + actor.prison.executionDays + "日") : ("身陷囹圄 余" + actor.prison.daysLeft + "日");
+        if (LS.World && LS.World.runPrisonAiStep) {
+          LS.World.runPrisonAiStep(actor);
+        } else if (LS.Combat.expelPoisonByQi) {
+          LS.Combat.expelPoisonByQi(actor, !actor.isPlayer);
+        }
+        return;
+      }
+      if (actor.cangue || (actor.cangueDays || 0) > 0) {
+        var cLeft = actor.cangue ? actor.cangue.daysLeft : actor.cangueDays;
+        actor.activeOverrideTag = "枷号示众 余" + cLeft + "日";
+        if (actor.isPlayer) {
+          LS.State.addLog("combat", "【枷号示众】你项戴沉重官枷锁在坊市街口示众（尚余 " + cLeft + " 日），忍受风吹日晒与路人指点。");
+        }
+        return;
+      }
+
       var h = actor.hidden;
       var intent = actor.intent || "wander";
       var style = this.stylizePrefix(actor);
@@ -463,24 +516,37 @@
       if (!actor.isPlayer && actor.partyLeaderId) {
         var pLead = LS.State.findActor(actor.partyLeaderId);
         if (pLead && pLead.alive) {
-          actor.x = pLead.x; actor.y = pLead.y; actor.z = pLead.z;
-          t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
-          if (!this.hasCriticalWoundOrPoison(actor)) {
-            actor.seekingLivelihood = false;
-            intent = "martial";
+          if (pLead.prison) {
+            // 五人同道「候监」不散队：暂留洛州孤城地面，重情义同道自主推演代赎或劫狱
+            actor.awaitingJailedLeader = true;
+            actor.x = 0; actor.y = 0; actor.z = 0;
+            t = LS.World.getTerrainAt(0, 0, 0);
+            if (LS.World && LS.World.tryCompanionRescueLeader && LS.World.tryCompanionRescueLeader(actor, pLead)) {
+              return;
+            }
+          } else {
+            actor.awaitingJailedLeader = false;
+            actor.x = pLead.x; actor.y = pLead.y; actor.z = pLead.z;
+            t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
+            if (!this.hasCriticalWoundOrPoison(actor)) {
+              actor.seekingLivelihood = false;
+              intent = "martial";
+            }
           }
         }
       }
 
+      // 名医与名匠已享有九品常业/老字号分红托底，仅在偏离城镇时自动返城坐镇，平时自由修习医锻武艺与交际
       if (!actor.isPlayer && (actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠")) {
         if (!t.hasMarket || actor.z !== 0) {
           var nearM = LS.World.findNearestMarket(actor.x, actor.y);
           LS.World.moveToward(actor, nearM.x, nearM.y, 0);
           return;
         }
-        actor.intent = "wealth";
-        actor.jobId = actor.roleTag === "坐堂名医" ? "master_doctor" : "master_smith";
-        intent = "wealth";
+        if (Math.random() < 0.55) {
+          LS.State.gainSkill(actor, actor.roleTag === "坐堂名医" ? "yishu" : "duanzao", 2);
+          intent = Math.random() < 0.6 ? "martial" : "social";
+        }
       }
 
       if (!actor.isPlayer && actor.roleTag === "四方行商") {
@@ -505,20 +571,21 @@
 
       if (!LS.State.isChild(actor)) {
         var atMessHall = this.isAtFundedSectHQ(actor);
-        var exitWen = LS.World.getSurvivalExitWen(actor.x, actor.y);
+        var exitWen = LS.World.getSurvivalExitWen(actor.x, actor.y, actor);
         var innOneDay = LS.World.calcLodgingCost("inn", actor.x, actor.y, true);
+        var expectedPassive = (LS.Industry && LS.Industry.getExpectedDailyPassiveWen)
+          ? LS.Industry.getExpectedDailyPassiveWen(actor)
+          : 0;
 
         if (actor.seekingLivelihood && !woundedForaging) {
-          if (atMessHall && (actor.starveDays || 0) === 0) {
-            actor.seekingLivelihood = false;
-          } else if ((actor.starveDays || 0) === 0 && LS.State.getWen(actor) >= exitWen) {
+          if ((actor.starveDays || 0) === 0 && (atMessHall || expectedPassive >= innOneDay + 6 || LS.State.getWen(actor) >= exitWen)) {
             actor.seekingLivelihood = false;
             if (actor.isPlayer) {
-              LS.State.addLog("normal", "【生计稍缓】已攒足数日口粮铜钱（现钱 " + LS.State.fmtWen(actor.wen) + "），遂回归本心继续「" + (LS.Data.INTENTS.filter(function (x) { return x.id === intent; })[0] || { name: "修行" }).name + "」。");
+              LS.State.addLog("normal", "【生计稍缓】口粮盘缠已稳（现钱 " + LS.State.fmtWen(actor.wen) + (expectedPassive > 0 ? (" · 日进" + LS.State.fmtWen(expectedPassive)) : "") + "），遂回归本心继续「" + (LS.Data.INTENTS.filter(function (x) { return x.id === intent; })[0] || { name: "修行" }).name + "」。");
             }
           }
         }
-        if (!atMessHall && ((actor.starveDays || 0) >= 1 || LS.State.getWen(actor) < innOneDay)) {
+        if (!atMessHall && ((actor.starveDays || 0) >= 1 || (LS.State.getWen(actor) + expectedPassive) < innOneDay)) {
           actor.seekingLivelihood = true;
         }
         if (actor.seekingLivelihood) {
@@ -537,15 +604,16 @@
             this.runRestRecoveryStep(actor, t);
             return;
           }
-          actor.activeOverrideTag = "门派当差 " + ((actor.monthDutyDays || 0) + 1) + "/" + quota + "日";
-          this.runFactionDutyStep(actor, dutyFac, quota);
+          actor.activeOverrideTag = "门派当差 " + Math.min(quota, (actor.monthDutyDays || 0) + mult) + "/" + quota + "日";
+          this.runFactionDutyStep(actor, dutyFac, quota, mult);
           return;
         }
       }
 
       var highDrainIntent = intent === "martial" || intent === "wander" || intent === "power";
-      if (intent === "survive" || this.hasMediumWound(actor) || (highDrainIntent && (actor.stamina || 0) < 25)) {
-        actor.activeOverrideTag = intent === "survive" ? "" : "歇息调养";
+      var needDetoxRest = this.needsPoisonRecovery(actor);
+      if (intent === "survive" || needDetoxRest || this.hasMediumWound(actor) || (highDrainIntent && (actor.stamina || 0) < 25)) {
+        actor.activeOverrideTag = intent === "survive" ? "" : (needDetoxRest ? "运功逼毒" : "歇息调养");
         this.runRestRecoveryStep(actor, t);
         return;
       }
@@ -674,8 +742,9 @@
         );
         var hMult = hStage === 2 ? 0.5 : (hStage === 1 ? 0.85 : 1.0);
         var lodBonus = (actor.lodging === "deluxe" && t.hasMarket) ? 1.12 : 1.0;
+        var staffTrainMult = (LS.Industry && LS.Industry.getActiveStaffTrainMult) ? LS.Industry.getActiveStaffTrainMult(actor) : 1.0;
         var chkMult = chk.ok ? (chk.crit ? 1.35 : 1.0) : 0.65;
-        var rawExp = Math.max(4, Math.round(totalApt * 0.50 * chkMult * hMult * lodBonus * mult));
+        var rawExp = Math.max(4, Math.round(totalApt * 0.50 * chkMult * hMult * lodBonus * staffTrainMult * mult));
         var expRes = LS.State.gainSkillExp(actor, trainId, rawExp);
         actor.stamina = Math.max(0, actor.stamina - 12);
         LS.State.recordLife(actor, null, { discipline: 1 });
@@ -685,7 +754,7 @@
           var curExp = (actor.skillExp && actor.skillExp[trainId]) || 0;
           LS.State.addLog(
             expRes.lvGained > 0 ? "important" : "normal",
-            style + "你演练「" + LS.Data.getSkillName(trainId) + "」（总天赋 " + totalApt + "），熟练度 +" + expRes.expAdded +
+            style + (staffTrainMult < 1 ? "【半日当值·半日演武】" : "") + "你演练「" + LS.Data.getSkillName(trainId) + "」（总天赋 " + totalApt + "），熟练度 +" + expRes.expAdded +
             (expRes.lvGained > 0 ? ("，豁然晋升至 " + skObj.lv + "/" + capNow + " 级！") : ("（" + skObj.lv + "/" + capNow + " 级 · 进度 " + curExp + "/" + reqNext + "）。")),
             chk.tag
           );
@@ -755,8 +824,8 @@
         actor.fame += mChk.ok ? 3 : 0;
         myFac.power += mChk.ok ? 2 : 0;
         if (actor.x === myFac.x && actor.y === myFac.y) {
-          actor.monthDutyDays = (actor.monthDutyDays || 0) + 1;
-          LS.State.addFactionWen(myFac, mChk.ok ? 65 : 35);
+          actor.monthDutyDays = (actor.monthDutyDays || 0) + mult;
+          LS.State.addFactionWen(myFac, (mChk.ok ? 65 : 35) * mult);
         }
         LS.State.gainSkill(actor, pSkill, 2);
         if (actor.isPlayer) {
@@ -836,16 +905,18 @@
       this.refreshResultTraits(p);
 
       var hereNpcs = s.npcs.filter(function (n) {
-        return n.alive && n.x === p.x && n.y === p.y && n.z === p.z;
+        return n.alive && !n.prison && n.x === p.x && n.y === p.y && n.z === p.z;
       });
 
-      var urgentOverride = this.hasCriticalWoundOrPoison(p) || p.seekingLivelihood ||
-        (!this.isAtFundedSectHQ(p) && ((p.starveDays || 0) >= 1 || LS.State.getWen(p) < LS.World.calcLodgingCost("inn", p.x, p.y, true)));
+      var pPassive = (LS.Industry && LS.Industry.getExpectedDailyPassiveWen) ? LS.Industry.getExpectedDailyPassiveWen(p) : 0;
+      var urgentOverride = !!p.prison || !!p.cangue || (p.cangueDays || 0) > 0 ||
+        this.hasCriticalWoundOrPoison(p) || p.seekingLivelihood ||
+        (!this.isAtFundedSectHQ(p) && ((p.starveDays || 0) >= 1 || (LS.State.getWen(p) + pPassive) < LS.World.calcLodgingCost("inn", p.x, p.y, true)));
       var triggered = false;
       if (!urgentOverride) {
         if (Math.random() < 0.32) triggered = this.runInternalTrigger(p, hereNpcs);
-        if (!triggered && p.alive && Math.random() < 0.34) triggered = this.runEnvironmentTrigger(p);
-        if (!triggered && p.alive && hereNpcs.length > 0 && Math.random() < 0.38) triggered = this.runSocialTrigger(p, hereNpcs);
+        if (!triggered && p.alive && !p.prison && Math.random() < 0.34) triggered = this.runEnvironmentTrigger(p);
+        if (!triggered && p.alive && !p.prison && hereNpcs.length > 0 && Math.random() < 0.38) triggered = this.runSocialTrigger(p, hereNpcs);
       }
       if (!skipPlayerIntent && p.alive && !triggered) {
         this.runIntentBrain(p, hereNpcs);
@@ -862,19 +933,21 @@
           this.refreshResultTraits(npc);
           this.updateNpcDynamicIntent(npc);
           var peers = s.npcs.filter(function (o) {
-            return o.alive && o.id !== npc.id && o.x === npc.x && o.y === npc.y && o.z === npc.z;
+            return o.alive && !o.prison && o.id !== npc.id && o.x === npc.x && o.y === npc.y && o.z === npc.z;
           });
-          if (p.alive && p.x === npc.x && p.y === npc.y && p.z === npc.z) {
+          if (p.alive && !p.prison && p.x === npc.x && p.y === npc.y && p.z === npc.z) {
             peers.push(p);
           }
-          var npcUrgent = this.hasCriticalWoundOrPoison(npc) || npc.seekingLivelihood ||
-            (!LS.State.isChild(npc) && !this.isAtFundedSectHQ(npc) && ((npc.starveDays || 0) >= 1 || LS.State.getWen(npc) < LS.World.calcLodgingCost("inn", npc.x, npc.y, true)));
+          var nPassive = (LS.Industry && LS.Industry.getExpectedDailyPassiveWen) ? LS.Industry.getExpectedDailyPassiveWen(npc) : 0;
+          var npcUrgent = !!npc.prison || !!npc.cangue || (npc.cangueDays || 0) > 0 ||
+            this.hasCriticalWoundOrPoison(npc) || npc.seekingLivelihood ||
+            (!LS.State.isChild(npc) && !this.isAtFundedSectHQ(npc) && ((npc.starveDays || 0) >= 1 || (LS.State.getWen(npc) + nPassive) < LS.World.calcLodgingCost("inn", npc.x, npc.y, true)));
           var npcTriggered = false;
-          if (!npcUrgent) {
+          if (!npcUrgent && npc.roleTag !== "四方行商") {
             if (peers.length > 0 && Math.random() < 0.34) {
               npcTriggered = this.runSocialTrigger(npc, peers);
             }
-            if (!npcTriggered && npc.alive) {
+            if (!npcTriggered && npc.alive && !npc.prison) {
               npcTriggered = this.runEnvironmentTrigger(npc);
             }
           }

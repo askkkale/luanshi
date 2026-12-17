@@ -76,6 +76,95 @@
       { id: "wild_mine", name: "荒岭刨矿伐薪", mode: "wild", payStr: "收获实物生铁矿炭", skill: "kance", minLv: 0, minStam: 15, allowWanted: true, desc: "刨掘露天矿砂烧炭，所得【生铁矿炭】装入货担回城售卖，偶得玄铁" }
     ],
 
+    // =========================================================================
+    // v2.1.0 后台众生「九品社会身份 → 统一常业收支基准表」
+    // 每日日落与食宿原子结算（实际日收 = baseWen × 城池民户景气 × 行业灾情系数 × 在岗系数）
+    // =========================================================================
+    NPC_OCCUPATIONS: [
+      { id: "child",            grade: 9, name: "未冠少年", baseWen: 0,   industryKind: "none",  targetLodging: "inn",    desc: "年未及冠，随长辈或山门抚养" },
+      { id: "vagabond",         grade: 9, name: "无业流民", baseWen: 0,   industryKind: "none",  targetLodging: "camp",   desc: "流民、被逐弃徒或亡命散人，无恒产托底，手停口停" },
+      { id: "laborer",          grade: 8, name: "市井苦力", baseWen: 34,  industryKind: "civic", targetLodging: "inn",    desc: "码头长工、茶寮伙计，太平年月勉强糊口稳住通铺" },
+      { id: "sect_outer",       grade: 8, name: "外门行伍", baseWen: 32,  industryKind: "sect",  targetLodging: "inn",    desc: "宗门外门杂役或州衙白役，驻地享公厨，在外领微薄杂例" },
+      { id: "artisan",          grade: 7, name: "匠师良医", baseWen: 68,  industryKind: "craft", targetLodging: "inn",    desc: "药铺良医、铁匠匠师、账房镖师，稳住通铺且有余钱置装" },
+      { id: "deacon",           grade: 6, name: "执事游侠", baseWen: 86,  industryKind: "sect",  targetLodging: "inn",    desc: "内门执事、捕头队正及名门过境游侠，生计宽裕" },
+      { id: "caravan_merchant", grade: 5, name: "四方行商", baseWen: 62,  industryKind: "trade", targetLodging: "inn",    desc: "沿途捎带书信零货保底脚力钱抵平骡车食宿，跨城贩货赚取超额纯利" },
+      { id: "master_artisan",   grade: 5, name: "坐堂名家", baseWen: 165, industryKind: "craft", targetLodging: "deluxe", desc: "坐堂名医、铸兵名匠、隐世术士，字号分红丰厚" },
+      { id: "hall_chief",       grade: 4, name: "堂主都尉", baseWen: 178, industryKind: "sect",  targetLodging: "deluxe", desc: "护法堂主、一方分舵主、都尉统制，享高阶俸例" },
+      { id: "grandmaster",      grade: 2, name: "宗师权贵", baseWen: 260, industryKind: "sect",  targetLodging: "deluxe", desc: "首座长老、方丈掌门、洛州镇守使，公库供养家资雄厚" }
+    ],
+
+    // =========================================================================
+    // v2.1.0 城镇定额实体产业类型与各城固定槽位配置表（预留 v2.2 深度掌柜/私仓扩展）
+    // =========================================================================
+    INDUSTRY_TYPES: [
+      {
+        id: "farm", name: "城郊良田", deedPriceTaels: 28, baseDailyWen: 115, maxStaff: 2,
+        staffRole: "田庄护院", staffSkill: "combat", staffMinLv: 0, staffMinPower: 36, staffWageWen: 56,
+        ownerRoles: ["merchant", null], boomDis: ["famine"], slumpDis: ["blizzard"],
+        desc: "雇佃耕作旱涝有收；逢【大饥荒】粮价高企时田租折价翻倍"
+      },
+      {
+        id: "clinic", name: "济世药庐", deedPriceTaels: 42, baseDailyWen: 165, maxStaff: 2,
+        staffRole: "坐堂郎中", staffSkill: "yishu", staffMinLv: 22, staffMinPower: 0, staffWageWen: 72,
+        ownerRoles: ["doctor"], boomDis: ["plague"], slumpDis: [],
+        desc: "吃城池民户求医客流；逢【瘴疫流行】诊金流水翻倍"
+      },
+      {
+        id: "smithy", name: "百炼铁坊", deedPriceTaels: 40, baseDailyWen: 158, maxStaff: 2,
+        staffRole: "掌炉匠师", staffSkill: "duanzao", staffMinLv: 20, staffMinPower: 0, staffWageWen: 70,
+        ownerRoles: ["smith"], boomDis: ["war"], slumpDis: ["famine"],
+        desc: "锻造农具兵甲流水稳健；逢【兵祸过境】军械订单暴涨"
+      },
+      {
+        id: "tavern", name: "客栈酒肆", deedPriceTaels: 35, baseDailyWen: 140, maxStaff: 2,
+        staffRole: "酒楼护院", staffSkill: "combat", staffMinLv: 0, staffMinPower: 36, staffWageWen: 58,
+        ownerRoles: ["seer", "charlatan", null], boomDis: [], slumpDis: ["famine", "war"],
+        desc: "迎往送来酒水进项稳当，兼通坊间茶肆耳目风声"
+      },
+      {
+        id: "trade_depot", name: "货栈盐庄", deedPriceTaels: 32, baseDailyWen: 132, maxStaff: 2,
+        staffRole: "货栈护院", staffSkill: "combat", staffMinLv: 0, staffMinPower: 36, staffWageWen: 58,
+        ownerRoles: ["merchant", null], boomDis: ["blizzard"], slumpDis: ["war"],
+        desc: "边集皮货与漕渡鱼盐集散栈房，商旅往来抽成不断"
+      }
+    ],
+
+    // 洛州孤城固定8处、外围市集固定3~4处（开局约60%归属当地五~四品老字号NPC，40%由官牙挂牌待售）
+    CITY_INDUSTRY_SLOTS: [
+      // 1. 洛州孤城 (0,0) —— 8 处核心槽位（5处老字号 + 3处官牙空铺）
+      { id: "ind_lz_clinic1", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "clinic",      name: "回春堂大药庐", deedPriceTaels: 45, baseDailyWen: 175, initNpcOwned: true },
+      { id: "ind_lz_smithy1", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "smithy",      name: "洛阳百炼兵坊", deedPriceTaels: 44, baseDailyWen: 170, initNpcOwned: true },
+      { id: "ind_lz_tavern1", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "tavern",      name: "醉仙望洛酒楼", deedPriceTaels: 38, baseDailyWen: 152, initNpcOwned: true },
+      { id: "ind_lz_farm1",   cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "farm",        name: "洛水南岸良庄", deedPriceTaels: 28, baseDailyWen: 118, initNpcOwned: true },
+      { id: "ind_lz_clinic2", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "clinic",      name: "保和济世药铺", deedPriceTaels: 42, baseDailyWen: 162, initNpcOwned: true },
+      { id: "ind_lz_farm2",   cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "farm",        name: "洛郊东廓官庄", deedPriceTaels: 28, baseDailyWen: 115, initNpcOwned: false },
+      { id: "ind_lz_smithy2", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "smithy",      name: "城西老铁匠铺", deedPriceTaels: 40, baseDailyWen: 156, initNpcOwned: false },
+      { id: "ind_lz_tavern2", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "tavern",      name: "迎风悦来客栈", deedPriceTaels: 35, baseDailyWen: 140, initNpcOwned: false },
+
+      // 2. 朔风边集 (-4,4) —— 4 处槽位（2处老字号 + 2处官牙空铺）
+      { id: "ind_bj_smithy1", cityKey: "-4,4", cityName: "朔风边集", x: -4, y: 4,  type: "smithy",      name: "朔风军械铁坊", deedPriceTaels: 38, baseDailyWen: 150, initNpcOwned: true },
+      { id: "ind_bj_depot1",  cityKey: "-4,4", cityName: "朔风边集", x: -4, y: 4,  type: "trade_depot", name: "塞北皮毛货栈", deedPriceTaels: 32, baseDailyWen: 132, initNpcOwned: true },
+      { id: "ind_bj_farm1",   cityKey: "-4,4", cityName: "朔风边集", x: -4, y: 4,  type: "farm",        name: "关外屯垦牧庄", deedPriceTaels: 25, baseDailyWen: 106, initNpcOwned: false },
+      { id: "ind_bj_tavern1", cityKey: "-4,4", cityName: "朔风边集", x: -4, y: 4,  type: "tavern",      name: "饮马边风酒肆", deedPriceTaels: 30, baseDailyWen: 122, initNpcOwned: false },
+
+      // 3. 南津盐渡 (3,-3) —— 4 处槽位（3处老字号 + 1处官牙空铺）
+      { id: "ind_yd_clinic1", cityKey: "3,-3", cityName: "南津盐渡", x: 3,  y: -3, type: "clinic",      name: "药谷悬壶药庐", deedPriceTaels: 40, baseDailyWen: 156, initNpcOwned: true },
+      { id: "ind_yd_depot1",  cityKey: "3,-3", cityName: "南津盐渡", x: 3,  y: -3, type: "trade_depot", name: "南津官引盐栈", deedPriceTaels: 35, baseDailyWen: 142, initNpcOwned: true },
+      { id: "ind_yd_tavern1", cityKey: "3,-3", cityName: "南津盐渡", x: 3,  y: -3, type: "tavern",      name: "临江听涛酒楼", deedPriceTaels: 32, baseDailyWen: 130, initNpcOwned: true },
+      { id: "ind_yd_farm1",   cityKey: "3,-3", cityName: "南津盐渡", x: 3,  y: -3, type: "farm",        name: "南津圩田鱼庄", deedPriceTaels: 26, baseDailyWen: 110, initNpcOwned: false },
+
+      // 4. 万金商镇 (4,3) —— 4 处槽位（2处老字号 + 2处官牙空铺）
+      { id: "ind_wj_tavern1", cityKey: "4,3",  cityName: "万金商镇", x: 4,  y: 3,  type: "tavern",      name: "万金销金大楼", deedPriceTaels: 42, baseDailyWen: 168, initNpcOwned: true },
+      { id: "ind_wj_clinic1", cityKey: "4,3",  cityName: "万金商镇", x: 4,  y: 3,  type: "clinic",      name: "千金养生药堂", deedPriceTaels: 40, baseDailyWen: 158, initNpcOwned: true },
+      { id: "ind_wj_depot1",  cityKey: "4,3",  cityName: "万金商镇", x: 4,  y: 3,  type: "trade_depot", name: "四海通汇商栈", deedPriceTaels: 36, baseDailyWen: 146, initNpcOwned: false },
+      { id: "ind_wj_smithy1", cityKey: "4,3",  cityName: "万金商镇", x: 4,  y: 3,  type: "smithy",      name: "精金百器铁坊", deedPriceTaels: 38, baseDailyWen: 150, initNpcOwned: false },
+
+      // 5. 赤砂漕渡 (2,0) —— 3 处槽位（2处老字号 + 1处官牙空铺）
+      { id: "ind_cs_depot1",  cityKey: "2,0",  cityName: "赤砂漕渡", x: 2,  y: 0,  type: "trade_depot", name: "赤砂漕运货栈", deedPriceTaels: 30, baseDailyWen: 122, initNpcOwned: true },
+      { id: "ind_cs_tavern1", cityKey: "2,0",  cityName: "赤砂漕渡", x: 2,  y: 0,  type: "tavern",      name: "顺风帆影茶肆", deedPriceTaels: 28, baseDailyWen: 115, initNpcOwned: true },
+      { id: "ind_cs_farm1",   cityKey: "2,0",  cityName: "赤砂漕渡", x: 2,  y: 0,  type: "farm",        name: "漕河滩涂良庄", deedPriceTaels: 25, baseDailyWen: 105, initNpcOwned: false }
+    ],
+
     getItemMeta: function (itemId) {
       for (var i = 0; i < this.ITEMS.length; i++) {
         if (this.ITEMS[i].id === itemId) return this.ITEMS[i];
@@ -109,6 +198,20 @@
         if (this.JOBS[i].id === id) return this.JOBS[i];
       }
       return this.JOBS[0];
+    },
+
+    getOccupationMeta: function (id) {
+      for (var i = 0; i < this.NPC_OCCUPATIONS.length; i++) {
+        if (this.NPC_OCCUPATIONS[i].id === id) return this.NPC_OCCUPATIONS[i];
+      }
+      return this.NPC_OCCUPATIONS[1];
+    },
+
+    getIndustryTypeMeta: function (id) {
+      for (var i = 0; i < this.INDUSTRY_TYPES.length; i++) {
+        if (this.INDUSTRY_TYPES[i].id === id) return this.INDUSTRY_TYPES[i];
+      }
+      return this.INDUSTRY_TYPES[0];
     }
   });
 })(window.LS = window.LS || {});

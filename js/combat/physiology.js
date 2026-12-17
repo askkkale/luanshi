@@ -88,6 +88,45 @@
       if (wSum >= 150 + actor.attrs.con * 1.8) {
         LS.State.killActor(actor, "全身内外重伤溃败不治", null);
       }
+    },
+
+    // v2.1.0 闭门运功逼毒（每日排解郁毒/常规毒素 4~7 点并平复轻度内伤，打通 15~39 点郁毒死区）
+    expelPoisonByQi: function (actor, silent) {
+      if (!actor || !actor.alive) return false;
+      var neigongLv = (actor.skills && actor.skills.neigong) ? actor.skills.neigong.lv : 0;
+      var purge = LS.State.clamp(4 + Math.floor(neigongLv / 35), 4, 7);
+      var p = actor.poisons;
+      var purgedList = [];
+
+      // 优先逼出封锁内伤自愈的郁毒
+      var order = ["stagnant", "blood", "cold", "illusion", "erode"];
+      for (var i = 0; i < order.length; i++) {
+        var pid = order[i];
+        var cur = p[pid] || 0;
+        if (cur > 0) {
+          var drop = pid === "stagnant" ? Math.min(cur, purge) : Math.min(cur, Math.max(2, purge - 1));
+          p[pid] = Math.max(0, cur - drop);
+          var pMeta = LS.Data.POISONS.filter(function (x) { return x.id === pid; })[0];
+          purgedList.push((pMeta ? pMeta.name : pid) + "-" + drop);
+          if (purgedList.length >= 2) break;
+        }
+      }
+
+      LS.Data.BODY_PARTS.forEach(function (bp) {
+        if (actor.wounds[bp.id].int > 0) actor.wounds[bp.id].int = Math.max(0, actor.wounds[bp.id].int - 2);
+        if (actor.wounds[bp.id].ext > 0) actor.wounds[bp.id].ext = Math.max(0, actor.wounds[bp.id].ext - 2);
+      });
+      if (this.getHungerStage(actor) < 3) {
+        actor.stamina = LS.State.clamp((actor.stamina || 0) + 18, 0, 100);
+      }
+      if (actor.isPlayer && !silent) {
+        LS.State.addLog(
+          "normal",
+          "【运功逼毒】你闭门盘膝催动周天内息，自指尖逼出数滴乌血" +
+          (purgedList.length ? ("（" + purgedList.join("、") + "）") : "") + "，胸腹郁结内伤亦随之稍平。"
+        );
+      }
+      return purgedList.length > 0;
     }
   });
 

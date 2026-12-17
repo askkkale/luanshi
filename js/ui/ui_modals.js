@@ -54,6 +54,59 @@
       this.openSmithyModal();
     },
 
+    // 【洛州州狱】在押具名囚徒探监代赎与拔刀劫狱弹窗
+    openPrisonModal: function () {
+      var p = LS.State.current.player;
+      var jailed = (LS.World.getJailedActors ? LS.World.getJailedActors() : []).filter(function (x) { return !x.isPlayer; });
+      var isCorrupt = LS.World.isCorruptGovernor && LS.World.isCorruptGovernor();
+      var atLuozhou = p.alive && !p.prison && p.x === 0 && p.y === 0 && p.z === 0;
+
+      var rows = jailed.length ? jailed.map(function (inm) {
+        var pr = inm.prison;
+        var bailFee = LS.World.calcBailCostWen(inm);
+        var rel = p.relLedger[inm.id];
+        var relTag = rel && rel.title ? (" <span class='tag tag-gold'>" + esc(rel.title) + "</span>") : "";
+        var gearNote = (pr.seizedItems && pr.seizedItems.length)
+          ? (" ｜ 证物房扣押：" + pr.seizedItems.map(function (it) { return esc(it.name); }).join("、"))
+          : "";
+        return "<div class='card'>" +
+          "<div style='display:flex;justify-content:space-between;align-items:center;gap:6px'>" +
+          "<div><strong>" + esc(inm.name) + "</strong> <span class='muted'>(" + esc(inm.rank) + " · 战力" + LS.Combat.calcPower(inm) + ")</span>" + relTag + "</div>" +
+          (pr.executionDays
+            ? ("<span class='tag tag-red'>死牢候斩 · 余" + pr.executionDays + "日</span>")
+            : ("<span class='tag tag-gold'>余刑 " + pr.daysLeft + " 日</span>")) +
+          "</div>" +
+          "<div class='muted' style='font-size:11.5px;margin:4px 0'>罪案：" + esc(pr.crime) + gearNote + "</div>" +
+          "<div class='btn-grid'>" +
+          (!pr.executionDays
+            ? ("<button class='btn btn-sm btn-gold' " + (!atLuozhou ? "disabled" : "") + " onclick='LS.UI.doVisitorBail(\"" + inm.id + "\")'>代缴赎银捞人 (" + LS.State.fmtWen(bailFee) + ")</button>")
+            : "<span class='muted' style='font-size:11px'>死牢重犯不准寻常保释</span>") +
+          "<button class='btn btn-sm btn-danger' " + (!atLuozhou ? "disabled" : "") + " onclick='LS.UI.doVisitorRaid(\"" + inm.id + "\")'>" + (pr.executionDays ? "午时提刀劫法场" : "拔刀强闯劫狱") + "</button>" +
+          "<button class='btn btn-sm' onclick='LS.UI.openNpcModal(\"" + inm.id + "\")'>人物详情</button>" +
+          "</div></div>";
+      }).join("") : "<div class='muted'>当前洛州州狱号房空置，并无在押具名江湖人物。</div>";
+
+      var headTip =
+        "<div class='muted' style='font-size:11.5px;margin-bottom:8px'>可用钱钞（现钱+银票）：<span class='gold'>" + LS.State.fmtWen(LS.State.getTotalWen(p)) + "</span> ｜ 州府吏治：" +
+        (isCorrupt ? "<span class='red'>贪酷成风（久押逾5日者随身名器易遭牢头私吞流拍城底鬼市）</span>" : "<span class='green'>典狱严整</span>") +
+        "。<br/>代赎落难高手可大涨救命恩情好感；强闯劫狱成功将一并遁入 (0,0,-1) 城底暗渠并背负 18 两海捕悬赏！</div>";
+      this.openModal("洛州州狱 · 在押囚徒录 (" + jailed.length + "人)", headTip + rows);
+    },
+
+    doVisitorBail: function (npcId) {
+      LS.World.bailPrisoner(LS.State.current.player, npcId);
+      LS.State.save();
+      this.renderAll(true);
+      this.openPrisonModal();
+    },
+
+    doVisitorRaid: function (npcId) {
+      LS.World.raidPrison(LS.State.current.player, npcId);
+      LS.State.save();
+      this.closeModal();
+      this.renderAll(true);
+    },
+
     // 人物详情与深度交互弹窗
     openNpcModal: function (npcId) {
       var p = LS.State.current.player;
@@ -63,8 +116,12 @@
       var myRel = LS.State.getRel(p, n.id, n.name);
       var theirRel = LS.State.getRel(n, p.id, p.name);
       var best = LS.Combat.getBestCombatSkill(n);
-      var sameCell = p.alive && n.alive && p.x === n.x && p.y === n.y && p.z === n.z;
+      var sameCell = p.alive && !p.prison && n.alive && !n.prison && p.x === n.x && p.y === n.y && p.z === n.z;
       var isKid = LS.State.isChild(n);
+      var estateNames = (n.estates || []).map(function (eid) {
+        var ind = LS.Industry && LS.Industry.getIndustryById ? LS.Industry.getIndustryById(eid) : null;
+        return ind ? (ind.cityName + "【" + ind.name + "】") : "";
+      }).filter(Boolean).join("、");
 
       var npcDeedsHtml = (n.lifeLedger && n.lifeLedger.length)
         ? n.lifeLedger.slice(0, 6).map(function (e) {
@@ -94,6 +151,8 @@
         "<div>明面战力：<span class='gold'>" + LS.Combat.calcPower(n) + "</span></div>" +
         "<div>随身兵甲：" + esc(n.weaponName || "短刃") + " / " + esc(n.armorName || "布衣") + "</div>" +
         "<div>身怀秘籍：" + Object.keys(n.bookProgress || {}).length + " 册 ｜ 盘缠约 " + LS.State.fmtWen(LS.State.getWen(n)) + "</div>" +
+        (estateNames ? ("<div style='grid-column:1/-1'>名下恒产：<span class='gold'>" + esc(estateNames) + "</span></div>") : "") +
+        (n.prison ? ("<div class='red' style='grid-column:1/-1'>洛州州狱在押：" + esc(n.prison.crime) + (n.prison.executionDays ? ("（死牢余" + n.prison.executionDays + "日）") : ("（余刑" + n.prison.daysLeft + "日）")) + "</div>") : "") +
         "</div>" +
         "<div class='muted' style='margin-top:6px;font-size:12px'>" + esc(LS.Events.getPublicRumor(n)) + "</div>" +
         "</div>" +
@@ -181,6 +240,14 @@
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"assassin\")'>暗市买凶刺杀 (15两)</button>" +
             "</div></div>";
         }
+      } else if (p.alive && !p.prison && n.alive && n.prison && p.x === 0 && p.y === 0 && p.z === 0) {
+        var bCost = LS.World.calcBailCostWen ? LS.World.calcBailCostWen(n) : 0;
+        html +=
+          "<div class='card' style='border-color:var(--red)'><div class='card-title'><span class='red'>洛州州狱探监操作</span></div>" +
+          "<div class='btn-grid'>" +
+          (!n.prison.executionDays ? ("<button class='btn btn-gold' onclick='LS.UI.doVisitorBail(\"" + n.id + "\")'>代缴赎银保释 (" + LS.State.fmtWen(bCost) + ")</button>") : "") +
+          "<button class='btn btn-danger' onclick='LS.UI.doVisitorRaid(\"" + n.id + "\")'>提刀强闯州狱劫人</button>" +
+          "</div></div>";
       } else if (p.alive && n.alive && !isKid) {
         html +=
           "<div class='card'><div class='muted'>对方当前位于 (" + n.x + ", " + n.y + ", " + n.z + ")，不在同一坐标。</div>" +
@@ -475,7 +542,7 @@
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;
-      a.download = "luanshi_v2.0.1_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
+      a.download = "luanshi_v2.1.0_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

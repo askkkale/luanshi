@@ -559,6 +559,7 @@
       if (actor.stamina >= 12 && (actor.roleTag === "四方行商" || actor.jobId === "merchant_run" || actor.jobId === "auto_merchant")) {
         var remoteSrc = this.evaluateBestRemoteSource(actor);
         if (remoteSrc) {
+          actor.merchantTargetSrc = { x: remoteSrc.sx, y: remoteSrc.sy, goodId: remoteSrc.goodId };
           LS.World.moveToward(actor, remoteSrc.sx, remoteSrc.sy, 0);
           if (actor.isPlayer && LS.State.current.tick % 3 === 0) {
             var rgMeta = LS.Data.getGoodMeta(remoteSrc.goodId);
@@ -570,6 +571,24 @@
 
       if (inMarket && actor.isPlayer && (actor.jobId === "merchant_run" || actor.jobId === "auto_merchant") && LS.State.current.tick % 4 === 0) {
         LS.State.addLog("normal", "【商路平抑】眼下四方市集货殖库存充裕，差价不足抵扣车马食宿与商税，今日暂歇跑商改做本地活计。");
+      }
+      return false;
+    },
+
+    // v2.1.0 四方行商每日步进 1 格（修复旧版 4 日挪 1 格导致的 60 天天价路费断链）
+    stepMerchantDailyTravel: function (npc) {
+      if (!npc || !npc.alive || npc.isPlayer || npc.prison || npc.cangue || (npc.cangueDays || 0) > 0) return false;
+      if ((npc.stamina || 0) < 12) return false;
+      if (LS.State.getCargoUsed(npc) > 0) {
+        npc.merchantTargetSrc = null;
+        return this.runAutoTradeStep(npc);
+      }
+      if (npc.merchantTargetSrc) {
+        if (npc.x === npc.merchantTargetSrc.x && npc.y === npc.merchantTargetSrc.y && npc.z === 0) {
+          npc.merchantTargetSrc = null;
+          return this.runAutoTradeStep(npc);
+        }
+        return LS.World.moveToward(npc, npc.merchantTargetSrc.x, npc.merchantTargetSrc.y, 0);
       }
       return false;
     }

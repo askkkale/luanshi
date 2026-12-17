@@ -98,9 +98,10 @@
         s.npcs.forEach(function (n) {
           if (!n.alive) return;
           n.age += 1;
-          if (n.age === 16 && (n.rank === "少年" || n.rank === "流民孤童" || n.rank === "市井小童")) {
-            n.rank = n.factionId ? LS.Data.RANKS[LS.State.getFaction(n.factionId).line][0].title : "散人";
+          if (n.age === 16 && (n.rank === "少年" || n.rank === "流民孤童" || n.rank === "市井小童" || n.rank === "药铺学徒" || n.rank === "分舵学徒" || n.rank === "小沙弥" || n.rank === "军营小厮")) {
+            n.rank = n.factionId ? LS.Data.getRankTitle(LS.State.getFaction(n.factionId), 0) : "散人";
             n.roleTag = "";
+            if (LS.State.deriveOccupationId) n.occupationId = LS.State.deriveOccupationId(n);
             if (n.adoptedById === p.id) {
               LS.State.addLog("important", "【少年及冠】你收养的【" + n.name + "】年满十六岁，已然长成少年侠客模样。");
             }
@@ -110,6 +111,18 @@
       }
 
       this.tickMarketStocksDaily();
+      if (this.tickPunishmentsDaily) {
+        this.tickPunishmentsDaily();
+      }
+      // 每日推进非轮询日的在途「四方行商」移动 1 格，保证跨城粮道畅通不亏路费
+      if (LS.Events && LS.Events.Commerce && LS.Events.Commerce.stepMerchantDailyTravel) {
+        for (var mi = 0; mi < s.npcs.length; mi++) {
+          var mNpc = s.npcs[mi];
+          if (mNpc && mNpc.alive && mNpc.roleTag === "四方行商" && ((mi + s.tick) % 4 !== 0)) {
+            LS.Events.Commerce.stepMerchantDailyTravel(mNpc);
+          }
+        }
+      }
       LS.Events.runDailyTick(!!skipPlayerAction || !!p.travel);
 
       if (p.alive) {

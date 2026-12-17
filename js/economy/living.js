@@ -21,10 +21,24 @@
       return (meta.roomWen || 0) + Math.max(6, Math.round((meta.foodBaseWen || 16) * mg));
     },
 
-    getSurvivalExitWen: function (x, y) {
-      var mg = this.getLocalGrainMult(x, y);
-      var campOne = Math.max(6, Math.round(16 * mg));
-      return Math.max(campOne * 3, Math.round(50 * Math.min(1, mg)));
+    getSurvivalExitWen: function (x, y, actor) {
+      var ac = actor || (LS.State.current && LS.State.current.player) || null;
+      var campFour = this.calcLodgingCost("camp", x, y, true) * 4;
+      var lodId = (ac && ac.lodging) ? ac.lodging : "inn";
+      if (lodId === "deluxe" && ac) {
+        var delCost = this.calcLodgingCost("deluxe", x, y, true);
+        if (LS.State.getTotalWen(ac) < delCost * 10) lodId = "inn";
+      }
+      var lodOne = this.calcLodgingCost(lodId, x, y, true);
+      var baseExit = Math.max(campFour, Math.round(lodOne * 3.5), 140);
+      if (ac) {
+        var hasWoundOrPoison = (LS.State.totalPoisons(ac) >= 15 || LS.State.totalWounds(ac).sum >= 25);
+        var noMed = !ac.bag || ((ac.bag.salve || 0) <= 0 && (ac.bag.detox || 0) <= 0 && (ac.bag.neidan || 0) <= 0);
+        if (hasWoundOrPoison && noMed) {
+          baseExit += 120;
+        }
+      }
+      return baseExit;
     },
 
     applyFedStamina: function (actor, baseStamAdd) {
@@ -48,14 +62,20 @@
       if (!s) return;
       var season = this.getSeason();
       var isExtremeWeather = season === "冬" || season === "夏";
+
+      // 0. 日落先统一结算全图 23 处定额实体铺面的东家分红、商税与挂职日例
+      if (LS.Industry && LS.Industry.settleDailyIndustries) {
+        LS.Industry.settleDailyIndustries();
+      }
+
       var allActors = [s.player].concat(s.npcs);
 
       allActors.forEach(function (a) {
         if (!a || !a.alive) return;
         if (a.partyLeaderId) {
           var pld = LS.State.findActor(a.partyLeaderId);
-          if (pld && pld.alive) return;
-          a.partyLeaderId = null;
+          if (pld && pld.alive && !pld.prison) return;
+          if (!pld || !pld.alive) a.partyLeaderId = null;
         }
         if (LS.State.isChild(a)) {
           if (a.factionId) {
@@ -75,6 +95,56 @@
         var mg = self.getLocalGrainMult(a.x, a.y);
         var cartMeta = LS.Data.getCartMeta(a.cartId || "cart_none");
         var cartWen = cartMeta ? cartMeta.upkeepWen : 0;
+
+        // 0A. 洛州州狱服刑保底：每日官发一碗霉米牢饭（免铜钱、饥饿不恶化，阴湿水牢偶渗寒毒）
+        if (a.prison) {
+          var cleanCell = !!a.prison.bribedEntry;
+          a.starveDays = cleanCell ? Math.max(0, prevStarve - 2) : prevStarve;
+          self.applyFedStamina(a, cleanCell ? 20 : 12);
+          if (!cleanCell && Math.random() < 0.16) {
+            a.poisons.cold = LS.State.clamp((a.poisons.cold || 0) + 1, 0, 100);
+          }
+          if (a.isPlayer) {
+            a.lastLivingStr = (cleanCell ? "州狱净食 0文 (已孝敬牢头)" : "州狱霉米牢饭 0文 (饥饿未恶化·阴湿渗寒)") +
+              (a._todayEstateWen > 0 ? (" ｜ 恒产分红 +" + LS.State.fmtWen(a._todayEstateWen) + " 入银票") : "");
+          }
+          return;
+        }
+
+        // 0B. 后台具名 NPC 九品常业身份日收原子结算（解放 4 Tick 行动轮，杜绝行商与名医异常破产）
+        if (!a.isPlayer && LS.Industry && LS.Industry.calcNpcDailyOccupationWen) {
+          var occWen = LS.Industry.calcNpcDailyOccupationWen(a);
+          if (occWen > 0) {
+            LS.State.addWen(a, occWen);
+          }
+          if (inMarketTown && a.wen >= 6500 && a.hidden && a.hidden.discipline >= 38) {
+            var moveBank = Math.round((a.wen - 3000) * 0.5);
+            if (moveBank >= 300) {
+              LS.State.payWen(a, moveBank, false);
+              a.bankWen = (a.bankWen || 0) + moveBank;
+            }
+          }
+        }
+
+        // 0C. 量入为出：总资产跌破 10 日客栈上房开销时自动退房降回通铺
+        if (a.lodging === "deluxe") {
+          var deluxeDay = self.calcLodgingCost("deluxe", a.x, a.y, true);
+          if (LS.State.getTotalWen(a) < deluxeDay * 10) {
+            a.lodging = "inn";
+            if (a.isPlayer) {
+              LS.State.addLog("normal", "【量入为出】囊中总资产已不足十日上房之资，自动退掉客栈上房改住「大车店通铺」。");
+            }
+          }
+        } else if (!a.isPlayer && a.lodging === "inn" && a.occupationId === "vagabond" && LS.State.getTotalWen(a) < 85) {
+          a.lodging = "camp";
+        } else if (!a.isPlayer && a.lodging === "camp" && LS.State.getTotalWen(a) >= 420) {
+          a.lodging = "inn";
+        }
+
+        var passiveNotes = [];
+        if (a._todayJobSlotWen > 0) passiveNotes.push("挂职+" + LS.State.fmtWen(a._todayJobSlotWen));
+        if (a._todayEstateWen > 0) passiveNotes.push("恒产+" + LS.State.fmtWen(a._todayEstateWen));
+        var passiveSuffix = passiveNotes.length ? (" ｜ " + passiveNotes.join(" · ")) : "";
 
         // 1. 官粥棚包饭差事
         if (a.freeMealTick === s.tick) {
@@ -112,7 +182,7 @@
               a.starveDays = Math.max(0, prevStarve - LS.Data.MESS_HALL.starveRecover);
               self.applyFedStamina(a, LS.Data.MESS_HALL.stamAdd);
               if (a.isPlayer) {
-                a.lastLivingStr = "本派公厨管饱 (个人0文 / 公库-" + messCost + "文，粮价" + mg.toFixed(2) + "x)";
+                a.lastLivingStr = "本派公厨管饱 (个人0文 / 公库-" + messCost + "文，粮价" + mg.toFixed(2) + "x)" + passiveSuffix;
               }
               if (prevStarve !== a.starveDays && LS.Events && LS.Events.refreshResultTraits) LS.Events.refreshResultTraits(a);
               return;
@@ -180,7 +250,7 @@
             }
             a.lastLivingStr = tierLabel + (followers.length ? ("·" + (followers.length + 1) + "人共锅") : "") +
               " -" + LS.State.fmtWen(chosenFoodCost + paidCart + wagePaidTotal) +
-              " (粮价" + mg.toFixed(2) + "x" + (a.starveDays > 0 ? ("·余饥" + a.starveDays + "日") : "") + ")";
+              " (粮价" + mg.toFixed(2) + "x" + (a.starveDays > 0 ? ("·余饥" + a.starveDays + "日") : "") + ")" + passiveSuffix;
           }
 
           if ((chosenTier === "camp" || !inMarketTown) && (isExtremeWeather || t.id === "water") && Math.random() < 0.09) {

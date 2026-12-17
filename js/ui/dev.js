@@ -7,7 +7,10 @@
   LS.Dev = {
     help: function () {
       var msg = [
-        "=== 《乱世》EA v2.0.1 洛州界开发者控制台命令 (window.dev) ===",
+        "=== 《乱世》EA v2.1.0 洛州界开发者控制台命令 (window.dev) ===",
+        "dev.audit()                      -> ★ 一键打印四维生态体检报表（九品收支破产率/刑罚漏斗/铺面空置率/郁毒当差健康度）",
+        "dev.arrest(12, false)            -> 将主角锁入【洛州州狱】测试服刑/越狱/证物房（第2参传 true 则打入10日死牢候斩）",
+        "dev.industry()                   -> 打印全图 23 处定额实体铺面产权、挂职与每日分红明细",
         "dev.money(10)                    -> 增减主角纹银（单位：两，传 10 即 +10两=10000文）",
         "dev.wen(500)                     -> 增减主角铜钱（单位：文）",
         "dev.lit(60)                      -> 设定主角识字百分比 (0~100)",
@@ -169,6 +172,140 @@
       console.log(brief);
       console.log("完整世界状态对象：", LS.State.current);
       return brief;
+    },
+
+    arrest: function (days, deathRow) {
+      var p = LS.State.current.player;
+      if (LS.World && LS.World.arrestActor) {
+        LS.World.arrestActor(p, Number(days) || 12, deathRow ? "测试重案·死牢待斩" : "测试滋事收押", { isDeathRow: !!deathRow });
+      } else {
+        p.x = 0; p.y = 0; p.z = 0;
+        p.prison = { daysLeft: Number(days) || 12, crime: "测试收押", depth: 0, seizedItems: [], executionDays: deathRow ? 10 : null };
+      }
+      LS.State.save();
+      if (LS.UI && LS.UI.renderAll) LS.UI.renderAll(true);
+      return "主角已押入洛州州狱（刑期 " + (p.prison ? p.prison.daysLeft : 0) + " 日）";
+    },
+
+    industry: function () {
+      var s = LS.State.current;
+      var inds = (s && s.industries) || [];
+      var rows = inds.map(function (ind) {
+        var div = LS.Industry.calcEstateDailyNetWen(ind);
+        return "[" + ind.cityName + "] " + ind.name + " (" + ind.type + ") | 东家:" + (ind.ownerName || "官牙待售") +
+          " | 挂职:" + (ind.staffIds || []).length + "/" + ind.maxStaff +
+          " | 契价:" + ind.deedPriceTaels + "两 | 日净利:" + div.netWen + "文(税" + div.taxWen + "文)";
+      });
+      var out = "=== 洛州 23 处定额实体铺面运营总表 ===\n" + rows.join("\n");
+      console.log(out);
+      return out;
+    },
+
+    // 粘合补丁③：四维生态健康体检探针（专供 dev.skip(180) 长线实测校准数值）
+    audit: function () {
+      var s = LS.State.current;
+      if (!s) return "世界尚未初始化";
+      var p = s.player;
+      var alive = s.npcs.filter(function (n) { return n && n.alive; });
+      var lines = [];
+      lines.push("==================================================================");
+      lines.push("【乱世 EA v2.1.0 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + ")");
+      lines.push("==================================================================");
+
+      // 1. 九品身份收支与破产率表
+      lines.push("\n[一、九品社会身份收支与破产监控] (破产定义：成年非流民总资产<40文 或 断粮>=2日)");
+      var occStats = {};
+      (LS.Data.NPC_OCCUPATIONS || []).forEach(function (o) {
+        occStats[o.id] = { meta: o, count: 0, sumWen: 0, broke: 0, starving: 0, deluxe: 0 };
+      });
+      alive.forEach(function (n) {
+        var oid = (LS.Industry && LS.Industry.deriveNpcOccupation) ? LS.Industry.deriveNpcOccupation(n) : (n.occupationId || "vagabond");
+        n.occupationId = oid;
+        if (!occStats[oid]) occStats[oid] = { meta: { id: oid, grade: 9, name: oid }, count: 0, sumWen: 0, broke: 0, starving: 0, deluxe: 0 };
+        var st = occStats[oid];
+        var tw = LS.State.getTotalWen(n);
+        st.count++;
+        st.sumWen += tw;
+        if (tw < 40) st.broke++;
+        if ((n.starveDays || 0) >= 2) st.starving++;
+        if (n.lodging === "deluxe") st.deluxe++;
+      });
+      Object.keys(occStats).forEach(function (oid) {
+        var st = occStats[oid];
+        if (st.count === 0) return;
+        var avg = Math.round(st.sumWen / st.count);
+        var brokePct = ((st.broke / st.count) * 100).toFixed(1) + "%";
+        lines.push(
+          " · " + st.meta.grade + "品【" + st.meta.name + "】(" + st.count + "人) | 均资: " + LS.State.fmtWen(avg) +
+          " | <40文比例: " + brokePct + " (" + st.broke + "人) | 饿>=2日: " + st.starving + "人 | 住上房: " + st.deluxe + "人"
+        );
+      });
+
+      var docs = alive.filter(function (n) { return n.roleTag === "坐堂名医" || n.roleTag === "铸兵名匠"; });
+      var docBroke = docs.filter(function (n) { return LS.State.getTotalWen(n) < 200 || (n.starveDays || 0) >= 1; }).length;
+      var mers = alive.filter(function (n) { return n.roleTag === "四方行商"; });
+      var merBroke = mers.filter(function (n) { return LS.State.getTotalWen(n) < 300 || (n.starveDays || 0) >= 1; }).length;
+      lines.push(" ★ 重点监控 -> 四方行商: " + mers.length + "人 (异常破产/挨饿: " + merBroke + "人) | 名医名匠: " + docs.length + "人 (异常破产/挨饿: " + docBroke + "人)");
+
+      // 2. 治安与刑罚漏斗
+      var ast = s.auditStats || {};
+      var curJailed = alive.filter(function (n) { return !!n.prison; }).length + (p && p.prison ? 1 : 0);
+      var curCangue = alive.filter(function (n) { return !!n.cangue || (n.cangueDays || 0) > 0; }).length + (p && (p.cangue || p.cangueDays > 0) ? 1 : 0);
+      var curTattoo = alive.filter(function (n) { return Array.isArray(n.tattoos) && n.tattoos.length > 0; }).length;
+      lines.push("\n[二、乱世属地治安与刑罚漏斗]");
+      lines.push(
+        " · 微罪笞杖: " + (ast.flogged || 0) + "人次 | 街头枷号: " + (ast.cangued || 0) + "人次 (当前戴枷 " + curCangue + "人)" +
+        " | 州狱累计收押: " + (ast.jailedTotal || 0) + "人次 (当前在押 " + curJailed + "人)"
+      );
+      lines.push(
+        " · 刺配黥面: " + (ast.tattooed || 0) + "人次 (现存 " + curTattoo + "人) | 死牢问斩: " + (ast.executed || 0) + "人" +
+        " | 证物房贪墨流拍: " + (ast.embezzled || 0) + "件 | 越狱/劫狱: " + (ast.prisonBreaks || 0) + "/" + (ast.prisonRaids || 0) + "次"
+      );
+      lines.push(" · 阴谋布局触发: " + (ast.schemes || 0) + "次 | 荒野/暗渠灭口: " + (ast.wildKills || 0) + "人 | 全图累计遗冢: " + s.graves.length + "座");
+
+      // 3. 定额实体铺面与市集粮价健康度
+      var inds = s.industries || [];
+      var ownedCnt = inds.filter(function (x) { return !!x.ownerId; }).length;
+      var aucCnt = inds.filter(function (x) { return !!x.inAuction; }).length;
+      var vacantCnt = inds.length - ownedCnt - aucCnt;
+      var staffCnt = inds.reduce(function (acc, x) { return acc + (x.staffIds ? x.staffIds.length : 0); }, 0);
+      var nets = inds.map(function (x) { return LS.Industry.calcEstateDailyNetWen(x).netWen; });
+      var minNet = nets.length ? Math.min.apply(null, nets) : 0;
+      var maxNet = nets.length ? Math.max.apply(null, nets) : 0;
+      lines.push("\n[三、定额铺面运营与五城实时粮价]");
+      lines.push(
+        " · 铺面总数: " + inds.length + "处 | 有主营业: " + ownedCnt + "处 | 官牙空置: " + vacantCnt + "处 (" +
+        (inds.length ? ((vacantCnt / inds.length) * 100).toFixed(1) : 0) + "%) | 罚没待拍: " + aucCnt +
+        "处 | 在岗挂职: " + staffCnt + "人 | 日净分红区间: " + minNet + "~" + maxNet + "文"
+      );
+      var grainLine = Object.keys(LS.Data.LANDMARKS).map(function (xy) {
+        var parts = xy.split(",");
+        var gm = LS.World.getLocalGrainMult(Number(parts[0]), Number(parts[1]));
+        var dis = LS.World.getDisasterAt(Number(parts[0]), Number(parts[1]));
+        return LS.Data.LANDMARKS[xy].name + ":" + gm.toFixed(2) + "x" + (dis ? ("(" + dis.name + ")") : "");
+      }).join(" | ");
+      lines.push(" · 地标粮价: " + grainLine);
+
+      // 4. 生理郁毒与门人当差健康度
+      var stag15 = alive.filter(function (n) { return (n.poisons.stagnant || 0) >= 15; }).length;
+      var hunger2 = alive.filter(function (n) { return (n.starveDays || 0) >= 4; }).length;
+      var outerSect = alive.filter(function (n) { return n.factionId && !LS.State.isChild(n) && n.rankLv === 0; });
+      var outerTrained = outerSect.filter(function (n) { return LS.Combat.getBestCombatSkill(n).lv >= 15 || LS.State.getLiteracyPct(n) >= 15; }).length;
+      lines.push("\n[四、生理伤毒与大脑运转健康度]");
+      lines.push(
+        " · 全图郁毒>=15人数: " + stag15 + "人 | 二三阶饥饿(>=4日): " + hunger2 + "人" +
+        " | 累计月度当差满额: " + (ast.dutyCompleted || 0) + "人次 | 外门弟子武艺/识字成长率: " +
+        outerTrained + "/" + outerSect.length + "人"
+      );
+      lines.push(
+        " · 主角现状: 【" + p.name + "】" + p.age + "岁 | 战力:" + LS.Combat.calcPower(p) +
+        " | 资产:" + LS.State.fmtWen(LS.State.getTotalWen(p)) + " | 郁毒:" + (p.poisons.stagnant || 0) +
+        " | 饥饿:" + (p.starveDays || 0) + "日 | 恒产:" + (p.estates ? p.estates.length : 0) + "处 | 挂职:" + (p.jobSlotId || "无")
+      );
+
+      var report = lines.join("\n");
+      console.log(report);
+      return report;
     }
   };
   window.dev = LS.Dev;
@@ -176,7 +313,7 @@
   window.addEventListener("DOMContentLoaded", function () {
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.0.1 洛州界（模块化 + 移动端四主屏）已就绪。按 F12 在控制台输入 dev.help() 可查看调试命令。");
+      console.info("《乱世》EA v2.1.0 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

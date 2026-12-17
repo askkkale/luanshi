@@ -298,10 +298,16 @@
 
       var subWork = document.getElementById("mnav-sub-work");
       if (subWork) {
-        var itMeta = LS.Data.INTENTS.filter(function (x) { return x.id === p.intent; })[0] || LS.Data.INTENTS[0];
-        var ov = p.activeOverrideTag || (p.seekingLivelihood ? "谋生" : "");
-        var shortOv = ov ? (ov.indexOf("当差") !== -1 ? "当差" : (ov.indexOf("急救") !== -1 ? "急救" : "谋生")) : "";
-        subWork.textContent = itMeta.name + (shortOv ? ("·" + shortOv) : "·营生");
+        if (p.prison) {
+          subWork.textContent = p.prison.executionDays ? ("死牢·" + p.prison.executionDays + "日") : ("州狱·" + p.prison.daysLeft + "日");
+        } else if (p.cangue || (p.cangueDays || 0) > 0) {
+          subWork.textContent = "戴枷·" + (p.cangue ? p.cangue.daysLeft : p.cangueDays) + "日";
+        } else {
+          var itMeta = LS.Data.INTENTS.filter(function (x) { return x.id === p.intent; })[0] || LS.Data.INTENTS[0];
+          var ov = p.activeOverrideTag || (p.seekingLivelihood ? "谋生" : "");
+          var shortOv = ov ? (ov.indexOf("当差") !== -1 ? "当差" : (ov.indexOf("急救") !== -1 ? "急救" : (ov.indexOf("逼毒") !== -1 ? "逼毒" : "谋生"))) : (p.jobSlotId ? "挂职" : "");
+          subWork.textContent = itMeta.name + (shortOv ? ("·" + shortOv) : "·营生");
+        }
       }
 
       var wTotals = LS.State.totalWounds(p);
@@ -310,7 +316,7 @@
       var pTotal = LS.State.totalPoisons(p);
       var charDot = document.getElementById("mnav-char-dot");
       if (charDot) {
-        var needAlert = !p.alive || healthPct <= 45 || (p.starveDays || 0) >= 2 || pTotal >= 25;
+        var needAlert = !p.alive || !!p.prison || healthPct <= 45 || (p.starveDays || 0) >= 2 || pTotal >= 25;
         charDot.classList.toggle("hidden", !needAlert);
       }
 
@@ -323,7 +329,11 @@
       var sCls = p.stamina <= 25 ? "red" : (p.stamina <= 55 ? "gold" : "blue");
       var overrideTag = p.activeOverrideTag || (p.seekingLivelihood ? "迫于生计" : "");
       var statusRight = "";
-      if ((p.starveDays || 0) > 0) {
+      if (p.prison) {
+        statusRight = "<span class='ms-pill red'>" + (p.prison.executionDays ? ("死牢余" + p.prison.executionDays + "日") : ("入狱余" + p.prison.daysLeft + "日")) + "</span>";
+      } else if (p.cangue || (p.cangueDays || 0) > 0) {
+        statusRight = "<span class='ms-pill red'>戴枷余" + (p.cangue ? p.cangue.daysLeft : p.cangueDays) + "日</span>";
+      } else if ((p.starveDays || 0) > 0) {
         statusRight = "<span class='ms-pill red'>饿 " + p.starveDays + "/" + LS.World.getMaxStarveDays(p) + "日</span>";
       } else if (overrideTag) {
         statusRight = "<span class='ms-pill gold'>" + esc(overrideTag) + "</span>";
@@ -494,16 +504,33 @@
 
       var litPct = LS.State.getLiteracyPct(p);
       var litTitle = LS.State.getLiteracyTitle(litPct);
+      var myJobSlot = (p.jobSlotId && LS.Industry) ? LS.Industry.getIndustryById(p.jobSlotId) : null;
+      var myJobMeta = myJobSlot ? LS.Data.getIndustryTypeMeta(myJobSlot.type) : null;
+      var myEstateCount = Array.isArray(p.estates) ? p.estates.length : 0;
+      var myPassiveWen = (LS.Industry && LS.Industry.getExpectedDailyPassiveWen) ? LS.Industry.getExpectedDailyPassiveWen(p) : 0;
+      var hasTattoo = Array.isArray(p.tattoos) && p.tattoos.indexOf("黥面罪徒") !== -1;
+      var custodyHtml = "";
+      if (p.prison) {
+        custodyHtml = "<div class='red' style='grid-column:1/-1;font-weight:700'>身陷【洛州州狱】：" + esc(p.prison.crime) +
+          (p.prison.executionDays ? (" · 【死牢候斩 余" + p.prison.executionDays + "日】") : (" · 剩余刑期 " + p.prison.daysLeft + " 日")) +
+          "（越狱进度 " + (p.prison.depth || 0) + "/3 层）</div>";
+      } else if (p.cangue || (p.cangueDays || 0) > 0) {
+        custodyHtml = "<div class='red' style='grid-column:1/-1'>街头【枷号示众】：剩余 " + (p.cangue ? p.cangue.daysLeft : p.cangueDays) + " 日（无法移动练武）</div>";
+      }
+
       var partyMems = LS.State.getPartyMembers(p, false);
       var partyCardHtml =
-        "<div class='card'><div class='card-title'><span>同道队伍 (" + (partyMems.length + 1) + "/5)</span><span class='muted'>共锅行旅·生死群殴</span></div>" +
+        "<div class='card'><div class='card-title'><span>同道队伍 (" + (partyMems.length + 1) + "/5)</span><span class='muted'>共锅行旅·候监劫狱</span></div>" +
         (partyMems.length ? partyMems.map(function (pm) {
-          return "<div class='list-row'><div><strong>" + esc(pm.name) + "</strong> <span class='muted'>(" + esc(pm.gender) + "·" + pm.age + "岁·" + esc(pm.partyRole || "同道") + ")</span>" +
+          var waitBadge = pm.awaitingJailedLeader ? " <span class='tag tag-gold'>洛州候监中</span>" : "";
+          return "<div class='list-row'><div><strong>" + esc(pm.name) + "</strong> <span class='muted'>(" + esc(pm.gender) + "·" + pm.age + "岁·" + esc(pm.partyRole || "同道") + ")</span>" + waitBadge +
             "<div class='muted' style='font-size:11px'>战力 " + LS.Combat.calcPower(pm) + (pm.partyWageWen ? (" · 日薪" + LS.State.fmtWen(pm.partyWageWen)) : "") + "</div></div>" +
             "<div style='display:flex;gap:4px'><button class='btn btn-sm' onclick='LS.UI.openNpcModal(\"" + pm.id + "\")'>交互</button>" +
             "<button class='btn btn-sm' onclick='LS.UI.kickPartyMember(\"" + pm.id + "\")'>辞别</button></div></div>";
-        }).join("") : "<div class='muted' style='font-size:11.5px'>暂未结伴同行（可向师徒、伴侣、结义或散人发起「邀为同道/雇为护卫」）</div>") +
+        }).join("") : "<div class='muted' style='font-size:11.5px'>暂未结伴同行（可向师徒、伴侣、结义或散人发起「邀为同道/雇为护卫」；你入狱时同道将留城候监并伺机保释或劫狱）</div>") +
         "</div>";
+
+      var canExpelQi = p.alive && ((p.poisons.stagnant || 0) >= 10 || LS.State.totalPoisons(p) >= 12);
 
       this.setHtmlKeepScroll("left-char",
         deadBanner +
@@ -514,6 +541,10 @@
         "<div>综合战力：<span class='gold'>" + power + "</span></div>" +
         "<div>势力：" + esc(fac ? fac.name : "无门无派") + "</div>" +
         "<div>身份：" + esc(p.rank) + (p.factionId ? " <span class='muted'>(贡献" + (p.contrib || 0) + ")</span>" : "") + "</div>" +
+        "<div>实业/挂职：" + (myEstateCount > 0
+          ? ("<span class='gold'>东家(" + myEstateCount + "处)</span>")
+          : (myJobSlot ? ("<span class='green'>" + esc(myJobMeta.staffRole) + "</span>") : "<span class='muted'>无恒产</span>")) +
+          (myPassiveWen > 0 ? (" <span class='muted'>(日进" + LS.State.fmtWen(myPassiveWen) + ")</span>") : "") + "</div>" +
         "<div>识字文理：<span class='blue'>" + litPct.toFixed(1) + "% (" + litTitle + ")</span></div>" +
         dutyHtml +
         "<div>随身现钱：<span class='gold'>" + LS.State.fmtWen(p.wen) + "</span></div>" +
@@ -521,12 +552,14 @@
         "<div>车马货担：" + esc(cartMeta.name) + " <span class='muted'>(" + cargoUsed + "/" + cargoMax + "担)</span></div>" +
         "<div>声望/恶名：<span class='green'>" + p.fame + "</span> / <span class='red'>" + p.infamy + "</span></div>" +
         (p.bounty > 0 ? ("<div class='red'>海捕悬赏：" + LS.State.fmtWen(p.bounty * 1000) + "</div>") : "") +
+        (hasTattoo ? "<div class='red'>刑印：【黥面罪徒】(鬼市可刮骨)</div>" : "") +
         (p.troops > 0 ? ("<div class='blue'>帐下私兵：" + p.troops + "人</div>") : "") +
         (p.pregnancy ? ("<div class='purple'>身怀六甲 (余" + Math.max(1, p.pregnancy.dueTick - s.tick) + "日)</div>") : "") +
         bgStr +
+        custodyHtml +
         hungerHtml +
         "</div>" +
-        (p.lastLivingStr ? ("<div class='muted' style='margin-top:4px;font-size:11px'>昨日开销：" + esc(p.lastLivingStr) + "</div>") : "") +
+        (p.lastLivingStr ? ("<div class='muted' style='margin-top:4px;font-size:11px'>昨日收支：" + esc(p.lastLivingStr) + "</div>") : "") +
         "<div style='margin-top:5px;font-size:11px' class='muted'>躯体生机 (" + healthPct + "%)</div>" +
         "<div class='bar-wrap'><div class='bar-fill " + healthCls + "' style='width:" + healthPct + "%'></div></div>" +
         "<div style='margin-top:5px;font-size:11px' class='muted'>精力体力 (" + p.stamina + "/100)</div>" +
@@ -536,7 +569,9 @@
         "<div class='card'><div class='card-title'><span>基础属性 (六维 + 容貌)</span></div><div class='kv-grid-3'>" + attrHtml + "</div></div>" +
         "<div class='card'><div class='card-title'><span>六大部位内外伤</span><span class='muted'>总伤 " + wTotals.sum + "</span></div>" +
         "<div class='kv-grid'>" + woundHtml + "</div>" + chronicHtml + "</div>" +
-        "<div class='card'><div class='card-title'><span>体内毒象</span></div><div>" + poisonHtml + "</div></div>" +
+        "<div class='card'><div class='card-title'><span>体内毒象</span>" +
+        (canExpelQi ? "<button class='btn btn-sm btn-gold' onclick='LS.UI.doExpelPoison()'>闭门运功逼毒 (+1日)</button>" : "<span class='muted' style='font-size:11px'>郁毒≥10阻内伤自愈</span>") +
+        "</div><div>" + poisonHtml + "</div></div>" +
         "<div class='card'><div class='card-title'><span>风评词条</span></div><div>" + traitHtml + "</div>" +
         "<div class='muted' style='margin-top:6px;font-size:11.5px'>" + esc(LS.Events.getPublicRumor(p)) + "</div></div>"
       );
@@ -681,19 +716,102 @@
       var atMessHall = LS.Events.isAtFundedSectHQ(p);
       var liveOverride = p.activeOverrideTag || (p.seekingLivelihood ? "迫于生计" : "");
       var liveBadgeHtml = liveOverride
-        ? (" <span class='tag " + ((liveOverride === "保命急救" || liveOverride.indexOf("带伤") !== -1) ? "tag-red" : "tag-gold") + "'>【" + esc(intentMeta.name) + " · " + esc(liveOverride) + "】</span>")
+        ? (" <span class='tag " + ((liveOverride === "保命急救" || liveOverride.indexOf("带伤") !== -1 || liveOverride.indexOf("死牢") !== -1) ? "tag-red" : "tag-gold") + "'>【" + esc(intentMeta.name) + " · " + esc(liveOverride) + "】</span>")
         : "";
       var collapseBtn = "<button class='btn btn-sm' onclick='LS.UI.toggleWorkbench()'>" + (this.wbCollapsed ? "展开工作台 ▲" : "收起 ▼") + "</button>";
+
+      // 0A. 身陷【洛州州狱】专属囹圄行事台（自动接管工作台，支持保释、死牢买命、同监社交与三层立体越狱）
+      if (p.prison) {
+        var pr = p.prison;
+        var isDeath = !!pr.executionDays;
+        var isCorrupt = LS.World.isCorruptGovernor && LS.World.isCorruptGovernor();
+        var bailFee = LS.World.calcBailCostWen ? LS.World.calcBailCostWen(p) : 0;
+        var depthNames = ["一层 · 号房铁镣与栅门", "二层 · 幽暗狱道与证物房", "三层 · 瓮城铁闸 / 水牢暗栅"];
+        var curDepth = pr.depth || 0;
+        var inmates = (LS.World.getJailedActors ? LS.World.getJailedActors() : []).filter(function (x) { return x.id !== p.id; });
+        var seizedList = (pr.seizedItems || []).map(function (it) { return "【" + esc(it.name) + (it.bonus ? ("+" + it.bonus) : "") + "】"; }).join("、");
+        var embList = (pr.embezzledNames || []).map(function (nm) { return "<span class='red'>" + esc(nm) + "</span>"; }).join("、");
+
+        head.innerHTML =
+          "<div style='display:flex;justify-content:space-between;align-items:center;width:100%;flex-wrap:wrap;gap:6px'>" +
+          "<div><span class='red' style='font-weight:700'>【囹圄行事台 · 洛州州狱】</span> " +
+          (isDeath
+            ? ("<span class='tag tag-red'>死牢候斩 · 余 " + pr.executionDays + " 日问斩</span>")
+            : ("<span class='tag tag-gold'>徒刑剩余 " + pr.daysLeft + " 日</span>")) +
+          " <span class='tag'>越狱进度：" + curDepth + "/3 层</span></div>" +
+          (!mobile ? ("<div><span class='muted' style='font-size:11px'>现钱 <span class='gold'>" + LS.State.fmtWen(p.wen) + "</span> ｜ 银票 <span class='green'>" + LS.State.fmtWen(p.bankWen || 0) + "</span></span> " + collapseBtn + "</div>") : "") +
+          "</div>";
+        if (isCollapsed) return;
+
+        var breakBtns = "";
+        if (curDepth === 0) {
+          breakBtns =
+            "<button class='btn btn-sm btn-gold' onclick='LS.UI.doPrisonBreak(\"pick\")'>巧工暗撬号锁 (+1日)</button>" +
+            "<button class='btn btn-sm' onclick='LS.UI.doPrisonBreak(\"force\")'>气力硬挣铁镣 (双臂擦伤·+1日)</button>" +
+            (inmates.length > 0 ? "<button class='btn btn-sm btn-danger' onclick='LS.UI.doPrisonBreak(\"riot\")'>撬锁并砸开邻号煽动暴动 (+1日)</button>" : "");
+        } else if (curDepth === 1) {
+          breakBtns =
+            ((pr.seizedItems && pr.seizedItems.length > 0)
+              ? "<button class='btn btn-sm btn-gold' onclick='LS.UI.doPrisonBreak(\"loot_gear\")'>潜越巡哨并撬【证物房】夺回兵甲 (+1日)</button>"
+              : "") +
+            "<button class='btn btn-sm' onclick='LS.UI.doPrisonBreak(\"skip_gear\")'>不入证物房，径直摸黑潜过牢头 (+1日)</button>";
+        } else {
+          breakBtns =
+            "<button class='btn btn-sm btn-gold' onclick='LS.UI.doPrisonBreak(\"canal\")'>凿穿水牢铁栅 → 直钻 (0,0,-1) 城底暗渠鬼市 (+1日)</button>" +
+            "<button class='btn btn-sm btn-danger' onclick='LS.UI.doPrisonBreak(\"gate\")'>夺刃硬闯地面瓮城杀出州狱 (+1日)</button>";
+        }
+
+        var inmateHtml = inmates.length ? inmates.map(function (inm) {
+          return "<div class='list-row'><div><strong>" + esc(inm.name) + "</strong> <span class='muted'>(" + esc(inm.rank) + " · 罪名:" + esc(inm.prison.crime) + " · 余" + inm.prison.daysLeft + "日)</span></div>" +
+            "<div style='display:flex;gap:4px'>" +
+            "<button class='btn btn-sm' onclick='LS.UI.doPrisonAct(\"chat\",\"" + inm.id + "\")'>吹牛结交</button>" +
+            "<button class='btn btn-sm' onclick='LS.UI.doPrisonAct(\"spar\",\"" + inm.id + "\")'>黑拳较技</button>" +
+            "<button class='btn btn-sm' onclick='LS.UI.openNpcModal(\"" + inm.id + "\")'>档案</button></div></div>";
+        }).join("") : "<div class='muted' style='font-size:11.5px'>眼下监区并无其他具名重犯同押。</div>";
+
+        body.innerHTML =
+          "<div class='prison-banner'>" +
+          "<div style='font-size:12px;margin-bottom:4px'>案由：<strong class='gold'>" + esc(pr.crime) + "</strong> ｜ 当前位置：<span class='gold'>" + depthNames[curDepth] + "</span>" +
+          (pr.riotBonus > 0 ? (" <span class='tag tag-red'>群囚暴动掩护 +" + pr.riotBonus + "</span>") : "") + "</div>" +
+          "<div class='muted' style='font-size:11.5px'>二层【证物房】暂扣：" + (seizedList || "无随身重器") +
+          (embList ? (" ｜ <span class='red'>已被恶牢头私吞流拍鬼市：</span>" + embList) : "") +
+          (isCorrupt ? " <span class='red'>（当任镇守使贪酷，久押逾5日严防牢头盗卖证物！）</span>" : "（当任镇守使治狱尚严，刑满或保释原物发还）") + "</div>" +
+          "<div class='btn-grid' style='margin-top:6px'>" +
+          "<button class='btn btn-sm btn-gold' onclick='LS.UI.doPrisonAct(\"meditate\")'>闭目吐纳逼毒 (+1日)</button>" +
+          (!pr.bribedEntry ? "<button class='btn btn-sm' onclick='LS.UI.doJailBribe()'>塞260文打点牢头 (换净食免私刑)</button>" : "<span class='tag tag-green'>已打点牢头享净食</span>") +
+          (!isDeath
+            ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doBailSelf()'>纳银保释出狱 (" + LS.State.fmtWen(bailFee) + "·支持银票)</button>")
+            : (isCorrupt
+              ? "<button class='btn btn-sm btn-gold' onclick='LS.UI.doBribeDeathRow()'>散财22两买通贪官改判「死罪活免」</button>"
+              : "<span class='tag tag-red'>清官主政·死罪不准赎买</span>")) +
+          "</div></div>" +
+          "<div class='card' style='border-color:var(--gold)'><div class='card-title'><span>三层立体【越狱小副本】（成功追加12两海捕悬赏，水牢直通 Z=-1 暗渠鬼市）</span><span>体力 " + p.stamina + "/100</span></div>" +
+          "<div class='btn-grid'>" + breakBtns + "</div></div>" +
+          "<div class='card'><div class='card-title'><span>洛州州狱 · 同监囚徒 (" + inmates.length + "人)</span><span class='muted'>结交后越狱可煽动暴动分担火力</span></div>" +
+          inmateHtml + "</div>";
+        return;
+      }
+
+      var cangueNoticeHtml = "";
+      if (p.cangue || (p.cangueDays || 0) > 0) {
+        var cRem = p.cangue ? p.cangue.daysLeft : p.cangueDays;
+        cangueNoticeHtml =
+          "<div class='prison-banner'><strong class='red'>【街头枷号示众 · 尚余 " + cRem + " 日】</strong> " +
+          "<span class='muted'>你项戴官府三十斤木枷锁在街口，期间无法移动与演武（可点下方「+1日」或开启倍速熬满开枷）。</span></div>";
+      }
 
       if (p.intent === "wealth") {
         var auc = s.auction;
         var aucDays = auc ? Math.max(1, auc.endTick - s.tick) : 0;
         var aucBadge = auc ? (" <span class='tag tag-gold'>" + aucDays + "日落槌</span>") : "";
         var curTab = this.wealthTab || "jobs";
+        var estateCnt = Array.isArray(p.estates) ? p.estates.length : 0;
+        var indLabelShort = estateCnt > 0 ? ("实业(" + estateCnt + ")") : (p.jobSlotId ? "实业(职)" : "挂职·置契");
         if (mobile) {
           head.innerHTML =
             "<div class='m-wb-tabs'>" +
             "<button class='chip " + (curTab === "jobs" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"jobs\")'>招工榜</button>" +
+            "<button class='chip " + (curTab === "industry" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"industry\")'>" + indLabelShort + "</button>" +
             "<button class='chip " + (curTab === "commerce" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"commerce\")'>商行(" + LS.State.getCargoUsed(p) + "/" + LS.State.getCargoMax(p) + ")</button>" +
             "<button class='chip " + (curTab === "auction" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"auction\")'>拍卖" + (auc ? ("(" + aucDays + "日)") : "") + "</button>" +
             "<button class='chip " + (curTab === "living" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"living\")'>食宿·钱庄</button>" +
@@ -703,6 +821,7 @@
             "<div style='display:flex;align-items:center;gap:5px;flex-wrap:wrap'>" +
             "<span class='gold' style='font-weight:700;margin-right:4px'>【敛财营生台】</span>" + liveBadgeHtml +
             "<button class='chip " + (curTab === "jobs" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"jobs\")'>本地招工榜</button>" +
+            "<button class='chip " + (curTab === "industry" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"industry\")'>受聘挂职·置契" + (estateCnt > 0 ? (" (" + estateCnt + "产)") : (p.jobSlotId ? " (在职)" : "")) + "</button>" +
             "<button class='chip " + (curTab === "commerce" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"commerce\")'>四方商行 (" + LS.State.getCargoUsed(p) + "/" + LS.State.getCargoMax(p) + "担)</button>" +
             "<button class='chip " + (curTab === "auction" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"auction\")'>奇珍拍卖" + aucBadge + "</button>" +
             "<button class='chip " + (curTab === "living" ? "active" : "") + "' onclick='LS.UI.setWealthTab(\"living\")'>食宿车马·银票</button>" +
@@ -713,6 +832,75 @@
         }
 
         if (isCollapsed) return;
+
+        if (curTab === "industry") {
+          var mySlot = p.jobSlotId ? LS.Industry.getIndustryById(p.jobSlotId) : null;
+          var myEstates = (p.estates || []).map(function (eid) { return LS.Industry.getIndustryById(eid); }).filter(Boolean);
+          var statusTopHtml = "<div class='card'><div class='card-title'><span>我的常业挂职与家族恒产</span><span class='muted'>半工半武 → 置契全脱产</span></div>";
+          if (mySlot) {
+            var sm = LS.Data.getIndustryTypeMeta(mySlot.type);
+            var sw = LS.Industry.calcStaffDailyWage(mySlot, p);
+            var onDutyHere = (p.x === mySlot.x && p.y === mySlot.y && p.z === 0);
+            statusTopHtml += "<div style='font-size:12px;margin-bottom:5px'>受聘岗位：<strong class='green'>" + esc(mySlot.cityName + "·" + mySlot.name) + "「" + esc(sm.staffRole) + "」</strong> " +
+              (onDutyHere ? ("<span class='tag tag-green'>在岗 · 日例约" + LS.State.fmtWen(sw) + " · 修炼78%</span>") : "<span class='tag tag-gold'>离城暂休 (逾18日除名)</span>") +
+              " <button class='btn btn-sm' onclick='LS.UI.doResignStaff()'>辞去挂职</button></div>";
+          } else {
+            statusTopHtml += "<div class='muted' style='font-size:11.5px;margin-bottom:4px'>当前未在任何铺面挂职（受聘挂职后即使切回【练武】挂机，每晚亦稳领日例保住食宿，告别打工与练武反复横跳）。</div>";
+          }
+          if (myEstates.length > 0) {
+            statusTopHtml += "<div>名下红契恒产：" + myEstates.map(function (es) {
+              var ed = LS.Industry.calcEstateDailyNetWen(es);
+              return "<span class='tag tag-gold'>" + esc(es.cityName + "·" + es.name) + " (日净+" + LS.State.fmtWen(ed.netWen) + ")</span>";
+            }).join(" ") + "</div>";
+          } else {
+            statusTopHtml += "<div class='muted' style='font-size:11.5px'>名下尚无红契恒产（攒足 25~45 两盘下官牙闲置铺面当东家后，闭关游历享 100% 满效率，死后由子嗣传人直接继承）。</div>";
+          }
+          statusTopHtml += "</div>";
+
+          var localInds = inMarket ? LS.Industry.getIndustriesAt(p.x, p.y) : [];
+          var showInds = localInds.length > 0 ? localInds : (s.industries || []);
+          var pros = localInds.length > 0 ? LS.Industry.getCityProsperityMult(p.x, p.y) : 1.0;
+          var listTitle = localInds.length > 0
+            ? ("本地定额实体铺面 (" + localInds.length + "处 · 城池景气 " + pros.toFixed(2) + "x)")
+            : "洛州五城 23 处定额铺面总览（须亲赴对应城镇应聘或立契认购）";
+
+          var indCards = showInds.map(function (ind) {
+            var tm = LS.Data.getIndustryTypeMeta(ind.type);
+            var div = LS.Industry.calcEstateDailyNetWen(ind);
+            var isMyDeed = ind.ownerId === p.id;
+            var isMyJob = p.jobSlotId === ind.id;
+            var elig = LS.Industry.checkStaffEligibility(p, ind);
+            var wageEst = LS.Industry.calcStaffDailyWage(ind, p);
+            var hereNow = (p.x === ind.x && p.y === ind.y && p.z === 0);
+            var ownerTag = isMyDeed
+              ? "<span class='tag tag-gold'>我的恒产</span>"
+              : (ind.ownerId
+                ? ("<span class='tag'>东家：" + esc(ind.ownerName) + "</span>")
+                : (ind.inAuction ? "<span class='tag tag-purple'>罚没雅拍中</span>" : ("<span class='tag tag-green'>官牙待售 · " + ind.deedPriceTaels + "两</span>")));
+            return "<div class='job-card " + ((isMyDeed || isMyJob) ? "selected" : "") + "'>" +
+              "<div><div style='display:flex;justify-content:space-between;align-items:center;gap:4px'>" +
+              "<strong class='" + (isMyDeed ? "gold" : "") + "'>[" + esc(ind.cityName) + "] " + esc(ind.name) + "</strong>" + ownerTag + "</div>" +
+              "<div class='muted' style='font-size:11px;margin-top:3px'>" + esc(tm.name) + " · 东家日净分红约 <span class='gold'>" + LS.State.fmtWen(div.netWen) + "</span> (税" + div.taxWen + "文) ｜ 挂职「" + esc(tm.staffRole) + "」(" + (ind.staffIds || []).length + "/" + ind.maxStaff + "席 · 日例约" + wageEst + "文)</div>" +
+              "<div class='muted' style='font-size:10.5px;margin-top:2px'>" + esc(tm.desc) + (!elig.ok && !isMyJob && !isMyDeed ? (" · <span class='red'>" + esc(elig.reason) + "</span>") : "") + "</div></div>" +
+              "<div class='btn-grid' style='justify-content:flex-end;margin-top:5px'>" +
+              (!hereNow
+                ? ("<button class='btn btn-sm' onclick='LS.UI.goIndustryCity(" + ind.x + "," + ind.y + ")'>自动赶赴该城</button>")
+                : (
+                  (isMyJob
+                    ? "<button class='btn btn-sm' onclick='LS.UI.doResignStaff()'>辞去挂职</button>"
+                    : (!isMyDeed ? ("<button class='btn btn-sm' " + (!elig.ok ? "disabled" : "") + " onclick='LS.UI.doApplyStaff(\"" + ind.id + "\")'>应聘" + esc(tm.staffRole) + "</button>") : "")) +
+                  (!ind.ownerId && !ind.inAuction
+                    ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doBuyDeed(\"" + ind.id + "\")'>认购红契 (" + ind.deedPriceTaels + "两)</button>")
+                    : (ind.inAuction ? "<button class='btn btn-sm btn-gold' onclick='LS.UI.setWealthTab(\"auction\")'>赴拍卖席竞买</button>" : ""))
+                )) +
+              "</div></div>";
+          }).join("");
+
+          body.innerHTML = cangueNoticeHtml + statusTopHtml +
+            "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>" + listTitle + "：</div>" +
+            "<div class='wb-grid'>" + indCards + "</div>";
+          return;
+        }
 
         if (curTab === "jobs") {
           var jobs = LS.Events.getAvailableJobs(p);
@@ -746,7 +934,7 @@
                (dis ? ("（正逢<span class='red'>【" + esc(dis.name) + "】</span>）") : "") +
                " ｜ 实时粮价：<span class='" + (grainMult >= 1.35 ? "red" : "gold") + "'>" + grainMult.toFixed(2) + "x</span>" +
                " ｜ 今日食宿预估：<span class='gold'>" + foodDesc + "</span>：</div>");
-          body.innerHTML = summaryLine + "<div class='wb-grid'>" + jobCards + "</div>";
+          body.innerHTML = cangueNoticeHtml + summaryLine + "<div class='wb-grid'>" + jobCards + "</div>";
           return;
         }
 
@@ -895,11 +1083,16 @@
           var act = (p.trainFocus || "auto") === o.id;
           return "<button class='btn btn-sm " + (act ? "btn-gold" : "") + "' onclick='LS.UI.setTrainFocus(\"" + o.id + "\")'>" + esc(o.name) + "</button>";
         }).join("");
-        var exitNeed = LS.World.getSurvivalExitWen(p.x, p.y);
+        var exitNeed = LS.World.getSurvivalExitWen(p.x, p.y, p);
+        var staffNote = (LS.Industry && LS.Industry.isWorkingRetainerToday && LS.Industry.isWorkingRetainerToday(p))
+          ? " <span class='green'>【当前受聘挂职在岗：每晚稳领日例保食宿，修炼进度按 78% 推进】</span>"
+          : ((p.estates && p.estates.length > 0) ? " <span class='gold'>【东家恒产输血：100% 满效率脱产苦修】</span>" : "");
         body.innerHTML =
-          "<div class='card'><div class='card-title'><span>指定日常挂机修炼科目</span><span class='muted'>演武需体力≥20(耗12) · 切磋需体力≥35</span></div>" +
-          "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>断粮缺钱时将自动暂谋生计攒够3日糙食费（当前约 " + exitNeed + "文）后无缝切回演武；若入宗门驻地，每月完成当差定额后可享公厨管饱脱产苦修：</div>" +
-          "<div class='btn-grid'>" + tBtns + "</div></div>";
+          cangueNoticeHtml +
+          "<div class='card'><div class='card-title'><span>指定日常挂机修炼科目</span><span class='muted'>演武需体力≥20(耗12) · 君子切磋无毒轻伤</span></div>" +
+          "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>断粮缺钱时自动暂谋生计攒足宽回滞安全垫（当前约 " + exitNeed + "文）后切回演武；郁毒≥15时自动闭门运功逼毒。" + staffNote + "</div>" +
+          "<div class='btn-grid'>" + tBtns +
+          "<button class='btn btn-sm' onclick='LS.UI.jumpToIndustry()'>前往受聘挂职 / 置契立业 ▸</button></div></div>";
         return;
       }
 
@@ -1052,6 +1245,37 @@
           "<button class='btn btn-gold btn-sm' onclick='LS.UI.doHarvest()'>立即开采 / 摸金 (+1日)</button></div>";
       }
 
+      // (0,0,0) 洛州孤城地面：展示【洛州州狱】在押具名囚犯探监/代赎/拔刀劫狱入口
+      if (p.x === 0 && p.y === 0 && p.z === 0) {
+        var jailedAll = (LS.World.getJailedActors ? LS.World.getJailedActors() : []).filter(function (x) { return !x.isPlayer; });
+        var corruptFlag = LS.World.isCorruptGovernor && LS.World.isCorruptGovernor();
+        localSpecialHtml +=
+          "<div class='card' style='border-color:" + (jailedAll.length ? "var(--red)" : "var(--border)") + "'>" +
+          "<div class='card-title'><span>【洛州州狱】镇守府大牢 (在押 " + jailedAll.length + " 人)</span>" +
+          "<span class='tag " + (corruptFlag ? "tag-red" : "tag-blue") + "'>" + (corruptFlag ? "吏治贪酷·证物易失" : "典狱严明") + "</span></div>" +
+          "<div class='muted' style='font-size:11.5px;margin-bottom:5px'>" +
+          (jailedAll.length
+            ? ("当前收押：" + jailedAll.slice(0, 4).map(function (j) { return "【" + esc(j.name) + "】(" + (j.prison.executionDays ? ("死牢" + j.prison.executionDays + "日") : (j.prison.daysLeft + "日")) + ")"; }).join("、") + (jailedAll.length > 4 ? " 等" : ""))
+            : "眼下州狱号房暂无具名江湖重犯。") +
+          "</div><div class='btn-grid'>" +
+          "<button class='btn btn-sm btn-gold' " + (!p.alive || p.prison ? "disabled" : "") + " onclick='LS.UI.openPrisonModal()'>探监代赎 / 提刀劫狱</button>" +
+          "<button class='btn btn-sm' onclick='LS.UI.jumpToIndustry()'>查看本城 8 处产业铺面</button>" +
+          "</div></div>";
+      }
+
+      // (0,0,-1) 洛州城底暗渠鬼市：展示邪医「刮骨易容」洗刺字与证物房赃物暗拍提示
+      if (p.x === 0 && p.y === 0 && p.z === -1) {
+        var hasMark = Array.isArray(p.tattoos) && p.tattoos.indexOf("黥面罪徒") !== -1;
+        localSpecialHtml +=
+          "<div class='card' style='border-color:var(--purple)'>" +
+          "<div class='card-title'><span class='purple'>洛州城底 · 暗渠鬼市秘医与赃物桩</span><span class='tag tag-purple'>王法难及</span></div>" +
+          "<div class='muted' style='font-size:11.5px;margin-bottom:5px'>州狱三层水牢暗流直通此处；恶牢头私吞证物房的名兵孤本亦在此开槌暗拍。鬼手邪医可替刺配逃犯动刀销去颊上墨印。</div>" +
+          "<div class='btn-grid'>" +
+          "<button class='btn btn-sm " + (hasMark ? "btn-gold" : "") + "' onclick='LS.UI.doRemoveTattoo()'>鬼手邪医·刮骨易容洗刺字 (6两800文)</button>" +
+          "<button class='btn btn-sm' onclick='LS.UI.jumpToAuction()'>查看鬼市暗拍席</button>" +
+          "</div></div>";
+      }
+
       var gravesHere = s.graves.filter(function (g) {
         if (g.looted || g.x !== p.x || g.y !== p.y) return false;
         if (g.z === p.z) return true;
@@ -1106,7 +1330,12 @@
           "<button class='btn btn-sm' onclick='LS.UI.forge(true)'>重铸精锻护甲</button>" +
           "</div>" +
           "<div class='btn-grid'>" + shopItems + "</div></div>" +
-          "<div class='card'><div class='card-title'><span>茶肆耳目 · 暗市门路</span></div>" +
+          "<div class='card'><div class='card-title'><span>茶肆耳目 · 暗市门路</span><span class='muted'>坊间风声实时汇流</span></div>" +
+          ((s.rumors && s.rumors.length > 0)
+            ? ("<div class='rumor-box'>" + s.rumors.slice(0, 2).map(function (rm) {
+                return "<div>· <span class='muted'>[" + esc(rm.date) + "]</span> " + esc(rm.text) + "</div>";
+              }).join("") + "</div>")
+            : "") +
           "<div class='btn-grid'>" +
           "<button class='btn btn-sm' onclick='LS.UI.intel(\"grave\")'>打听遗冢下落 (850文)</button>" +
           "<button class='btn btn-sm' onclick='LS.UI.intel(\"vein\")'>打听深层矿藏 (850文)</button>" +
@@ -1218,10 +1447,92 @@
     buyRank: function () { this.act(function () { LS.Events.Economy.buyCourtRank(LS.State.current.player); }); },
     bribe: function () { this.act(function () { LS.Events.Economy.bribeBounty(LS.State.current.player); }); },
     recruit: function () { this.act(function () { LS.Events.Economy.recruitTroops(LS.State.current.player); }); },
+    doExpelPoison: function () {
+      var p = LS.State.current.player;
+      if (!p || !p.alive) return;
+      LS.Combat.expelPoisonByQi(p, false);
+      LS.World.stepDay(true);
+    },
+    doApplyStaff: function (indId) {
+      this.act(function () {
+        LS.Industry.applyStaff(LS.State.current.player, indId);
+      });
+    },
+    doResignStaff: function () {
+      this.act(function () {
+        LS.Industry.resignStaff(LS.State.current.player, false);
+      });
+    },
+    doBuyDeed: function (indId) {
+      this.act(function () {
+        LS.Industry.buyDeed(LS.State.current.player, indId);
+      });
+    },
+    goIndustryCity: function (x, y) {
+      this.act(function () {
+        var p = LS.State.current.player;
+        p.autoDest = { x: x, y: y, z: 0 };
+        p.intent = "wander";
+        LS.State.addLog("normal", "【定向行旅】已设目标前往 (" + x + "," + y + ",0) 考察当地产业铺面，开启时钟即可自动前往。");
+      });
+      this.renderIntentBar();
+    },
+    jumpToIndustry: function () {
+      var p = LS.State.current.player;
+      p.intent = "wealth";
+      this.wealthTab = "industry";
+      this.wbCollapsed = false;
+      if (this.isMobile()) this.setMobileScreen("work");
+      this.renderIntentBar();
+      this.renderAll(true);
+    },
+    jumpToAuction: function () {
+      var p = LS.State.current.player;
+      p.intent = "wealth";
+      this.wealthTab = "auction";
+      this.wbCollapsed = false;
+      if (this.isMobile()) this.setMobileScreen("work");
+      this.renderIntentBar();
+      this.renderAll(true);
+    },
+    doRemoveTattoo: function () {
+      this.act(function () {
+        LS.Events.Economy.removeTattooByDarkDoctor(LS.State.current.player);
+      });
+    },
+    doPrisonAct: function (mode, inmateId) {
+      var p = LS.State.current.player;
+      if (!p || !p.alive || !p.prison) return;
+      LS.World.prisonAction(p, mode, inmateId);
+      LS.World.stepDay(true);
+    },
+    doJailBribe: function () {
+      this.act(function () {
+        LS.World.payJailerBribe(LS.State.current.player);
+      });
+    },
+    doBailSelf: function () {
+      this.act(function () {
+        var p = LS.State.current.player;
+        LS.World.bailPrisoner(p, p);
+      });
+    },
+    doBribeDeathRow: function () {
+      this.act(function () {
+        LS.World.bribeDeathRow(LS.State.current.player);
+      });
+    },
+    doPrisonBreak: function (choice) {
+      var p = LS.State.current.player;
+      if (!p || !p.alive || !p.prison) return;
+      LS.World.attemptPrisonBreak(p, choice);
+      if (p.alive) LS.World.stepDay(true);
+      else this.renderAll(true);
+    },
 
     renderNpcsPane: function (s, p) {
       var hereNpcs = s.npcs.filter(function (n) {
-        return n.alive && n.x === p.x && n.y === p.y && n.z === p.z;
+        return n.alive && !n.prison && n.x === p.x && n.y === p.y && n.z === p.z;
       });
       var aliveTotal = s.npcs.filter(function (n) { return n.alive; }).length;
 
@@ -1232,6 +1543,8 @@
         var sign = isMedSeer
           ? "<span class='tag tag-green'>挂牌医卜</span>"
           : (n.roleTag ? ("<span class='tag'>" + esc(n.roleTag) + "</span>") : "");
+        if (n.estates && n.estates.length > 0) sign += "<span class='tag tag-gold'>东家</span>";
+        if (n.cangue || (n.cangueDays || 0) > 0) sign += "<span class='tag tag-red'>戴枷示众</span>";
         var relBadge = "";
         if (rel) {
           if (rel.title) relBadge += "<span class='tag tag-gold'>" + esc(rel.title) + "</span>";

@@ -416,6 +416,18 @@
         }
       });
 
+      // 对开局全体在册成员统一校准正道/官府仁善底线与九品常业身份
+      npcs.forEach(function (n) {
+        if (n.factionId) {
+          var nf = null;
+          for (var fi = 0; fi < factions.length; fi++) {
+            if (factions[fi].id === n.factionId) { nf = factions[fi]; break; }
+          }
+          if (nf && self.calibrateRighteousHidden) self.calibrateRighteousHidden(n, nf);
+        }
+        if (self.deriveOccupationId) n.occupationId = self.deriveOccupationId(n);
+      });
+
       // 2B. 为开局部分后台 NPC 自动建立初始师徒/伴侣五人同道小队（展现长老带徒、侠侣同行的江湖生态）
       var pairedCount = 0;
       for (var pi = 0; pi < npcs.length && pairedCount < 18; pi++) {
@@ -455,7 +467,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v1_4_2_base",
+        version: "ea_v2_1_0",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -468,11 +480,23 @@
         npcs: npcs,
         factions: factions,
         nodes: nodes,
+        industries: [],
+        rumors: [],
+        seizedMarketPool: [],
+        auditStats: {
+          flogged: 0, cangued: 0, jailedTotal: 0, tattooed: 0, executed: 0,
+          embezzled: 0, prisonBreaks: 0, prisonRaids: 0, wildKills: 0, townDuels: 0,
+          schemes: 0, dutyCompleted: 0
+        },
         graves: [],
         urgentBox: [],
         auction: null,
         logs: []
       };
+
+      if (LS.Industry && LS.Industry.ensureWorldIndustries) {
+        LS.Industry.ensureWorldIndustries(this.current);
+      }
 
       if (LS.Events && LS.Events.Auction && LS.Events.Auction.openNewSession) {
         LS.Events.Auction.openNewSession(false, true);
@@ -520,8 +544,22 @@
       if (!Array.isArray(a.partyMembers)) a.partyMembers = [];
       if (a.partyRole === undefined) a.partyRole = "";
       if (a.partyWageWen === undefined) a.partyWageWen = 0;
+      if (a.awaitingJailedLeader === undefined) a.awaitingJailedLeader = false;
+      if (!Array.isArray(a.estates)) a.estates = [];
+      if (a.jobSlotId === undefined) a.jobSlotId = null;
+      if (a.prison === undefined) a.prison = null;
+      if (a.cangue === undefined) a.cangue = null;
+      if (!Array.isArray(a.tattoos)) a.tattoos = [];
+      if (!Array.isArray(a.expelledFactions)) a.expelledFactions = [];
+      if (a.promoteCdTick === undefined) a.promoteCdTick = 0;
+      if (a.schemingTargetId === undefined) a.schemingTargetId = null;
+      if (a.schemingUntilTick === undefined) a.schemingUntilTick = 0;
+      if (a.merchantTargetSrc === undefined) a.merchantTargetSrc = null;
       if (a.hidden && a.hidden.greed === undefined) a.hidden.greed = randInt(20, 80);
       if (a.hidden && a.hidden.lecherCount === undefined) a.hidden.lecherCount = 0;
+      if (!a.occupationId && this.deriveOccupationId) {
+        a.occupationId = this.deriveOccupationId(a);
+      }
       // 迁移旧版 manuals 数组到 bookProgress
       if (Array.isArray(a.manuals)) {
         var self = this;
@@ -548,9 +586,34 @@
           self.syncFactionTreasury(f);
         });
       }
+      var facMap = {};
+      if (Array.isArray(parsed.factions)) {
+        parsed.factions.forEach(function (f) { facMap[f.id] = f; });
+      }
       var allActors = [parsed.player].concat(parsed.npcs || []);
       allActors.forEach(function (a) {
-        if (a) self.normalizeActor(a);
+        if (!a) return;
+        self.normalizeActor(a);
+        if (!a.isPlayer && a.factionId && facMap[a.factionId] && facMap[a.factionId].righteous &&
+            (a.bounty || 0) < 3 && (!a.hidden || (a.hidden.karma || 0) < 35) && self.calibrateRighteousHidden) {
+          self.calibrateRighteousHidden(a, facMap[a.factionId]);
+        }
+        if (a.lodging === "deluxe" && self.getTotalWen(a) < 1000) {
+          a.lodging = "inn";
+        }
+        if (!a.isPlayer && a.alive && (a.roleTag === "坐堂名医" || a.roleTag === "铸兵名匠" || a.roleTag === "隐世术士")) {
+          if (self.getTotalWen(a) < 800) {
+            self.addWen(a, randInt(1400, 2600));
+            a.starveDays = 0;
+            a.seekingLivelihood = false;
+          }
+        }
+        if (!a.isPlayer && a.alive && a.roleTag === "四方行商") {
+          if (!a.cartId || a.cartId === "cart_none") a.cartId = "cart_mule";
+          if (self.getTotalWen(a) < 1800) self.addWen(a, randInt(1800, 2800));
+          a.starveDays = 0;
+          a.seekingLivelihood = false;
+        }
       });
       if (!parsed.nodes) parsed.nodes = {};
       Object.keys(LS.Data.LANDMARKS).forEach(function (xy) {
@@ -583,7 +646,25 @@
           }
         }
       }
-      parsed.version = "ea_v1_4_2_base";
+      if (!Array.isArray(parsed.rumors)) parsed.rumors = [];
+      if (!Array.isArray(parsed.seizedMarketPool)) parsed.seizedMarketPool = [];
+      if (!parsed.auditStats) {
+        parsed.auditStats = {
+          flogged: 0, cangued: 0, jailedTotal: 0, tattooed: 0, executed: 0,
+          embezzled: 0, prisonBreaks: 0, prisonRaids: 0, wildKills: 0, townDuels: 0,
+          schemes: 0, dutyCompleted: 0
+        };
+      }
+      var prevCurrent = this.current;
+      this.current = parsed;
+      if (LS.Industry && LS.Industry.ensureWorldIndustries) {
+        LS.Industry.ensureWorldIndustries(parsed);
+      }
+      allActors.forEach(function (a) {
+        if (a && self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
+      });
+      this.current = prevCurrent;
+      parsed.version = "ea_v2_1_0";
     },
 
     loadOrInit: function () {
@@ -662,18 +743,22 @@
       var litPct = this.getLiteracyPct(p);
       var partyList = this.getPartyMembers(p, false);
       var merchantNpcs = aliveNpcs.filter(function (n) { return n.roleTag === "四方行商"; });
+      var jailedNpcs = aliveNpcs.filter(function (n) { return !!n.prison; });
+      var ownedInd = (s.industries || []).filter(function (sl) { return !!sl.ownerId; }).length;
       var lines = [
-        "=== 《乱世》EA v1.4.2 洛州界世界与角色简报 ===",
+        "=== 《乱世》EA v2.1.0 洛州界世界与角色简报 ===",
         "时间：" + this.formatDate(s) + " (第" + s.gen + "世 / Tick " + s.tick + ")",
         "主角：" + p.name + "（" + (p.gender || "男") + " · " + (p.orientation || "异性恋") + " · " + p.age + "岁 · " + p.origin + " · 立场:" + p.stance + "）",
-        "坐标：(" + p.x + "," + p.y + "," + p.z + ") | 随身现钱：" + this.fmtWen(p.wen) + " | 钱庄银票：" + this.fmtWen(p.bankWen || 0),
+        "坐标：(" + p.x + "," + p.y + "," + p.z + ") | 随身现钱：" + this.fmtWen(p.wen) + " | 钱庄银票：" + this.fmtWen(p.bankWen || 0) +
+          (p.estates && p.estates.length ? (" | 名下恒产：" + p.estates.length + "处") : "") +
+          (p.jobSlotId ? " | 已受聘挂职" : ""),
         "识字/秘籍：识字 " + litPct.toFixed(1) + "% | 收录秘籍 " + Object.keys(p.bookProgress || {}).length + " 册 | 同道队伍：" + (partyList.length + 1) + "/5 人",
         "饥饿/体力：已饿 " + (p.starveDays || 0) + " 日 / 体力 " + p.stamina + (p.factionId ? (" | 本月当差：" + (p.monthDutyDays || 0) + "/" + quota + "日 | 贡献：" + (p.contrib || 0)) : ""),
         "运力与货担：" + (cartMeta ? cartMeta.name : "肩挑") + " (" + this.getCargoUsed(p) + "/" + this.getCargoMax(p) + "担) | 战力：" + (LS.Combat ? LS.Combat.calcPower(p) : 0),
         "兵甲：" + p.weaponName + "(耐久" + p.weaponDur + "%) / " + (p.armorName || "粗布短打") + "(耐久" + p.armorDur + "%)",
-        "声望/恶名/悬赏：" + p.fame + " / " + p.infamy + " / " + (p.bounty || 0) + "两",
-        "全图活人：" + aliveNpcs.length + " 人（自由散人 " + freeFolk.length + " 人，四方行商 " + merchantNpcs.length + " 人，少年 " + children.length + " 人），NPC人均身家：" + this.fmtWen(avgWen),
-        "未掘遗冢：" + s.graves.filter(function (g) { return !g.looted; }).length + " 座",
+        "声望/恶名/悬赏：" + p.fame + " / " + p.infamy + " / " + (p.bounty || 0) + "两" + (p.prison ? (" | 州狱服刑余" + p.prison.daysLeft + "日") : ""),
+        "全图活人：" + aliveNpcs.length + " 人（自由散人 " + freeFolk.length + " 人，四方行商 " + merchantNpcs.length + " 人，少年 " + children.length + " 人，州狱在押 " + (jailedNpcs.length + (p.prison ? 1 : 0)) + " 人），NPC人均身家：" + this.fmtWen(avgWen),
+        "定额铺面：已置业 " + ownedInd + "/" + ((s.industries || []).length) + " 处 | 未掘遗冢：" + s.graves.filter(function (g) { return !g.looted; }).length + " 座",
         "",
         "--- 洛州势力格局 ---"
       ];
@@ -695,6 +780,28 @@
         check: checkStr || ""
       });
       if (s.logs.length > 240) s.logs.length = 240;
+    },
+
+    pushRumor: function (cityKey, text, category) {
+      var s = this.current;
+      if (!s || !text) return;
+      if (!Array.isArray(s.rumors)) s.rumors = [];
+      s.rumors.unshift({
+        tick: s.tick,
+        date: this.formatDate(s),
+        cityKey: cityKey || "0,0",
+        category: category || "jianghu",
+        text: text
+      });
+      if (s.rumors.length > 32) s.rumors.length = 32;
+      var p = s.player;
+      if (p && p.alive && !p.prison) {
+        var pKey = p.x + "," + p.y;
+        var t = (LS.World && LS.World.getTerrainAt) ? LS.World.getTerrainAt(p.x, p.y, p.z) : null;
+        if ((pKey === cityKey || (t && t.hasMarket && p.z === 0 && Math.random() < 0.45))) {
+          this.addLog("world", "【茶肆风声】" + text);
+        }
+      }
     }
   });
 })(window.LS = window.LS || {});

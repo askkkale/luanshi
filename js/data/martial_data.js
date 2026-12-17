@@ -296,7 +296,8 @@
       { id: "t_crippled", name: "残躯病骨", style: "带病强撑", rumor: "满身旧伤暗疾缠绵", bio: "久经重创，暗疾入骨而行步维艰", test: function (p) { return p.chronics.length >= 2 || p.hidden.chronicProg >= 60; } },
       { id: "t_tycoon", name: "腰缠万贯", style: "财大气粗", rumor: "出手阔绰富甲一方", bio: "乱世敛财有术，家资丰厚", test: function (p) { return ((p.wen || 0) + (p.bankWen || 0)) >= 100000; } },
       { id: "t_starving", name: "饥寒交迫", style: "穷途潦倒", rumor: "衣衫褴褛食不果腹", bio: "屡陷困顿饥寒之境", test: function (p) { return (p.starveDays || 0) >= 4 || ((p.starveDays || 0) > 0 && p.traits && p.traits.indexOf("饥寒交迫") !== -1); } },
-      { id: "t_lecher", name: "采花淫贼", style: "色胆包天", rumor: "行径下作恶名远扬", bio: "强逼良善，遭江湖正道唾弃", test: function (p) { return (p.hidden && (p.hidden.lecherCount || 0) >= 1); } }
+      { id: "t_lecher", name: "采花淫贼", style: "色胆包天", rumor: "行径下作恶名远扬", bio: "强逼良善，遭江湖正道唾弃", test: function (p) { return (p.hidden && (p.hidden.lecherCount || 0) >= 1); } },
+      { id: "t_tattooed", name: "黥面罪徒", style: "刺字蒙羞", rumor: "面上刺有官府黑印，正道官门皆避之", bio: "曾犯重案遭官府刺配黥面", test: function (p) { return Array.isArray(p.tattoos) && p.tattoos.indexOf("黥面罪徒") !== -1; } }
     ],
 
     getSkillName: function (skillId) {
