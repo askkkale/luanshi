@@ -7,8 +7,8 @@
   LS.Dev = {
     help: function () {
       var msg = [
-        "=== 《乱世》EA v2.1.0 洛州界开发者控制台命令 (window.dev) ===",
-        "dev.audit()                      -> ★ 一键打印四维生态体检报表（九品收支破产率/刑罚漏斗/铺面空置率/郁毒当差健康度）",
+        "=== 《乱世》EA v2.1.1 洛州界开发者控制台命令 (window.dev) ===",
+        "dev.audit()                      -> ★ 一键打印五维生态体检报表（九品收支/刑罚/铺面/伤毒/动态大五人格与概率分布）",
         "dev.arrest(12, false)            -> 将主角锁入【洛州州狱】测试服刑/越狱/证物房（第2参传 true 则打入10日死牢候斩）",
         "dev.industry()                   -> 打印全图 23 处定额实体铺面产权、挂职与每日分红明细",
         "dev.money(10)                    -> 增减主角纹银（单位：两，传 10 即 +10两=10000文）",
@@ -209,7 +209,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.1.0 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + ")");
+      lines.push("【乱世 EA v2.1.1 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + ")");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -288,20 +288,66 @@
 
       // 4. 生理郁毒与门人当差健康度
       var stag15 = alive.filter(function (n) { return (n.poisons.stagnant || 0) >= 15; }).length;
+      var blood28 = alive.filter(function (n) { return (n.poisons.blood || 0) >= 28; }).length;
       var hunger2 = alive.filter(function (n) { return (n.starveDays || 0) >= 4; }).length;
       var outerSect = alive.filter(function (n) { return n.factionId && !LS.State.isChild(n) && n.rankLv === 0; });
       var outerTrained = outerSect.filter(function (n) { return LS.Combat.getBestCombatSkill(n).lv >= 15 || LS.State.getLiteracyPct(n) >= 15; }).length;
       lines.push("\n[四、生理伤毒与大脑运转健康度]");
       lines.push(
-        " · 全图郁毒>=15人数: " + stag15 + "人 | 二三阶饥饿(>=4日): " + hunger2 + "人" +
+        " · 全图郁毒>=15人数: " + stag15 + "人 | 血毒>=28人数: " + blood28 + "人 | 二三阶饥饿(>=4日): " + hunger2 + "人" +
         " | 累计月度当差满额: " + (ast.dutyCompleted || 0) + "人次 | 外门弟子武艺/识字成长率: " +
         outerTrained + "/" + outerSect.length + "人"
       );
       lines.push(
-        " · 主角现状: 【" + p.name + "】" + p.age + "岁 | 战力:" + LS.Combat.calcPower(p) +
-        " | 资产:" + LS.State.fmtWen(LS.State.getTotalWen(p)) + " | 郁毒:" + (p.poisons.stagnant || 0) +
+        " · 主角现状: 【" + p.name + "】" + p.age + "岁(" + p.stance + ") | 战力:" + LS.Combat.calcPower(p) +
+        " | 资产:" + LS.State.fmtWen(LS.State.getTotalWen(p)) + " | 兵刃:" + p.weaponName + " | 郁毒:" + (p.poisons.stagnant || 0) +
         " | 饥饿:" + (p.starveDays || 0) + "日 | 恒产:" + (p.estates ? p.estates.length : 0) + "处 | 挂职:" + (p.jobSlotId || "无")
       );
+
+      // 5. 动态大五人格与全因素概率生态体检（v2.1.1 新增）
+      var traitKeys = [
+        { k: "kindness", n: "仁善" }, { k: "discipline", n: "自律" },
+        { k: "social", n: "社交" }, { k: "explore", n: "探索" }, { k: "sensitivity", n: "敏感" }
+      ];
+      var b5Parts = traitKeys.map(function (tk) {
+        var vals = alive.map(function (n) { return (n.hidden && n.hidden[tk.k] !== undefined) ? n.hidden[tk.k] : 50; });
+        var avg = vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length : 50;
+        var variance = vals.length ? vals.reduce(function (a, b) { return a + Math.pow(b - avg, 2); }, 0) / vals.length : 0;
+        return tk.n + ":" + avg.toFixed(1) + "(σ=" + Math.sqrt(variance).toFixed(1) + ")";
+      });
+      var stMap = { "刚正": 0, "仁厚": 0, "中庸": 0, "叛逆": 0, "唯我": 0 };
+      var maxNemCnt = 0;
+      var maxNemName = "无";
+      alive.forEach(function (n) {
+        if (stMap[n.stance] !== undefined) stMap[n.stance]++;
+        var nemCnt = 0;
+        Object.keys(n.relLedger || {}).forEach(function (rid) {
+          if (n.relLedger[rid] && (n.relLedger[rid].hatred || 0) >= 65) nemCnt++;
+        });
+        if (nemCnt > maxNemCnt) { maxNemCnt = nemCnt; maxNemName = n.name + "(" + n.id + ")"; }
+      });
+      var stLine = Object.keys(stMap).map(function (st) {
+        var pct = alive.length ? ((stMap[st] / alive.length) * 100).toFixed(1) : "0.0";
+        return st + ":" + stMap[st] + "(" + pct + "%)";
+      }).join(" | ");
+      var sPos = ast.socialPositive || 0;
+      var sSkip = ast.socialSkip || 0;
+      var sOpen = ast.socialOpen || 0;
+      var sSch = ast.socialScheme || 0;
+      var sTot = Math.max(1, sPos + sSkip + sOpen + sSch);
+      var activeParties = alive.filter(function (n) { return !n.partyLeaderId && n.partyMembers && n.partyMembers.length > 0; }).length;
+      lines.push("\n[五、动态大五人格与全因素概率生态体检]");
+      lines.push(" · 大五均值与离散度: " + b5Parts.join(" | "));
+      lines.push(" · 五立场人口占比: " + stLine);
+      lines.push(
+        " · 人际推演构成: 正向 " + sPos + "(" + ((sPos / sTot) * 100).toFixed(1) + "%) | 跳过 " + sSkip + "(" + ((sSkip / sTot) * 100).toFixed(1) +
+        "%) | 明攻拿人 " + sOpen + "(" + ((sOpen / sTot) * 100).toFixed(1) + "%) | 暗中阴招 " + sSch + "(" + ((sSch / sTot) * 100).toFixed(1) + "%)"
+      );
+      lines.push(
+        " · NPC自主重关系: 结义 " + (ast.npcSworn || 0) + "对 | 成亲 " + (ast.npcRomance || 0) + "对 | 组队 " + (ast.npcParty || 0) +
+        "次 (现存江湖小队 " + activeParties + "支) | 正道月度自清 " + (ast.sectPurged || 0) + "人"
+      );
+      lines.push(" · 最高死仇靶心监控: " + maxNemName + " (账本死仇数: " + maxNemCnt + ")");
 
       var report = lines.join("\n");
       console.log(report);
@@ -313,7 +359,7 @@
   window.addEventListener("DOMContentLoaded", function () {
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.1.0 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与生态体检报表。");
+      console.info("《乱世》EA v2.1.1 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

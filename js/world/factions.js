@@ -104,10 +104,56 @@
 
       allActors.forEach(function (a) {
         if (!a || !a.alive) return;
+        // v2.1.1 清理过期人际衰减记录 + 非血仇普通仇恨月度自然淡化（受敏感度 emoMult 调节）
+        if (a.socialCd && typeof a.socialCd === "object") {
+          Object.keys(a.socialCd).forEach(function (ck) {
+            if (s.tick - (a.socialCd[ck] || 0) > 45) delete a.socialCd[ck];
+          });
+        }
+        if (a.relLedger) {
+          var aProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(a) : { emoMult: 1.0 };
+          var hatDecay = Math.max(2, Math.round(5 / Math.max(0.65, aProf.emoMult)));
+          Object.keys(a.relLedger).forEach(function (rid) {
+            var rl = a.relLedger[rid];
+            if (!rl || (rl.hatred || 0) <= 0) return;
+            var permanentFeud = rl.title && /血仇|杀父|血辱|叛徒|贪墨死仇/.test(rl.title);
+            if (!permanentFeud) {
+              rl.hatred = Math.max(0, rl.hatred - hatDecay);
+              if (rl.title === "死仇" && rl.hatred < 30) rl.title = "";
+            }
+          });
+        }
         LS.State.pruneRelLedger(a);
         if (LS.State.isChild(a)) {
           a.monthDutyDays = 0;
           return;
+        }
+
+        // v2.1.1 正道宗门与官府月度风纪巡检：恶业滔天、立场滑入唯我/叛逆或与本派一把手结死仇者触发刑堂自清
+        if (!a.isPlayer && a.factionId && a.rankLv >= 0) {
+          var auditFac = LS.State.getFaction(a.factionId);
+          if (auditFac && auditFac.righteous && auditFac.leaderId !== a.id) {
+            var fLead = LS.State.findActor(auditFac.leaderId);
+            var leadHat = (fLead && fLead.alive) ? (LS.State.getRel(fLead, a.id, a.name).hatred || 0) : 0;
+            var highKarma = (a.hidden && (a.hidden.karma || 0) >= 85);
+            var darkStance = (a.stance === "唯我" || a.stance === "叛逆");
+            var purgeProb = 0;
+            var purgeReason = "";
+            if (leadHat >= 60) {
+              purgeProb = 0.65;
+              purgeReason = "与掌权上司结下死仇、目无尊长";
+            } else if (highKarma) {
+              purgeProb = 0.55;
+              purgeReason = "煞气缠身恶业过重，有违正道门风";
+            } else if (darkStance && ((a.infamy || 0) >= 24 || (a.hidden && (a.hidden.karma || 0) >= 30))) {
+              purgeProb = 0.35;
+              purgeReason = "心性乖戾沦入魔道，屡犯门风";
+            }
+            if (purgeProb > 0 && Math.random() < purgeProb) {
+              this.enforceSectDiscipline(a, purgeReason, 3);
+              if (s.auditStats) s.auditStats.sectPurged = (s.auditStats.sectPurged || 0) + 1;
+            }
+          }
         }
 
         var salaryWen = 0;

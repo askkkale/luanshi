@@ -90,34 +90,49 @@
       }
     },
 
-    // v2.1.0 闭门运功逼毒（每日排解郁毒/常规毒素 4~7 点并平复轻度内伤，打通 15~39 点郁毒死区）
-    expelPoisonByQi: function (actor, silent) {
+    // v2.1.1 闭门运功逼毒（支持 stepMult 步长守恒、按致命危害度动态排序、吃内功与医毒造诣加成）
+    expelPoisonByQi: function (actor, silent, stepMult) {
       if (!actor || !actor.alive) return false;
+      var mult = Math.max(1, Number(stepMult) || 1);
       var neigongLv = (actor.skills && actor.skills.neigong) ? actor.skills.neigong.lv : 0;
-      var purge = LS.State.clamp(4 + Math.floor(neigongLv / 35), 4, 7);
-      var p = actor.poisons;
+      var yishuLv = (actor.skills && actor.skills.yishu) ? actor.skills.yishu.lv : 0;
+      var dushuLv = (actor.skills && actor.skills.dushu) ? actor.skills.dushu.lv : 0;
+      var medArt = Math.max(yishuLv, dushuLv);
+      var dailyPurge = LS.State.clamp(4 + Math.floor(neigongLv / 35) + Math.floor(medArt / 30), 4, 11);
+      var remPurge = dailyPurge * mult;
+      var p = actor.poisons || {};
       var purgedList = [];
 
-      // 优先逼出封锁内伤自愈的郁毒
-      var order = ["stagnant", "blood", "cold", "illusion", "erode"];
-      for (var i = 0; i < order.length; i++) {
-        var pid = order[i];
+      // 动态危害排序：正在溃烂生暗疾的血毒(>=28)与封锁内伤自愈的郁毒(>=15)最优先
+      var activePoisons = ["blood", "stagnant", "erode", "cold", "illusion"].filter(function (pid) {
+        return (p[pid] || 0) > 0;
+      });
+      activePoisons.sort(function (a, b) {
+        var va = p[a] || 0;
+        var vb = p[b] || 0;
+        var ua = (a === "blood" && va >= 28 ? 110 + va : (a === "stagnant" && va >= 15 ? 100 + va : (a === "erode" ? 65 + va : va)));
+        var ub = (b === "blood" && vb >= 28 ? 110 + vb : (b === "stagnant" && vb >= 15 ? 100 + vb : (b === "erode" ? 65 + vb : vb)));
+        return ub - ua;
+      });
+
+      for (var i = 0; i < activePoisons.length && remPurge > 0; i++) {
+        var pid = activePoisons[i];
         var cur = p[pid] || 0;
-        if (cur > 0) {
-          var drop = pid === "stagnant" ? Math.min(cur, purge) : Math.min(cur, Math.max(2, purge - 1));
-          p[pid] = Math.max(0, cur - drop);
-          var pMeta = LS.Data.POISONS.filter(function (x) { return x.id === pid; })[0];
-          purgedList.push((pMeta ? pMeta.name : pid) + "-" + drop);
-          if (purgedList.length >= 2) break;
-        }
+        if (cur <= 0) continue;
+        var drop = Math.min(cur, remPurge);
+        p[pid] = Math.max(0, cur - drop);
+        remPurge -= drop;
+        var pMeta = LS.Data.POISONS.filter(function (x) { return x.id === pid; })[0];
+        purgedList.push((pMeta ? pMeta.name : pid) + "-" + drop);
       }
 
+      var woundRec = 2 * mult;
       LS.Data.BODY_PARTS.forEach(function (bp) {
-        if (actor.wounds[bp.id].int > 0) actor.wounds[bp.id].int = Math.max(0, actor.wounds[bp.id].int - 2);
-        if (actor.wounds[bp.id].ext > 0) actor.wounds[bp.id].ext = Math.max(0, actor.wounds[bp.id].ext - 2);
+        if (actor.wounds[bp.id].int > 0) actor.wounds[bp.id].int = Math.max(0, actor.wounds[bp.id].int - woundRec);
+        if (actor.wounds[bp.id].ext > 0) actor.wounds[bp.id].ext = Math.max(0, actor.wounds[bp.id].ext - woundRec);
       });
       if (this.getHungerStage(actor) < 3) {
-        actor.stamina = LS.State.clamp((actor.stamina || 0) + 18, 0, 100);
+        actor.stamina = LS.State.clamp((actor.stamina || 0) + 18 * Math.min(2, mult), 0, 100);
       }
       if (actor.isPlayer && !silent) {
         LS.State.addLog(

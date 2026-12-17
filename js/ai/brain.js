@@ -4,9 +4,11 @@
   LS.Events = LS.Events || {};
 
   LS.extend(LS.Events, {
-    // NPC动态志向流转
+    // v2.1.1 NPC动态志向流转（全因素大五加权抽签 + 16~36日短期惯性，彻底取代死板 if/else if）
     updateNpcDynamicIntent: function (npc) {
       if (!npc || !npc.alive || npc.isPlayer) return;
+      var s = LS.State.current;
+      var tick = s ? s.tick : 1;
       if (LS.State.isChild(npc)) {
         npc.intent = npc.factionId ? "martial" : "survive";
         return;
@@ -16,15 +18,31 @@
         npc.jobId = "auto_merchant";
         return;
       }
-      if (Math.random() < 0.14) {
+      // 短期念头惯性：未到 goalUntilTick 时大概率保持当前志向
+      if ((npc.goalUntilTick || 0) > tick && Math.random() < 0.82) return;
+      if ((npc.goalUntilTick || 0) <= tick || Math.random() < 0.20) {
         var pwr = LS.Combat.calcPower(npc);
-        var h = npc.hidden;
-        if (npc.roleTag === "坐堂名医" || npc.roleTag === "铸兵名匠" || npc.skills.shangjia.lv >= 40) npc.intent = "wealth";
-        else if (pwr < 68 && h.discipline >= 42) npc.intent = "martial";
-        else if ((npc.factionId || pwr >= 88) && (h.social >= 52 || h.kindness <= 32)) npc.intent = "power";
-        else if (h.explore >= 64) npc.intent = "wander";
-        else if (h.social >= 64) npc.intent = "social";
-        else npc.intent = LS.State.pick(["martial", "wealth", "social", "wander", "power"]);
+        var prof = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(npc) : {
+          orderBias: 1, expBias: 1, socBias: 1, greedBias: 1, evilBias: 1, goodBias: 1
+        };
+        var curIntent = npc.intent || "martial";
+        var inInertia = (npc.goalUntilTick || 0) > tick;
+        var inertiaM = function (id) { return (inInertia && curIntent === id) ? 3.2 : 1.0; };
+        var isCraft = (npc.roleTag === "坐堂名医" || npc.roleTag === "铸兵名匠" || (npc.skills && npc.skills.shangjia && npc.skills.shangjia.lv >= 40));
+        var isPoor = LS.State.getTotalWen(npc) < 1200;
+
+        var pool = [
+          { id: "martial", w: 22 * prof.orderBias * (pwr < 75 ? 1.45 : 0.85) * (npc.factionId ? 1.2 : 1.0) * inertiaM("martial") },
+          { id: "wealth",  w: 18 * prof.greedBias * (isCraft ? 1.85 : 1.0) * (isPoor ? 1.55 : 0.85) * inertiaM("wealth") },
+          { id: "power",   w: 14 * (0.5 + 0.5 * prof.expBias + 0.35 * prof.socBias) * (npc.factionId ? 1.75 : (pwr >= 80 ? 0.95 : 0.45)) * inertiaM("power") },
+          { id: "wander",  w: 16 * prof.expBias * (0.55 + 0.45 * (2.0 - prof.orderBias)) * (!npc.factionId ? 1.4 : 0.65) * inertiaM("wander") },
+          { id: "social",  w: 16 * prof.socBias * (0.65 + 0.45 * prof.goodBias) * inertiaM("social") }
+        ];
+        var picked = LS.Events.weightedPick ? LS.Events.weightedPick(pool) : pool[0];
+        if (picked) {
+          npc.intent = picked.id;
+          npc.goalUntilTick = tick + LS.State.randInt(16, 36);
+        }
       }
     },
 
@@ -64,7 +82,8 @@
       return false;
     },
 
-    runEmergencyLayer: function (actor, t) {
+    runEmergencyLayer: function (actor, t, stepMult) {
+      var mult = Math.max(1, Number(stepMult) || 1);
       var wTotals = LS.State.totalWounds(actor);
       var pTotals = LS.State.totalPoisons(actor);
       var style = "【保命急救】" + this.stylizePrefix(actor);
@@ -114,13 +133,20 @@
         }
       }
 
+      // v2.1.1 急救运功按 stepMult 步长守恒缩放，并与动态高危排毒打通（治好后台毒师4日步长压不住血毒）
+      var extRec = 5 * mult;
+      var intRec = 4 * mult;
       LS.Data.BODY_PARTS.forEach(function (bp) {
-        actor.wounds[bp.id].ext = Math.max(0, actor.wounds[bp.id].ext - 5);
-        actor.wounds[bp.id].int = Math.max(0, actor.wounds[bp.id].int - 4);
+        actor.wounds[bp.id].ext = Math.max(0, actor.wounds[bp.id].ext - extRec);
+        actor.wounds[bp.id].int = Math.max(0, actor.wounds[bp.id].int - intRec);
       });
-      LS.Data.POISONS.forEach(function (po) {
-        if ((actor.poisons[po.id] || 0) > 0) actor.poisons[po.id] = Math.max(0, actor.poisons[po.id] - 3);
-      });
+      if (pTotals > 0 && LS.Combat && LS.Combat.expelPoisonByQi) {
+        LS.Combat.expelPoisonByQi(actor, true, mult);
+      } else {
+        LS.Data.POISONS.forEach(function (po) {
+          if ((actor.poisons[po.id] || 0) > 0) actor.poisons[po.id] = Math.max(0, actor.poisons[po.id] - 3 * mult);
+        });
+      }
       if (LS.Combat.getHungerStage(actor) < 3) {
         actor.stamina = Math.min(100, actor.stamina + 22);
       }
@@ -181,21 +207,27 @@
       }
 
       var myFacS = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
-      if (!actor.isPlayer && !(myFacS && myFacS.righteous) && (actor.starveDays || 0) >= 1 &&
-          h.discipline <= 35 && h.kindness <= 24 && (actor.stance === "唯我" || actor.stance === "叛逆")) {
+      if (!actor.isPlayer && (actor.starveDays || 0) >= 1) {
         var adultTargets = (hereNpcs || []).filter(function (o) {
           return !LS.State.isChild(o) && !o.prison && (!actor.factionId || o.factionId !== actor.factionId) && LS.State.getWen(o) >= 200;
         });
-        if (adultTargets.length > 0 && Math.random() < 0.40) {
-          var victim = LS.State.pick(adultTargets);
-          if (!inMarket && h.kindness <= 16 && LS.Combat.canInitiateCombat(actor) && LS.Combat.calcPower(actor) >= LS.Combat.calcPower(victim)) {
-            actor.infamy += 8;
-            var mugRes = LS.Combat.resolveDuel(actor, victim, true, !victim.isPlayer);
-            if (mugRes.win) LS.Combat.lootVictim(actor, victim, !victim.isPlayer);
-          } else {
-            LS.Combat.stealFromNpc(actor, victim);
+        if (adultTargets.length > 0) {
+          var sProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { evilBias: 0.5, chaosBias: 0.5 };
+          var sectResist = (myFacS && myFacS.righteous) ? 0.14 : 1.0;
+          var starvePush = 0.55 + Math.min(1.6, (actor.starveDays || 1) * 0.28);
+          var crimeProb = LS.State.clamp(0.06 * sProf.evilBias * sProf.chaosBias * sectResist * starvePush, 0.004, 0.55);
+          if (Math.random() < crimeProb) {
+            var victim = LS.State.pick(adultTargets);
+            var robProb = LS.State.clamp(0.18 * sProf.evilBias * (!inMarket ? 2.2 : 0.35), 0.05, 0.80);
+            if (!inMarket && LS.Combat.canInitiateCombat(actor) && LS.Combat.calcPower(actor) >= LS.Combat.calcPower(victim) && Math.random() < robProb) {
+              actor.infamy += 8;
+              var mugRes = LS.Combat.resolveDuel(actor, victim, true, !victim.isPlayer);
+              if (mugRes.win) LS.Combat.lootVictim(actor, victim, !victim.isPlayer);
+            } else {
+              LS.Combat.stealFromNpc(actor, victim);
+            }
+            return;
           }
-          return;
         }
       }
 
@@ -434,7 +466,8 @@
       }
     },
 
-    runRestRecoveryStep: function (actor, t) {
+    runRestRecoveryStep: function (actor, t, stepMult) {
+      var mult = Math.max(1, Number(stepMult) || 1);
       if (this.needsPoisonRecovery(actor)) {
         if ((actor.bag.detox || 0) > 0) {
           this.Economy.useBagMed(actor, "detox", !actor.isPlayer);
@@ -448,7 +481,7 @@
           this.Economy.clinicTreat(actor, "poison", !actor.isPlayer);
           return;
         }
-        if (LS.Combat.expelPoisonByQi && LS.Combat.expelPoisonByQi(actor, !actor.isPlayer)) {
+        if (LS.Combat.expelPoisonByQi && LS.Combat.expelPoisonByQi(actor, !actor.isPlayer, mult)) {
           return;
         }
       }
@@ -473,9 +506,11 @@
       } else {
         actor.stamina = LS.State.clamp(actor.stamina + recStam, 0, 100);
       }
+      var restExt = 3 * mult;
+      var restInt = 2 * mult;
       LS.Data.BODY_PARTS.forEach(function (bp) {
-        actor.wounds[bp.id].ext = Math.max(0, actor.wounds[bp.id].ext - 3);
-        actor.wounds[bp.id].int = Math.max(0, actor.wounds[bp.id].int - 2);
+        actor.wounds[bp.id].ext = Math.max(0, actor.wounds[bp.id].ext - restExt);
+        actor.wounds[bp.id].int = Math.max(0, actor.wounds[bp.id].int - restInt);
       });
       if (actor.isPlayer) {
         LS.State.addLog("normal", "【歇息调养】你暂缓奔波劳碌，闭门调息养精蓄锐（体力恢复，各处伤势微缓）。");
@@ -561,7 +596,7 @@
 
       var woundedForaging = false;
       if (this.hasCriticalWoundOrPoison(actor)) {
-        if (this.runEmergencyLayer(actor, t)) {
+        if (this.runEmergencyLayer(actor, t, mult)) {
           actor.activeOverrideTag = "保命急救";
           return;
         }
@@ -601,7 +636,7 @@
         if (dutyFac && actor.x === dutyFac.x && actor.y === dutyFac.y && (actor.monthDutyDays || 0) < quota) {
           if (actor.stamina < 18) {
             actor.activeOverrideTag = "歇息调养";
-            this.runRestRecoveryStep(actor, t);
+            this.runRestRecoveryStep(actor, t, mult);
             return;
           }
           actor.activeOverrideTag = "门派当差 " + Math.min(quota, (actor.monthDutyDays || 0) + mult) + "/" + quota + "日";
@@ -614,19 +649,23 @@
       var needDetoxRest = this.needsPoisonRecovery(actor);
       if (intent === "survive" || needDetoxRest || this.hasMediumWound(actor) || (highDrainIntent && (actor.stamina || 0) < 25)) {
         actor.activeOverrideTag = intent === "survive" ? "" : (needDetoxRest ? "运功逼毒" : "歇息调养");
-        this.runRestRecoveryStep(actor, t);
+        this.runRestRecoveryStep(actor, t, mult);
         return;
       }
 
-      if (!actor.isPlayer && !LS.State.isChild(actor) && LS.Combat.canInitiateCombat(actor) && (h.kindness <= 32 || h.discipline >= 68) && Math.random() < 0.22) {
-        var relKeys = Object.keys(actor.relLedger || {});
-        for (var rk = 0; rk < relKeys.length; rk++) {
-          var relObj = actor.relLedger[relKeys[rk]];
-          if (relObj && relObj.hatred >= 65) {
-            var nem = LS.State.findActor(relKeys[rk]);
-            if (nem && nem.alive && (nem.x !== actor.x || nem.y !== actor.y || nem.z !== actor.z)) {
-              LS.World.moveToward(actor, nem.x, nem.y, nem.z);
-              return;
+      if (!actor.isPlayer && !LS.State.isChild(actor) && LS.Combat.canInitiateCombat(actor)) {
+        var chaseProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { evilBias: 1, emoMult: 1, expBias: 1 };
+        var chaseChance = LS.State.clamp(0.08 * (0.55 * chaseProf.evilBias + 0.45 * chaseProf.expBias) * chaseProf.emoMult, 0.02, 0.28);
+        if (Math.random() < chaseChance) {
+          var relKeys = Object.keys(actor.relLedger || {});
+          for (var rk = 0; rk < relKeys.length; rk++) {
+            var relObj = actor.relLedger[relKeys[rk]];
+            if (relObj && relObj.hatred >= 68) {
+              var nem = LS.State.findActor(relKeys[rk]);
+              if (nem && nem.alive && !nem.prison && (nem.x !== actor.x || nem.y !== actor.y || nem.z !== actor.z)) {
+                LS.World.moveToward(actor, nem.x, nem.y, nem.z);
+                return;
+              }
             }
           }
         }
@@ -702,7 +741,9 @@
           return true;
         });
         var allowSpar = (!actor.isPlayer || actor.trainFocus !== "solo") && LS.Combat.canInitiateSpar(actor);
-        if (allowSpar && !LS.State.isChild(actor) && adultPeers.length > 0 && (h.social >= 52 || h.discipline <= 35) && Math.random() < 0.28) {
+        var sparProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { socBias: 1, chaosBias: 1 };
+        var sparChance = LS.State.clamp(0.14 * (0.65 * sparProf.socBias + 0.35 * sparProf.chaosBias), 0.04, 0.36);
+        if (allowSpar && !LS.State.isChild(actor) && adultPeers.length > 0 && Math.random() < sparChance) {
           var opp = LS.State.pick(adultPeers);
           LS.Combat.resolveDuel(actor, opp, false, !actor.isPlayer && !opp.isPlayer);
           return;
@@ -710,7 +751,7 @@
 
         if ((actor.stamina || 0) < 20) {
           actor.activeOverrideTag = "歇息调养";
-          this.runRestRecoveryStep(actor, t);
+          this.runRestRecoveryStep(actor, t, mult);
           return;
         }
 
@@ -723,7 +764,7 @@
             var mCap = LS.State.getEffectiveSkillCap(actor, spec.main);
             LS.State.addLog("normal", "【触及天赋上限】主修「" + LS.Data.getSkillName(spec.main) + "」及筑基武艺均已练至当前上限（" + mCap + "级），须参悟更高品阶秘籍方能破境！");
           }
-          this.runRestRecoveryStep(actor, t);
+          this.runRestRecoveryStep(actor, t, mult);
           return;
         }
 
@@ -747,7 +788,7 @@
         var rawExp = Math.max(4, Math.round(totalApt * 0.50 * chkMult * hMult * lodBonus * staffTrainMult * mult));
         var expRes = LS.State.gainSkillExp(actor, trainId, rawExp);
         actor.stamina = Math.max(0, actor.stamina - 12);
-        LS.State.recordLife(actor, null, { discipline: 1 });
+        // v2.1.1 移除每次演武无条件 discipline +1，防止全图角色坍缩为自律 100
         if (actor.isPlayer) {
           var skObj = actor.skills[trainId];
           var reqNext = LS.State.getSkillExpReq(skObj.lv);
@@ -770,13 +811,16 @@
       if (intent === "social") {
         if (hereNpcs.length > 0) {
           var partner = LS.State.pick(hereNpcs);
-          var chkS = this.rollCheck(actor, actor.skills.koucai.lv + Math.round(actor.attrs.cha * 0.45), 48, "口才结交");
+          var scA = LS.State.calcStanceScore ? LS.State.calcStanceScore(actor.hidden) : 50;
+          var scB = LS.State.calcStanceScore ? LS.State.calcStanceScore(partner.hidden) : 50;
+          var affAdd = Math.round(LS.State.clamp(10 - Math.abs(scA - scB) * 0.25, -2, 10));
+          var chkS = this.rollCheck(actor, actor.skills.koucai.lv + Math.round(actor.attrs.cha * 0.45) + affAdd, 48, "口才结交");
           LS.State.gainSkill(actor, "koucai", 2);
           if (chkS.ok) {
-            var stanceMatch = actor.stance === partner.stance ? 8 : 0;
-            LS.State.adjustRel(partner, actor, { favor: 10 + stanceMatch });
-            LS.State.adjustRel(actor, partner, { favor: 8 + stanceMatch });
-            LS.State.recordLife(actor, null, { social: 2 });
+            var favGain = Math.max(5, 8 + Math.round(affAdd * 0.6));
+            LS.State.adjustRel(partner, actor, { favor: favGain });
+            LS.State.adjustRel(actor, partner, { favor: Math.max(4, favGain - 2) });
+            LS.State.recordLife(actor, null, { social: 1, kindness: 1 });
             if (actor.isPlayer) {
               LS.State.addLog("normal", style + "你与【" + partner.name + "】（" + partner.stance + "·" + partner.rank + "）茶肆纵论天下，相谈甚欢（好感提升）。", chkS.tag);
             }
@@ -833,8 +877,12 @@
         }
         LS.World.promoteInFaction(actor);
 
-        if (!actor.isPlayer && actor.rankLv >= 4 && myFac.leaderId !== actor.id && h.kindness <= 28 && LS.Combat.canInitiateCombat(actor) && Math.random() < 0.15) {
-          LS.World.challengeFactionLeader(actor, myFac.id);
+        if (!actor.isPlayer && actor.rankLv >= 4 && myFac.leaderId !== actor.id && LS.Combat.canInitiateCombat(actor)) {
+          var coupProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { evilBias: 0.5, expBias: 0.5 };
+          var coupChance = LS.State.clamp(0.04 * coupProf.evilBias * coupProf.expBias, 0.005, 0.22);
+          if (Math.random() < coupChance) {
+            LS.World.challengeFactionLeader(actor, myFac.id);
+          }
         }
         return;
       }
@@ -855,7 +903,8 @@
           return;
         }
       }
-      if (Math.random() < 0.35 && h.explore >= 55) {
+      var expProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { expBias: 1 };
+      if (Math.random() < LS.State.clamp(0.18 * expProf.expBias, 0.05, 0.42)) {
         LS.World.surveyCurrentNode(actor);
         return;
       }
@@ -863,7 +912,9 @@
         return;
       }
       var dz = 0;
-      if (actor.isPlayer && h.explore >= 68 && Math.random() < 0.22) {
+      // v2.1.1 开放高探索后台 NPC 同步进行立体 Z 轴上下探秘（万物同权）
+      var zExploreProb = LS.State.clamp(0.10 * expProf.expBias * (actor.isPlayer ? 1.2 : 0.85), 0.02, 0.28);
+      if (Math.random() < zExploreProb) {
         var zRange = LS.World.getAllowedZRange(actor.x, actor.y);
         if (zRange.max > actor.z && Math.random() < 0.5) dz = 1;
         else if (zRange.min < actor.z) dz = -1;

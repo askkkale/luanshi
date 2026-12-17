@@ -542,7 +542,7 @@
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;
-      a.download = "luanshi_v2.1.0_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
+      a.download = "luanshi_v2.1.1_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

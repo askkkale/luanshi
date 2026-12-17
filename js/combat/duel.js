@@ -145,8 +145,12 @@
           }
         }
       }
-      if (actor.skills.dushu && actor.skills.dushu.lv >= 45 && actor.hidden.kindness <= 38 && Math.random() < 0.45) {
-        return LS.State.pick(LS.Data.POISONS).id;
+      if (actor.skills.dushu && actor.skills.dushu.lv >= 45) {
+        var pProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { evilBias: 0.5 };
+        var pProb = LS.State.clamp(0.05 + 0.28 * pProf.evilBias, 0.05, 0.65);
+        if (Math.random() < pProb) {
+          return LS.State.pick(LS.Data.POISONS).id;
+        }
       }
       return null;
     },
@@ -402,7 +406,13 @@
         LS.State.adjustRel(winner, loser, { hatred: 12 });
       } else {
         var armHurt = hitRes.ext + hitRes.int >= 24;
-        LS.State.adjustRel(loser, winner, { favor: armHurt ? -8 : 5, fear: absDiff >= 30 ? 12 : 3, hatred: armHurt ? 10 : 0 });
+        var lProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(loser) : { kindness: 50, sensitivity: 45 };
+        var soreLoser = armHurt || (lProf.sensitivity >= 62 && lProf.kindness < 45 && Math.random() < 0.35);
+        LS.State.adjustRel(loser, winner, {
+          favor: soreLoser ? -6 : (lProf.kindness >= 50 ? 6 : 4),
+          fear: absDiff >= 30 ? 12 : 3,
+          hatred: soreLoser ? (armHurt ? 10 : 6) : 0
+        });
         LS.State.adjustRel(winner, loser, { favor: 4 });
       }
 
@@ -410,16 +420,23 @@
       [attacker, defender].forEach(function (observer) {
         var opp = observer === attacker ? defender : attacker;
         if (!observer.alive || !opp.manuals || !opp.manuals.length) return;
-        var stealChance = (observer.attrs.int - 52) * 0.008 + (observer.hidden.luck - 50) * 0.003;
-        if (observer.hidden.discipline <= 45) stealChance += 0.04;
-        if (stealChance > 0.04 && Math.random() < stealChance) {
+        var oProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(observer) : { chaosBias: 1, expBias: 1, evilBias: 1 };
+        var baseChance = Math.max(0.005, (observer.attrs.int - 48) * 0.006 + (observer.hidden.luck - 50) * 0.0025);
+        var stealChance = LS.State.clamp(baseChance * (0.45 + 0.35 * oProf.chaosBias + 0.25 * oProf.expBias), 0.003, 0.22);
+        if (Math.random() < stealChance) {
           var targetMName = LS.State.pick(opp.manuals).replace("·残篇", "");
           var mMeta = LS.Data.getManualMeta(targetMName);
           if (mMeta && observer.manuals.indexOf(mMeta.name) === -1 && observer.manuals.indexOf(mMeta.name + "·残篇") === -1) {
+            // 非生死切磋大幅压低偷学 1~3 品镇派绝学概率
+            if (!lethal && mMeta.grade <= 3 && Math.random() >= 0.15) return;
             var lr = LS.State.learnManual(observer, mMeta, true);
             observer.infamy += 3;
-            LS.State.adjustRel(opp, observer, { hatred: 28, favor: -25 });
-            LS.State.recordLife(observer, "交锋之际临阵偷学【" + opp.name + "】的《" + lr.label + "》", { explore: 3, kindness: -2 }, true);
+            LS.State.adjustRel(opp, observer, { hatred: 24, favor: -22 });
+            LS.State.recordLife(observer, "交锋之际临阵偷学【" + opp.name + "】的《" + lr.label + "》", { explore: 2, kindness: -2, discipline: -2 }, true);
+            var sameSectSteal = !!(observer.factionId && observer.factionId === opp.factionId);
+            if (sameSectSteal && mMeta.grade <= 4 && LS.World && LS.World.enforceSectDiscipline) {
+              LS.World.enforceSectDiscipline(observer, "交锋之际私偷同门绝学《" + mMeta.name + "》", 2);
+            }
             if (observer.isPlayer || opp.isPlayer) {
               stealNote = "【临阵偷师】" + observer.name + "目光如电，竟从招式拆解中偷学得《" + lr.label + "》！";
             }
@@ -429,13 +446,38 @@
 
       var aftermathNote = "";
       if (lethal && loser.alive && absDiff >= 34) {
-        var ruthless = winner.hidden.kindness <= 26 || winner.stance === "唯我" || winner.poisons.illusion >= 30;
-        if (ruthless && (!loser.isPlayer || absDiff >= 48)) {
+        var wProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(winner) : { goodBias: 1, evilBias: 1, orderBias: 1, chaosBias: 1, greedBias: 1, emoMult: 1 };
+        var wFac = winner.factionId ? LS.State.getFaction(winner.factionId) : null;
+        var wRighteous = !!(wFac && (wFac.righteous || wFac.line === "court"));
+        var sameSectFight = !!(winner.factionId && winner.factionId === loser.factionId);
+        var relWL = LS.State.getRel(winner, loser.id, loser.name);
+        var hatredMult = 0.65 + (relWL.hatred || 0) / 55;
+        var karmaMult = 0.85 + Math.min(1.2, (winner.hidden.karma || 0) / 90);
+        var madMult = (winner.poisons && winner.poisons.illusion >= 24) ? 2.4 : 1.0;
+        var sectTabooMult = (wRighteous && sameSectFight) ? 0.14 : (wRighteous ? 0.45 : 1.0);
+
+        var aftPool = [
+          { act: "spare", w: 36 * wProf.goodBias * wProf.orderBias * (wRighteous && sameSectFight ? 3.2 : 1.0) }
+        ];
+        if (!loser.isPlayer || absDiff >= 48) {
+          aftPool.push({
+            act: "execute",
+            w: 18 * wProf.evilBias * wProf.chaosBias * wProf.emoMult * hatredMult * karmaMult * madMult * sectTabooMult
+          });
+        }
+        if (loser.manuals && loser.manuals.length > 0) {
+          aftPool.push({
+            act: "torture",
+            w: 14 * wProf.evilBias * wProf.greedBias * (wRighteous && sameSectFight ? 0.10 : (wRighteous ? 0.35 : 1.0))
+          });
+        }
+        var aftPicked = LS.Events.weightedPick ? LS.Events.weightedPick(aftPool) : { act: "spare" };
+        if (aftPicked && aftPicked.act === "execute") {
           var lootStr = this.lootVictim(winner, loser, true);
           LS.State.killActor(loser, "败于【" + winner.name + "】之手，遭痛下杀手斩杀", winner);
           winner.infamy += 12;
           aftermathNote = " " + winner.name + "眼神阴鸷不留活口，当场结果性命" + (lootStr ? ("并搜尸夺走" + lootStr) : "") + "！";
-        } else if (winner.hidden.kindness <= 40 && loser.manuals.length > 0 && Math.random() < 0.45) {
+        } else if (aftPicked && aftPicked.act === "torture") {
           var tort = this.tortureForManual(winner, loser, true);
           if (tort) aftermathNote = " " + tort;
         }
@@ -533,10 +575,12 @@
           loots.push("《" + lr.label + "》");
         }
       }
-      if ((victim.weaponBonus || 0) > (looter.weaponBonus || 0) && victim.weaponId && victim.weaponId !== "w_dagger" && Math.random() < 0.45) {
-        LS.State.equipWeapon(looter, victim.weaponId, victim.weaponName, victim.weaponBonus);
-        LS.State.equipWeapon(victim, "w_dagger");
-        loots.push("兵刃【" + looter.weaponName + "】");
+      if (victim.weaponId && victim.weaponId !== "w_dagger" && Math.random() < 0.55) {
+        var wRes = LS.State.tryAutoEquipWeapon(looter, victim.weaponId, victim.weaponName, victim.weaponBonus, { sellIfUnfit: true });
+        if (wRes.equipped || wRes.soldWen > 0) {
+          LS.State.equipWeapon(victim, "w_dagger");
+          if (wRes.label) loots.push(wRes.label);
+        }
       }
       looter.hidden.karma = LS.State.clamp(looter.hidden.karma + 6, 0, 200);
       if (!silent && looter.isPlayer && loots.length) {

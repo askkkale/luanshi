@@ -27,6 +27,16 @@
       LS.State.adjustRel(victim, captor, { hatred: 68, fear: 35, favor: -70 }, "死仇");
       this.inflictWound(victim, LS.Data.BODY_PARTS[2], 14, 10, captor);
 
+      // v2.1.1 补齐正道/官府酷刑门规钩子（酷刑同门直接按大逆重罪废功逐出）
+      if (captor.factionId && LS.World && LS.World.enforceSectDiscipline) {
+        var sameSectTort = !!(victim.factionId && victim.factionId === captor.factionId);
+        if (sameSectTort) {
+          LS.World.enforceSectDiscipline(captor, "酷刑逼供同门【" + victim.name + "】", 3);
+        } else if (victim.alive) {
+          LS.World.enforceSectDiscipline(captor, "以酷刑折磨逼供【" + victim.name + "】", 2);
+        }
+      }
+
       if (chk.ok) {
         var rawM = LS.State.pick(victim.manuals).replace("·残篇", "");
         var meta = LS.Data.getManualMeta(rawM);
@@ -449,31 +459,186 @@
         return false;
       }
       var victim = LS.State.pick(candidates);
-      var val = Math.round(actor.skills.koucai.lv * 0.75 + actor.attrs.int * 0.45);
-      var diff = Math.round(target.attrs.wil * 0.65 + target.attrs.int * 0.35 + 18);
+      var pairBond = Math.max(0, LS.State.getRel(target, victim.id, victim.name).favor || 0);
+      var val = Math.round(actor.skills.koucai.lv * 0.72 + actor.attrs.int * 0.42);
+      var diff = Math.round(target.attrs.wil * 0.65 + target.attrs.int * 0.35 + 22 + pairBond * 0.35);
       var chk = LS.Events.rollCheck(actor, val, diff, "巧言离间");
       actor.stamina = Math.max(0, actor.stamina - 10);
       LS.State.gainSkill(actor, "koucai", 2);
 
       if (chk.ok) {
-        LS.State.adjustRel(target, victim, { hatred: 48, favor: -40 });
-        LS.State.adjustRel(victim, target, { hatred: 32, favor: -30 });
-        LS.State.recordLife(actor, "巧施反间计令【" + target.name + "】与【" + victim.name + "】嫌隙深结", { kindness: -3, social: 2 }, false);
+        var hatA = LS.State.randInt(16, 24);
+        var hatB = LS.State.randInt(10, 16);
+        LS.State.adjustRel(target, victim, { hatred: hatA, favor: -18 });
+        LS.State.adjustRel(victim, target, { hatred: hatB, favor: -12 });
+        LS.State.recordLife(actor, "巧施反间计令【" + target.name + "】与【" + victim.name + "】生出嫌隙", { kindness: -2, social: 1 }, false);
         if (actor.isPlayer || target.isPlayer || victim.isPlayer) {
-          LS.State.addLog("important", "【挑拨离间】【" + actor.name + "】旁敲侧击添油加醋，成功令【" + target.name + "】对【" + victim.name + "】怒火暗生，二人嫌隙大起！", chk.tag);
+          LS.State.addLog("important", "【挑拨离间】【" + actor.name + "】旁敲侧击添油加醋，令【" + target.name + "】对【" + victim.name + "】生出猜忌嫌隙！", chk.tag);
         }
-        if (victim.x === target.x && victim.y === target.y && victim.z === target.z && Math.random() < 0.45) {
+        var tvHat = LS.State.getRel(target, victim.id, victim.name).hatred || 0;
+        if (victim.x === target.x && victim.y === target.y && victim.z === target.z && tvHat >= 40 && Math.random() < 0.22) {
           LS.Combat.resolveDuel(target, victim, false, !target.isPlayer && !victim.isPlayer, { skipDefenderCheck: true });
         }
         return true;
       } else {
-        actor.infamy += 4;
-        LS.State.adjustRel(target, actor, { hatred: 26, favor: -30 });
+        actor.infamy += 6;
+        LS.State.adjustRel(target, actor, { hatred: 32, favor: -35 });
+        if (actor.factionId && LS.World && LS.World.enforceSectDiscipline) {
+          LS.World.enforceSectDiscipline(actor, "挑拨离间兴风作浪败露", 1);
+        }
         if (actor.isPlayer || target.isPlayer) {
           LS.State.addLog("combat", "【离间败露】【" + target.name + "】听出话中挑唆之意，拍案冷哼，对【" + actor.name + "】大起戒心与恶感！", chk.tag);
         }
         return false;
       }
+    },
+
+    // =========================================================================
+    // v2.1.1 正向江湖人际与 NPC 自主重关系原子动作（结交、释嫌、指点、结义、成亲、组队）
+    // =========================================================================
+    npcBefriend: function (actor, target) {
+      if (!actor || !target || !actor.alive || !target.alive) return false;
+      var scA = LS.State.calcStanceScore ? LS.State.calcStanceScore(actor.hidden) : 50;
+      var scB = LS.State.calcStanceScore ? LS.State.calcStanceScore(target.hidden) : 50;
+      var affinityBonus = Math.round(LS.State.clamp(12 - Math.abs(scA - scB) * 0.28, -4, 12));
+      var val = Math.round(actor.skills.koucai.lv * 0.55 + actor.attrs.cha * 0.45 + affinityBonus);
+      var chk = LS.Events.rollCheck(actor, val, 46, "把酒结交");
+      LS.State.gainSkill(actor, "koucai", 1);
+      if (chk.ok) {
+        var fAdd = 8 + Math.max(0, Math.round(affinityBonus * 0.6));
+        LS.State.adjustRel(target, actor, { favor: fAdd, hatred: -4 });
+        LS.State.adjustRel(actor, target, { favor: Math.max(5, fAdd - 2) });
+        LS.State.recordLife(actor, null, { social: 1, kindness: 1 }, false);
+        if (actor.isPlayer || target.isPlayer) {
+          var peer = actor.isPlayer ? target : actor;
+          LS.State.addLog("normal", "【茶肆相交】你与【" + peer.name + "】（" + peer.stance + "·" + peer.rank + "）把酒纵谈江湖风闻，相谈甚欢（好感提升）。", chk.tag);
+        }
+        return true;
+      }
+      if (actor.isPlayer) {
+        LS.State.addLog("normal", "你上前与【" + target.name + "】搭话闲谈，奈何投缘未深，只淡淡拱手别过。", chk.tag);
+      }
+      return false;
+    },
+
+    npcReconcile: function (actor, target) {
+      if (!actor || !target || !actor.alive || !target.alive) return false;
+      var rAT = LS.State.getRel(actor, target.id, target.name);
+      var rTA = LS.State.getRel(target, actor.id, actor.name);
+      if (/血仇|杀父|血辱|叛徒|贪墨死仇/.test((rAT.title || "") + (rTA.title || ""))) return false;
+      var val = Math.round(actor.skills.koucai.lv * 0.55 + (actor.hidden.kindness || 50) * 0.45 + 10);
+      var diff = Math.round(40 + Math.max(rAT.hatred || 0, rTA.hatred || 0) * 0.35);
+      var chk = LS.Events.rollCheck(actor, val, diff, "化解前嫌");
+      if (chk.ok) {
+        var drop = LS.State.randInt(18, 30);
+        LS.State.adjustRel(actor, target, { hatred: -drop, favor: 10 });
+        LS.State.adjustRel(target, actor, { hatred: -drop, favor: 10 });
+        LS.State.recordLife(actor, "与【" + target.name + "】把盏冰释前嫌，化干戈为玉帛", { kindness: 2, sensitivity: -1 }, false);
+        if (actor.isPlayer || target.isPlayer) {
+          var peer = actor.isPlayer ? target : actor;
+          LS.State.addLog("important", "【冰释前嫌】【" + actor.name + "】主动递上台阶，你与【" + peer.name + "】相逢一笑泯恩仇（仇恨大减）！", chk.tag);
+        }
+        return true;
+      }
+      return false;
+    },
+
+    npcMentor: function (actor, target) {
+      if (!actor || !target || !actor.alive || !target.alive) return false;
+      var best = LS.Combat.getBestCombatSkill(actor);
+      if (!best || best.lv < 22) return false;
+      var tSk = target.skills && target.skills[best.id] ? target.skills[best.id].lv : 0;
+      if (best.lv < tSk + 12) return false;
+      LS.State.gainSkillExp(target, best.id, LS.State.randInt(18, 36));
+      LS.State.adjustRel(target, actor, { favor: 12, grace: 12 });
+      LS.State.adjustRel(actor, target, { favor: 8 });
+      LS.State.recordLife(actor, null, { kindness: 1, social: 1 }, false);
+      if (actor.isPlayer) {
+        LS.State.addLog("normal", "【指点后进】你顺手点拨【" + target.name + "】几招「" + best.name + "」要诀，对方受益匪浅、深感提携之恩。");
+      } else if (target.isPlayer) {
+        LS.State.addLog("important", "【前辈指点】【" + actor.name + "】见你根骨不错，热心点拨「" + best.name + "」发力关窍，你顿时豁然开朗！");
+      }
+      return true;
+    },
+
+    npcSwornBond: function (actor, target) {
+      var s = LS.State.current;
+      if (!s || !actor || !target || !actor.alive || !target.alive || LS.State.isChild(actor) || LS.State.isChild(target)) return false;
+      var rAT = LS.State.getRel(actor, target.id, target.name);
+      var rTA = LS.State.getRel(target, actor.id, actor.name);
+      if (rAT.title || rTA.title) return false;
+      LS.State.adjustRel(actor, target, { favor: 22, grace: 15 }, "义亲");
+      LS.State.adjustRel(target, actor, { favor: 22, grace: 15 }, "义亲");
+      LS.State.recordLife(actor, "与【" + target.name + "】意气相投，撮土为香结为生死义亲", { kindness: 2, social: 3 }, true);
+      LS.State.recordLife(target, "与【" + actor.name + "】意气相投，撮土为香结为生死义亲", { kindness: 2, social: 3 }, true);
+      if (s.auditStats) s.auditStats.npcSworn = (s.auditStats.npcSworn || 0) + 1;
+      if (actor.fame >= 45 || target.fame >= 45 || actor.rankLv >= 3 || target.rankLv >= 3) {
+        LS.State.pushRumor(actor.x + "," + actor.y, "闻说【" + actor.name + "】与【" + target.name + "】意气相投，已于茶楼撮土为香义结金兰！", "jianghu");
+      }
+      return true;
+    },
+
+    npcRomanceBond: function (actor, target) {
+      var s = LS.State.current;
+      if (!s || !actor || !target || !actor.alive || !target.alive || !LS.State.canBeLovers(actor, target)) return false;
+      var rAT = LS.State.getRel(actor, target.id, target.name);
+      var rTA = LS.State.getRel(target, actor.id, actor.name);
+      var hasKin = /亲子|生父|生母|义父|义子|伴侣|仇/.test((rAT.title || "") + (rTA.title || ""));
+      if (hasKin) return false;
+      // 检查双方是否已有在世伴侣
+      var hasLivingSpouse = function (ac) {
+        var ks = Object.keys(ac.relLedger || {});
+        for (var i = 0; i < ks.length; i++) {
+          var rl = ac.relLedger[ks[i]];
+          if (rl && rl.title && rl.title.indexOf("伴侣") !== -1) {
+            var sp = LS.State.findActor(ks[i]);
+            if (sp && sp.alive) return true;
+          }
+        }
+        return false;
+      };
+      if (hasLivingSpouse(actor) || hasLivingSpouse(target)) return false;
+
+      LS.State.adjustRel(actor, target, { favor: 26, grace: 12 }, "伴侣");
+      LS.State.adjustRel(target, actor, { favor: 26, grace: 12 }, "伴侣");
+      LS.State.recordLife(actor, "与【" + target.name + "】两情相悦，定下白首之约结为伴侣", { kindness: 3, sensitivity: -3, social: 2 }, true);
+      LS.State.recordLife(target, "与【" + actor.name + "】两情相悦，定下白首之约结为伴侣", { kindness: 3, sensitivity: -3, social: 2 }, true);
+      if (s.auditStats) s.auditStats.npcRomance = (s.auditStats.npcRomance || 0) + 1;
+      [actor, target].forEach(function (ac) {
+        if (ac.factionId === "sect_shaolin" && Math.random() < 0.45 && LS.World && LS.World.enforceSectDiscipline) {
+          LS.World.enforceSectDiscipline(ac, "破色戒私定终身", 2);
+        }
+      });
+      if (actor.gender !== target.gender) {
+        var mom = actor.gender === "女" ? actor : target;
+        var dad = actor.gender === "男" ? actor : target;
+        if (!mom.pregnancy && mom.age <= 40 && Math.random() < 0.25) {
+          mom.pregnancy = { fatherId: dad.id, fatherName: dad.name, dueTick: s.tick + 300, forced: false };
+        }
+      }
+      if (actor.fame >= 45 || target.fame >= 45 || actor.rankLv >= 3 || target.rankLv >= 3) {
+        LS.State.pushRumor(actor.x + "," + actor.y, "江湖喜讯：【" + actor.name + "】与【" + target.name + "】结为神仙眷侣，同游乱世！", "jianghu");
+      }
+      return true;
+    },
+
+    npcFormParty: function (actor, target) {
+      var s = LS.State.current;
+      if (!s || !actor || !target || actor.isPlayer || target.isPlayer || !actor.alive || !target.alive) return false;
+      if (actor.roleTag === "四方行商" || target.roleTag === "四方行商") return false;
+      if (target.partyLeaderId || (target.partyMembers && target.partyMembers.length > 0)) return false;
+      var leader = LS.State.getPartyLeader(actor);
+      var mems = LS.State.getPartyMembers(leader, true);
+      if (mems.length >= 3) return false;
+      var rel = LS.State.getRel(actor, target.id, target.name);
+      var label = (rel.title && rel.title.indexOf("伴侣") !== -1) ? "伴侣" : ((rel.title && rel.title.indexOf("义亲") !== -1) ? "义亲" : "同道");
+      if (LS.State.joinParty(leader, target, label, 0)) {
+        LS.State.recordLife(actor, "邀【" + target.name + "】结伴同行，共闯乱世江湖", { social: 2 }, false);
+        LS.State.recordLife(target, "与【" + leader.name + "】结为同道小队，携手同行", { social: 2 }, false);
+        if (s.auditStats) s.auditStats.npcParty = (s.auditStats.npcParty || 0) + 1;
+        return true;
+      }
+      return false;
     },
 
     recruitOrAdoptNpc: function (actor, target) {

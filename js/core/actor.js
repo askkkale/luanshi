@@ -203,6 +203,43 @@
       actor.weaponDur = 100;
     },
 
+    // v2.1.1 兵刃适配度综合评分（兼顾武器锋芒、对应兵种等级/资质与主修方向）
+    calcWeaponFitScore: function (actor, weaponMetaOrId, customBonus) {
+      if (!actor) return 0;
+      var meta = typeof weaponMetaOrId === "string" ? LS.Data.getWeaponMeta(weaponMetaOrId) : weaponMetaOrId;
+      if (!meta) meta = LS.Data.WEAPONS[0];
+      var bonus = customBonus !== undefined ? customBonus : (meta.power || 0);
+      var sk = (actor.skills && meta.skill && actor.skills[meta.skill]) ? actor.skills[meta.skill] : { lv: 0, apt: 25 };
+      var mainId = (LS.Combat && LS.Combat.getBestCombatSkill) ? LS.Combat.getBestCombatSkill(actor).id : "";
+      var mainBonus = (meta.skill && meta.skill === mainId) ? 18 : 0;
+      return bonus * 2.2 + (sk.lv || 0) * 0.85 + (sk.apt || 25) * 0.30 + mainBonus;
+    },
+
+    tryAutoEquipWeapon: function (actor, weaponMetaOrId, customName, customBonus, opts) {
+      if (!actor) return { equipped: false, soldWen: 0, label: "" };
+      var meta = typeof weaponMetaOrId === "string" ? LS.Data.getWeaponMeta(weaponMetaOrId) : weaponMetaOrId;
+      if (!meta || meta.id === "w_dagger") return { equipped: false, soldWen: 0, label: "" };
+      var bonus = customBonus !== undefined ? customBonus : (meta.power || 0);
+      var labelName = customName || meta.name;
+      var curScore = this.calcWeaponFitScore(actor, actor.weaponId || "w_dagger", actor.weaponBonus || 0);
+      var newScore = this.calcWeaponFitScore(actor, meta, bonus);
+      if (newScore > curScore + 1) {
+        this.equipWeapon(actor, meta, labelName, bonus);
+        return { equipped: true, soldWen: 0, label: "兵刃【" + labelName + "(+" + bonus + ")】" };
+      }
+      if (opts && opts.sellIfUnfit) {
+        var estPrice = Math.max(meta.price || 300, bonus * 240);
+        var sellWen = Math.max(120, Math.round(estPrice * 0.55));
+        this.addWen(actor, sellWen);
+        return {
+          equipped: false,
+          soldWen: sellWen,
+          label: "不趁手兵刃【" + labelName + "】转卖折现 " + this.fmtWen(sellWen)
+        };
+      }
+      return { equipped: false, soldWen: 0, label: "" };
+    },
+
     equipArmor: function (actor, armorMetaOrId, customName, customBonus) {
       if (!actor) return;
       var meta = typeof armorMetaOrId === "string" ? LS.Data.getArmorMeta(armorMetaOrId) : armorMetaOrId;
@@ -300,7 +337,7 @@
       if (actor.hidden.kindness < 32) actor.hidden.kindness = this.randInt(34, 78);
       else if (actor.hidden.kindness > 88) actor.hidden.kindness = 88;
       if (actor.hidden.discipline < 30) actor.hidden.discipline = this.randInt(34, 76);
-      if (actor.stance === "唯我") actor.stance = this.deriveStanceFromHidden(actor.hidden, false);
+      actor.stance = this.deriveStanceFromHidden(actor.hidden, null);
     },
 
     deriveOccupationId: function (actor) {
@@ -481,11 +518,14 @@
         schemingUntilTick: 0,
         merchantTargetSrc: null,
         awaitingJailedLeader: false,
+        socialCd: {},
+        goalUntilTick: 0,
+        dyingElderCdTick: 0,
         literacyExp: this.literacyPctToExp(initLitPct),
         fame: ageYears > 8 ? randInt(0, ageYears * 2) : 0,
         infamy: 0,
         bounty: 0,
-        stance: this.deriveStanceFromHidden(hidden, true),
+        stance: this.deriveStanceFromHidden(hidden, null),
         factionId: null,
         rank: isMinor ? "少年" : "散人",
         rankLv: -1,
@@ -613,14 +653,49 @@
       return actor;
     },
 
-    deriveStanceFromHidden: function (h, initial) {
-      if (h.kindness <= 24 && h.discipline <= 42) return "唯我";
-      if (h.kindness <= 28 && h.explore >= 62) return "叛逆";
-      if (h.kindness >= 74 && h.discipline >= 62) return "刚正";
-      if (h.kindness >= 70) return "仁厚";
-      if (h.discipline <= 24 && h.explore >= 68) return "叛逆";
-      if (h.discipline >= 76 && h.kindness >= 48) return "刚正";
-      return initial ? this.pick(LS.Data.STANCES) : "中庸";
+    // v2.1.1 大五五维计算立场总分 (0~100) 并单向映射至五立场（纯外显标签，含 ±2 防抖回滞）
+    calcStanceScore: function (h) {
+      if (!h) return 50;
+      var k = this.clamp(h.kindness !== undefined ? h.kindness : 50, 0, 100);
+      var d = this.clamp(h.discipline !== undefined ? h.discipline : 50, 0, 100);
+      var e = this.clamp(h.explore !== undefined ? h.explore : 50, 0, 100);
+      var n = this.clamp(h.sensitivity !== undefined ? h.sensitivity : 45, 0, 100);
+      var s = this.clamp(h.social !== undefined ? h.social : 50, 0, 100);
+      return 0.42 * k + 0.28 * d + 0.12 * (100 - e) + 0.10 * (100 - n) + 0.08 * s;
+    },
+
+    deriveStanceFromHidden: function (h, prevStance) {
+      var sc = this.calcStanceScore(h);
+      if (typeof prevStance === "string" && prevStance) {
+        if (prevStance === "刚正" && sc >= 62) return "刚正";
+        if (prevStance === "仁厚" && sc >= 53 && sc < 66) return "仁厚";
+        if (prevStance === "中庸" && sc >= 44 && sc < 57) return "中庸";
+        if (prevStance === "叛逆" && sc >= 35 && sc < 48) return "叛逆";
+        if (prevStance === "唯我" && sc < 39) return "唯我";
+      }
+      if (sc >= 64) return "刚正";
+      if (sc >= 55) return "仁厚";
+      if (sc >= 46) return "中庸";
+      if (sc >= 37) return "叛逆";
+      return "唯我";
+    },
+
+    applyDampedTraitDrift: function (curVal, delta) {
+      var v = this.clamp(curVal !== undefined ? curVal : 50, 0, 100);
+      var d = Number(delta) || 0;
+      if (d === 0) return v;
+      // 推离 50 方向施加边际阻尼，回拉向 50 不加阻尼，防止全图坍缩至 0 或 100
+      if ((v - 50) * d > 0) {
+        var dist = (v - 50) / 55;
+        var damp = this.clamp(1 - dist * dist * 0.65, 0.25, 1.0);
+        var scaled = d * damp;
+        var absS = Math.abs(scaled);
+        var whole = Math.floor(absS);
+        var frac = absS - whole;
+        var step = whole + (Math.random() < frac ? 1 : 0);
+        d = d > 0 ? step : -step;
+      }
+      return this.clamp(v + d, 0, 100);
     },
 
     recordLife: function (actor, text, drift, isMajor) {
@@ -631,28 +706,22 @@
 
       if (drift) {
         var h = actor.hidden;
-        if (drift.explore) h.explore = clamp(h.explore + drift.explore, 0, 100);
-        if (drift.discipline) h.discipline = clamp(h.discipline + drift.discipline, 0, 100);
-        if (drift.social) h.social = clamp(h.social + drift.social, 0, 100);
-        if (drift.kindness) h.kindness = clamp(h.kindness + drift.kindness, 0, 100);
-        if (drift.sensitivity) h.sensitivity = clamp(h.sensitivity + drift.sensitivity, 0, 100);
+        if (drift.explore) h.explore = this.applyDampedTraitDrift(h.explore, drift.explore);
+        if (drift.discipline) h.discipline = this.applyDampedTraitDrift(h.discipline, drift.discipline);
+        if (drift.social) h.social = this.applyDampedTraitDrift(h.social, drift.social);
+        if (drift.kindness) h.kindness = this.applyDampedTraitDrift(h.kindness, drift.kindness);
+        if (drift.sensitivity) h.sensitivity = this.applyDampedTraitDrift(h.sensitivity, drift.sensitivity);
         if (drift.luck) h.luck = clamp(h.luck + drift.luck, 1, 100);
         if (drift.karma) h.karma = clamp(h.karma + drift.karma, 0, 200);
 
-        var nextStance = this.deriveStanceFromHidden(h, false);
-        if (nextStance !== "中庸" && nextStance !== actor.stance) {
-          var extreme =
-            h.kindness <= 22 || h.kindness >= 78 ||
-            h.discipline <= 20 || h.discipline >= 80 ||
-            (h.explore >= 78 && h.discipline <= 28);
-          if (extreme) {
-            var oldStance = actor.stance;
-            actor.stance = nextStance;
-            var flipMsg = "历经世事磨砺，心性暗移，表层立场由【" + oldStance + "】翻面为【" + nextStance + "】";
-            actor.lifeLedger.unshift({ tick: s ? s.tick : 1, date: dateStr, text: flipMsg, major: true });
-            if (actor.isPlayer) {
-              this.addLog("important", "【立场翻面】你" + flipMsg + "！");
-            }
+        var nextStance = this.deriveStanceFromHidden(h, actor.stance);
+        if (nextStance !== actor.stance) {
+          var oldStance = actor.stance;
+          actor.stance = nextStance;
+          var flipMsg = "历经世事磨砺，心性暗移，表层立场由【" + oldStance + "】翻面为【" + nextStance + "】";
+          actor.lifeLedger.unshift({ tick: s ? s.tick : 1, date: dateStr, text: flipMsg, major: true });
+          if (actor.isPlayer) {
+            this.addLog("important", "【立场翻面】你" + flipMsg + "！");
           }
         }
       }
@@ -697,9 +766,22 @@
     adjustRel: function (actor, target, delta, newTitle) {
       if (!actor || !target || actor.id === target.id) return;
       var clamp = this.clamp;
+      var s = this.current;
       var r = this.getRel(actor, target.id, target.name);
-      if (delta.favor) r.favor = clamp(r.favor + delta.favor, -100, 100);
-      if (delta.hatred) r.hatred = clamp(r.hatred + delta.hatred, 0, 150);
+      // v2.1.1 敏感度作为实时情绪放大器 (0.65x ~ 1.35x)
+      var emo = (s && s.tick > 1 && actor.hidden)
+        ? (0.65 + 0.70 * (clamp(actor.hidden.sensitivity !== undefined ? actor.hidden.sensitivity : 45, 0, 100) / 100))
+        : 1.0;
+      if (delta.favor) {
+        var fAdj = Math.round(delta.favor * emo);
+        if (fAdj === 0) fAdj = delta.favor > 0 ? 1 : -1;
+        r.favor = clamp(r.favor + fAdj, -100, 100);
+      }
+      if (delta.hatred) {
+        var hAdj = Math.round(delta.hatred * (delta.hatred > 0 ? emo : (1 / Math.max(0.7, emo))));
+        if (hAdj === 0) hAdj = delta.hatred > 0 ? 1 : -1;
+        r.hatred = clamp(r.hatred + hAdj, 0, 150);
+      }
       if (delta.fear) r.fear = clamp(r.fear + delta.fear, 0, 100);
       if (delta.grace) r.grace = clamp(r.grace + delta.grace, 0, 100);
       if (newTitle) r.title = newTitle;
@@ -855,8 +937,8 @@
             if (meta) LS.State.acquireManual(inheritedBy, meta);
           });
         }
-        if ((actor.weaponBonus || 0) > (inheritedBy.weaponBonus || 0)) {
-          this.equipWeapon(inheritedBy, actor.weaponId, actor.weaponName, actor.weaponBonus);
+        if (actor.weaponId && actor.weaponId !== "w_dagger") {
+          this.tryAutoEquipWeapon(inheritedBy, actor.weaponId, actor.weaponName, actor.weaponBonus, { sellIfUnfit: true });
         }
         if (actor.bag) {
           Object.keys(actor.bag).forEach(function (iid) {
@@ -1045,9 +1127,9 @@
           }
         });
       }
-      if (g.weaponBonus > actor.weaponBonus) {
-        this.equipWeapon(actor, g.weaponId || "w_iron_sword", g.weaponName || "遗冢古兵", g.weaponBonus);
-        gains.push("兵刃【" + actor.weaponName + "(+" + g.weaponBonus + ")】");
+      if (g.weaponBonus > 4 && g.weaponId && g.weaponId !== "w_dagger") {
+        var gWRes = this.tryAutoEquipWeapon(actor, g.weaponId || "w_iron_sword", g.weaponName || "遗冢古兵", g.weaponBonus, { sellIfUnfit: true });
+        if (gWRes.label) gains.push(gWRes.label);
       }
       if (g.bag) {
         Object.keys(g.bag).forEach(function (itemId) {

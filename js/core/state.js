@@ -467,7 +467,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v2_1_0",
+        version: "ea_v2_1_1",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -486,7 +486,9 @@
         auditStats: {
           flogged: 0, cangued: 0, jailedTotal: 0, tattooed: 0, executed: 0,
           embezzled: 0, prisonBreaks: 0, prisonRaids: 0, wildKills: 0, townDuels: 0,
-          schemes: 0, dutyCompleted: 0
+          schemes: 0, dutyCompleted: 0,
+          socialPositive: 0, socialSkip: 0, socialOpen: 0, socialScheme: 0,
+          npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0
         },
         graves: [],
         urgentBox: [],
@@ -555,8 +557,14 @@
       if (a.schemingTargetId === undefined) a.schemingTargetId = null;
       if (a.schemingUntilTick === undefined) a.schemingUntilTick = 0;
       if (a.merchantTargetSrc === undefined) a.merchantTargetSrc = null;
+      if (!a.socialCd || typeof a.socialCd !== "object") a.socialCd = {};
+      if (a.goalUntilTick === undefined) a.goalUntilTick = 0;
+      if (a.dyingElderCdTick === undefined) a.dyingElderCdTick = 0;
       if (a.hidden && a.hidden.greed === undefined) a.hidden.greed = randInt(20, 80);
       if (a.hidden && a.hidden.lecherCount === undefined) a.hidden.lecherCount = 0;
+      if (a.hidden && this.deriveStanceFromHidden) {
+        a.stance = this.deriveStanceFromHidden(a.hidden, null);
+      }
       if (!a.occupationId && this.deriveOccupationId) {
         a.occupationId = this.deriveOccupationId(a);
       }
@@ -652,8 +660,14 @@
         parsed.auditStats = {
           flogged: 0, cangued: 0, jailedTotal: 0, tattooed: 0, executed: 0,
           embezzled: 0, prisonBreaks: 0, prisonRaids: 0, wildKills: 0, townDuels: 0,
-          schemes: 0, dutyCompleted: 0
+          schemes: 0, dutyCompleted: 0,
+          socialPositive: 0, socialSkip: 0, socialOpen: 0, socialScheme: 0,
+          npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0
         };
+      } else {
+        ["socialPositive", "socialSkip", "socialOpen", "socialScheme", "npcSworn", "npcRomance", "npcParty", "sectPurged"].forEach(function (k) {
+          if (parsed.auditStats[k] === undefined) parsed.auditStats[k] = 0;
+        });
       }
       var prevCurrent = this.current;
       this.current = parsed;
@@ -664,7 +678,7 @@
         if (a && self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
       });
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_0";
+      parsed.version = "ea_v2_1_1";
     },
 
     loadOrInit: function () {
@@ -746,7 +760,7 @@
       var jailedNpcs = aliveNpcs.filter(function (n) { return !!n.prison; });
       var ownedInd = (s.industries || []).filter(function (sl) { return !!sl.ownerId; }).length;
       var lines = [
-        "=== 《乱世》EA v2.1.0 洛州界世界与角色简报 ===",
+        "=== 《乱世》EA v2.1.1 洛州界世界与角色简报 ===",
         "时间：" + this.formatDate(s) + " (第" + s.gen + "世 / Tick " + s.tick + ")",
         "主角：" + p.name + "（" + (p.gender || "男") + " · " + (p.orientation || "异性恋") + " · " + p.age + "岁 · " + p.origin + " · 立场:" + p.stance + "）",
         "坐标：(" + p.x + "," + p.y + "," + p.z + ") | 随身现钱：" + this.fmtWen(p.wen) + " | 钱庄银票：" + this.fmtWen(p.bankWen || 0) +

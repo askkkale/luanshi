@@ -825,8 +825,8 @@
         if (mm) LS.State.acquireManual(winner, mm, { initPct: 0 });
       } else if (lot.kind === "weapon") {
         var wm = LS.Data.getWeaponMeta(lot.refId);
-        if (wm && (lot.bonus || wm.power) >= (winner.weaponBonus || 0)) {
-          LS.State.equipWeapon(winner, wm, lot.customName || wm.name, lot.bonus || wm.power);
+        if (wm) {
+          LS.State.tryAutoEquipWeapon(winner, wm, lot.customName || wm.name, lot.bonus || wm.power, { sellIfUnfit: true });
         }
       } else if (lot.kind === "armor") {
         var am = LS.Data.getArmorMeta(lot.refId);
