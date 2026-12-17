@@ -150,7 +150,7 @@
               purgeReason = "心性乖戾沦入魔道，屡犯门风";
             }
             if (purgeProb > 0 && Math.random() < purgeProb) {
-              this.enforceSectDiscipline(a, purgeReason, 3);
+              LS.World.enforceSectDiscipline(a, purgeReason, 3);
               if (s.auditStats) s.auditStats.sectPurged = (s.auditStats.sectPurged || 0) + 1;
             }
           }

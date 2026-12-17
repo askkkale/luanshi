@@ -130,8 +130,10 @@
       var d = Math.min(3650, Math.max(1, Number(days) || 1));
       for (var i = 0; i < d; i++) {
         if (!LS.State.current.player.alive) break;
-        LS.World.stepDay(false);
+        LS.World.stepDay(false, true);
       }
+      LS.State.save();
+      if (LS.UI && LS.UI.renderAll) LS.UI.renderAll(true);
       return "已推演至 " + LS.State.formatDate();
     },
     summon: function (nameOrId) {

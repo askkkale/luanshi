@@ -9,7 +9,7 @@
     // =========================================================================
     // 单机世界时钟主循环（1 Tick = 1 日）
     // =========================================================================
-    stepDay: function (skipPlayerAction) {
+    stepDay: function (skipPlayerAction, batchSilent) {
       var s = LS.State.current;
       if (!s || !s.player || !s.player.alive) {
         this.setSpeed(0);
@@ -139,9 +139,11 @@
         }
       }
 
-      LS.State.save();
-      if (LS.UI && LS.UI.renderAll) {
-        LS.UI.renderAll();
+      if (!batchSilent) {
+        LS.State.save();
+        if (LS.UI && LS.UI.renderAll) {
+          LS.UI.renderAll();
+        }
       }
     },
 
