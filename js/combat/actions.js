@@ -508,13 +508,22 @@
         var fAdd = 8 + Math.max(0, Math.round(affinityBonus * 0.6));
         LS.State.adjustRel(target, actor, { favor: fAdd, hatred: -4 });
         LS.State.adjustRel(actor, target, { favor: Math.max(5, fAdd - 2) });
-        LS.State.recordLife(actor, null, { social: 1, kindness: 1 }, false);
+        // v2.1.1_2 日常结交改走概率演化（不完全停、也不必加），避免高频把全图洗成圣人
+        var bDrift = {};
+        if (Math.random() < 0.16) bDrift.social = 1;
+        if (Math.random() < 0.10) bDrift.kindness = 1;
+        if (bDrift.social || bDrift.kindness) LS.State.recordLife(actor, null, bDrift, false);
         if (actor.isPlayer || target.isPlayer) {
           var peer = actor.isPlayer ? target : actor;
           LS.State.addLog("normal", "【茶肆相交】你与【" + peer.name + "】（" + peer.stance + "·" + peer.rank + "）把酒纵谈江湖风闻，相谈甚欢（好感提升）。", chk.tag);
         }
         return true;
       }
+      // 攀谈碰壁同样有概率微幅牵动大五（双向动态演化）
+      var fDrift = {};
+      if (Math.random() < 0.18) fDrift.social = -1;
+      if (Math.random() < 0.14) fDrift.sensitivity = 1;
+      if (fDrift.social || fDrift.sensitivity) LS.State.recordLife(actor, null, fDrift, false);
       if (actor.isPlayer) {
         LS.State.addLog("normal", "你上前与【" + target.name + "】搭话闲谈，奈何投缘未深，只淡淡拱手别过。", chk.tag);
       }
@@ -552,7 +561,10 @@
       LS.State.gainSkillExp(target, best.id, LS.State.randInt(18, 36));
       LS.State.adjustRel(target, actor, { favor: 12, grace: 12 });
       LS.State.adjustRel(actor, target, { favor: 8 });
-      LS.State.recordLife(actor, null, { kindness: 1, social: 1 }, false);
+      var mDrift = {};
+      if (Math.random() < 0.25) mDrift.kindness = 1;
+      if (Math.random() < 0.18) mDrift.social = 1;
+      if (mDrift.kindness || mDrift.social) LS.State.recordLife(actor, null, mDrift, false);
       if (actor.isPlayer) {
         LS.State.addLog("normal", "【指点后进】你顺手点拨【" + target.name + "】几招「" + best.name + "」要诀，对方受益匪浅、深感提携之恩。");
       } else if (target.isPlayer) {

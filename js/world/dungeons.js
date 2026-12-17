@@ -966,7 +966,7 @@
     handleCrimeExposed: function (offender, victim, crimeType, reasonStr) {
       if (!offender || !offender.alive) return false;
       var x = offender.x, y = offender.y, z = offender.z;
-      var isMinorCrime = (crimeType === "theft" && (offender.bounty || 0) < 6 && (LS.State.getWen(victim) < 3500));
+      var isMinorCrime = (crimeType === "theft" && (offender.bounty || 0) < 10);
 
       // 场景 1：洛州孤城地面 (0,0,0) 及官道设卡点 —— 镇守府官差在场方归官府管
       var officers = this.getPresentCourtOfficers(x, y, z).filter(function (o) {
@@ -977,6 +977,8 @@
         var leadOfficer = officers[0];
         var offPow = LS.Combat.calcPower(offender);
         var patrolPow = LS.Combat.calcPower(leadOfficer) + Math.min(36, (officers.length - 1) * 14);
+        var offProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(offender) : { chaosBias: 1 };
+        var copProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(leadOfficer) : { goodBias: 1, orderBias: 1, chaosBias: 1, greedBias: 1 };
 
         // 官差也是惜命活人：八品白役/队正撞见碾压级煞星，低头装没看见
         if (leadOfficer.rankLv <= 1 && offPow > patrolPow * 1.32) {
@@ -984,16 +986,18 @@
             LS.State.addLog("normal", "【衙役怯战】街角巡街差役【" + leadOfficer.name + "】瞥见【" + offender.name + "】煞气惊人战力悬殊，竟按住刀柄低头装作未见！");
           }
         } else {
-          // 贪财低自律官差：非杀官大案允许当场塞黑钱放行
-          var bribable = ((leadOfficer.hidden.greed || 50) >= 62 || leadOfficer.hidden.discipline <= 38) && (offender.bounty || 0) < 30;
+          // v2.1.1_2 街头行贿受贿改走连续概率（吃官差贪欲/低自律与罪犯心性，不再硬切）
           var streetBribe = isMinorCrime ? 220 : 850;
-          if (bribable && LS.State.getWen(offender) >= streetBribe + 80 && (offender.isPlayer || offender.hidden.discipline <= 55)) {
-            LS.State.payWen(offender, streetBribe, false);
-            LS.State.addWen(leadOfficer, streetBribe);
-            if (offender.isPlayer) {
-              LS.State.addLog("important", "【塞钱消灾】巡捕【" + leadOfficer.name + "】上前拿问「" + reasonStr + "」，你眼疾手快往其袖中塞入 " + LS.State.fmtWen(streetBribe) + " 黑钱，对方咳嗽一声挥手放行！");
+          if ((offender.bounty || 0) < 30 && LS.State.getWen(offender) >= streetBribe + 80) {
+            var bribeProb = LS.State.clamp(0.14 * copProf.greedBias * copProf.chaosBias * (offender.isPlayer ? 1.0 : (0.55 + 0.45 * offProf.chaosBias)), 0.02, 0.55);
+            if (Math.random() < bribeProb) {
+              LS.State.payWen(offender, streetBribe, false);
+              LS.State.addWen(leadOfficer, streetBribe);
+              if (offender.isPlayer) {
+                LS.State.addLog("important", "【塞钱消灾】巡捕【" + leadOfficer.name + "】上前拿问「" + reasonStr + "」，你眼疾手快往其袖中塞入 " + LS.State.fmtWen(streetBribe) + " 黑钱，对方咳嗽一声挥手放行！");
+              }
+              return true;
             }
-            return true;
           }
 
           var capRes = LS.Combat.resolveDuel(leadOfficer, offender, false, !offender.isPlayer && !leadOfficer.isPlayer, {
@@ -1002,23 +1006,37 @@
           });
           if (capRes.win && offender.alive) {
             if (isMinorCrime) {
-              // 第一档微罪薄惩：不占州狱号房，优先罚铜私了或打水火棍 / 枷号
-              if (victim && victim.alive && LS.State.payWen(offender, 150, false)) {
+              // v2.1.1_2 微罪三档刑罚改走概率权重抽签（罚铜私了 / 当堂笞杖 / 街头枷号 / 押入州狱）
+              var priorMult = 1 + Math.min(2.0, ((offender.infamy || 0) / 35) + ((offender.bounty || 0) / 10));
+              var punPool = [
+                { act: "flog", w: 34 * copProf.orderBias * priorMult },
+                { act: "cangue", w: 22 * (0.6 + 0.5 * copProf.orderBias) * priorMult },
+                { act: "jail", w: 12 * priorMult * (LS.State.getWen(victim || offender) >= 3500 ? 1.8 : 0.85) }
+              ];
+              if (victim && victim.alive && LS.State.getWen(offender) >= 150) {
+                punPool.push({ act: "fine", w: 24 * copProf.goodBias * (1 / Math.max(1, priorMult * 0.7)) });
+              }
+              var pickedPun = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(punPool) : punPool[0];
+              if (pickedPun && pickedPun.act === "fine" && LS.State.payWen(offender, 150, false)) {
                 LS.State.addWen(victim, 120);
                 if (offender.isPlayer || victim.isPlayer) {
                   LS.State.addLog("normal", "【罚铜薄惩】巡街官差【" + leadOfficer.name + "】拿下【" + offender.name + "】，当街罚铜 150文 赔予苦主并训斥驱散。");
                 }
-              } else if (Math.random() < 0.72) {
-                this.flogActor(offender, LS.State.randInt(12, 20), reasonStr, true);
+              } else if (pickedPun && pickedPun.act === "cangue") {
+                this.cangueActor(offender, LS.State.randInt(2, 4), reasonStr);
+              } else if (pickedPun && pickedPun.act === "jail") {
+                this.arrestActor(offender, LS.State.randInt(6, 12), reasonStr, {});
               } else {
-                this.cangueActor(offender, LS.State.randInt(2, 3), reasonStr);
+                this.flogActor(offender, LS.State.randInt(12, 20), reasonStr, true);
               }
             } else {
-              // 第二/三档实罪：活捉锁入【洛州州狱】
+              // 第二/三档实罪：活捉锁入【洛州州狱】（重犯按概率附加刺配黥面）
               var sentence = crimeType === "poison" ? LS.State.randInt(12, 18) : LS.State.randInt(8, 15);
               sentence += Math.min(30, offender.bounty || 0);
+              var tattooChance = LS.State.clamp(((offender.bounty || 0) - 8) * 0.025 + ((offender.infamy || 0) - 30) * 0.008, 0, 0.75);
               this.arrestActor(offender, sentence, reasonStr, {
-                isDeathRow: (offender.bounty || 0) >= 65
+                isDeathRow: (offender.bounty || 0) >= 65,
+                tattoo: tattooChance > 0 && Math.random() < tattooChance
               });
             }
             return true;

@@ -788,7 +788,8 @@
         var rawExp = Math.max(4, Math.round(totalApt * 0.50 * chkMult * hMult * lodBonus * staffTrainMult * mult));
         var expRes = LS.State.gainSkillExp(actor, trainId, rawExp);
         actor.stamina = Math.max(0, actor.stamina - 12);
-        // v2.1.1 移除每次演武无条件 discipline +1，防止全图角色坍缩为自律 100
+        // v2.1.1_2 演武改走低概率磨砺心性（4% 概率自律 +1，与游历放纵的反向概率动态平衡）
+        if (Math.random() < 0.04) LS.State.recordLife(actor, null, { discipline: 1 });
         if (actor.isPlayer) {
           var skObj = actor.skills[trainId];
           var reqNext = LS.State.getSkillExpReq(skObj.lv);
@@ -820,12 +821,21 @@
             var favGain = Math.max(5, 8 + Math.round(affAdd * 0.6));
             LS.State.adjustRel(partner, actor, { favor: favGain });
             LS.State.adjustRel(actor, partner, { favor: Math.max(4, favGain - 2) });
-            LS.State.recordLife(actor, null, { social: 1, kindness: 1 });
+            var sDrift = {};
+            if (Math.random() < 0.18) sDrift.social = 1;
+            if (Math.random() < 0.10) sDrift.kindness = 1;
+            if (sDrift.social || sDrift.kindness) LS.State.recordLife(actor, null, sDrift);
             if (actor.isPlayer) {
               LS.State.addLog("normal", style + "你与【" + partner.name + "】（" + partner.stance + "·" + partner.rank + "）茶肆纵论天下，相谈甚欢（好感提升）。", chkS.tag);
             }
-          } else if (actor.isPlayer) {
-            LS.State.addLog("normal", style + "你上前与【" + partner.name + "】攀谈，奈何话不投机，对方冷淡拱手别过。", chkS.tag);
+          } else {
+            var sfDrift = {};
+            if (Math.random() < 0.18) sfDrift.social = -1;
+            if (Math.random() < 0.14) sfDrift.sensitivity = 1;
+            if (sfDrift.social || sfDrift.sensitivity) LS.State.recordLife(actor, null, sfDrift);
+            if (actor.isPlayer) {
+              LS.State.addLog("normal", style + "你上前与【" + partner.name + "】攀谈，奈何话不投机，对方冷淡拱手别过。", chkS.tag);
+            }
           }
         } else {
           var dx = actor.x > 0 ? -1 : (actor.x < 0 ? 1 : LS.State.pick([-1, 1]));
@@ -926,6 +936,9 @@
       var rdx = dz === 0 ? LS.State.pick([-1, 0, 1]) : 0;
       var rdy = (dz === 0 && rdx === 0) ? LS.State.pick([-1, 1]) : (dz === 0 ? LS.State.pick([-1, 0, 1]) : 0);
       LS.World.moveActor(actor, rdx, rdy, dz, false);
+      if (Math.random() < 0.04) {
+        LS.State.recordLife(actor, null, { explore: 1, discipline: -1 });
+      }
     },
 
     // =========================================================================
