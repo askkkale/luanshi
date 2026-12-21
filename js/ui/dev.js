@@ -7,8 +7,9 @@
   LS.Dev = {
     help: function () {
       var msg = [
-        "=== 《乱世》EA v2.1.1 洛州界开发者控制台命令 (window.dev) ===",
-        "dev.audit()                      -> ★ 一键打印五维生态体检报表（九品收支/刑罚/铺面/伤毒/动态大五人格与概率分布）",
+        "=== 《乱世》EA v2.1.2 洛州界开发者控制台命令 (window.dev) ===",
+        "dev.audit()                      -> ★ 一键打印五维生态体检报表（九品收支/刑罚/铺面/伤毒/动态大五人格/硬伤零容忍核查）",
+        "dev.skip(360, true)              -> 后台极速推演 N 天（第2参传 true 则主角中途意外殒命时自动轮回接续长线跑档）",
         "dev.arrest(12, false)            -> 将主角锁入【洛州州狱】测试服刑/越狱/证物房（第2参传 true 则打入10日死牢候斩）",
         "dev.industry()                   -> 打印全图 23 处定额实体铺面产权、挂职与每日分红明细",
         "dev.money(10)                    -> 增减主角纹银（单位：两，传 10 即 +10两=10000文）",
@@ -126,15 +127,22 @@
       LS.State.save(); LS.UI.renderAll();
       return "已添加 " + id + " x" + (Number(count) || 1);
     },
-    skip: function (days) {
+    skip: function (days, autoReincarnate) {
       var d = Math.min(3650, Math.max(1, Number(days) || 1));
       for (var i = 0; i < d; i++) {
-        if (!LS.State.current.player.alive) break;
+        if (!LS.State.current.player.alive) {
+          if (autoReincarnate) {
+            LS.State.reincarnatePlayer();
+            if (LS.UI && LS.UI.closeModal) LS.UI.closeModal();
+          } else {
+            break;
+          }
+        }
         LS.World.stepDay(false, true);
       }
       LS.State.save();
       if (LS.UI && LS.UI.renderAll) LS.UI.renderAll(true);
-      return "已推演至 " + LS.State.formatDate();
+      return "已推演至 " + LS.State.formatDate() + " (Tick " + LS.State.current.tick + ")";
     },
     summon: function (nameOrId) {
       var n = this._findNpc(nameOrId);
@@ -211,7 +219,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.1.1 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + ")");
+      lines.push("【乱世 EA v2.1.2 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -247,7 +255,13 @@
       var docBroke = docs.filter(function (n) { return LS.State.getTotalWen(n) < 200 || (n.starveDays || 0) >= 1; }).length;
       var mers = alive.filter(function (n) { return n.roleTag === "四方行商"; });
       var merBroke = mers.filter(function (n) { return LS.State.getTotalWen(n) < 300 || (n.starveDays || 0) >= 1; }).length;
-      lines.push(" ★ 重点监控 -> 四方行商: " + mers.length + "人 (异常破产/挨饿: " + merBroke + "人) | 名医名匠: " + docs.length + "人 (异常破产/挨饿: " + docBroke + "人)");
+      var merActive = mers.filter(function (n) { return LS.State.getCargoUsed(n) > 0 || !!n.merchantTargetSrc; }).length;
+      var outWanderers = alive.filter(function (n) { return !!n.outsideSect && !n.factionId; }).length;
+      var indepMasters = alive.filter(function (n) { return !n.factionId && (n.roleTag === "坐堂名医" || n.roleTag === "铸兵名匠" || n.roleTag === "隐世术士"); }).length;
+      lines.push(
+        " ★ 重点监控 -> 四方行商: " + mers.length + "人 (破产/挨饿: " + merBroke + "人 · 载货/寻源跑商中: " + merActive + "人) | " +
+        "独立名医/名匠/术士: " + indepMasters + "人 | 外州九派游侠: " + outWanderers + "人"
+      );
 
       // 2. 治安与刑罚漏斗
       var ast = s.auditStats || {};
@@ -261,9 +275,13 @@
       );
       lines.push(
         " · 刺配黥面: " + (ast.tattooed || 0) + "人次 (现存 " + curTattoo + "人) | 死牢问斩: " + (ast.executed || 0) + "人" +
-        " | 证物房贪墨流拍: " + (ast.embezzled || 0) + "件 | 越狱/劫狱: " + (ast.prisonBreaks || 0) + "/" + (ast.prisonRaids || 0) + "次"
+        " | 证物房贪墨流拍: " + (ast.embezzled || 0) + "件 | 越狱(成/试): " + (ast.prisonBreaks || 0) + "/" + (ast.prisonBreakAttempts || 0) +
+        "次 | 劫狱(成/试): " + (ast.prisonRaids || 0) + "/" + (ast.prisonRaidAttempts || 0) + "次"
       );
-      lines.push(" · 阴谋布局触发: " + (ast.schemes || 0) + "次 | 荒野/暗渠灭口: " + (ast.wildKills || 0) + "人 | 全图累计遗冢: " + s.graves.length + "座");
+      lines.push(
+        " · 阴谋布局触发: " + (ast.schemes || 0) + "次 | 荒野/暗渠灭口: " + (ast.wildKills || 0) + "人" +
+        " | 藏经阁获准请书: " + (ast.vaultRedeemed || 0) + "册 | 全图现存遗冢: " + s.graves.length + "座"
+      );
 
       // 3. 定额实体铺面与市集粮价健康度
       var inds = s.industries || [];
@@ -294,16 +312,65 @@
       var hunger2 = alive.filter(function (n) { return (n.starveDays || 0) >= 4; }).length;
       var outerSect = alive.filter(function (n) { return n.factionId && !LS.State.isChild(n) && n.rankLv === 0; });
       var outerTrained = outerSect.filter(function (n) { return LS.Combat.getBestCombatSkill(n).lv >= 15 || LS.State.getLiteracyPct(n) >= 15; }).length;
-      lines.push("\n[四、生理伤毒与大脑运转健康度]");
+      var minorMaxMartial = 0;
+      var maxKoucai = 0;
+      var koucai120Cnt = 0;
+      var staleTagCnt = 0;
+      var richStarveCnt = 0;
+      var orthodoxTattooCnt = 0;
+      var ghostRetainerCnt = 0;
+      var elderHighBookCnt = 0;
+      var elderTotalCnt = 0;
+      alive.concat(p && p.alive ? [p] : []).forEach(function (a) {
+        if (LS.State.isChild(a)) {
+          var km = LS.Combat.getBestCombatSkill(a).lv;
+          if (km > minorMaxMartial) minorMaxMartial = km;
+        }
+        var kc = (a.skills && a.skills.koucai) ? a.skills.koucai.lv : 0;
+        if (kc > maxKoucai) maxKoucai = kc;
+        if (kc >= 120) koucai120Cnt++;
+        if (!a.prison && !a.cangue && (a.cangueDays || 0) <= 0 && /囹圄|死牢|枷号/.test(a.activeOverrideTag || "")) {
+          staleTagCnt++;
+        }
+        if ((a.starveDays || 0) >= 2 && (a.bankWen || 0) >= 300) {
+          richStarveCnt++;
+        }
+        if (a.factionId && Array.isArray(a.tattoos) && a.tattoos.indexOf("黥面罪徒") !== -1) {
+          var tf = LS.State.getFaction(a.factionId);
+          if (tf && (tf.righteous || tf.line === "court")) orthodoxTattooCnt++;
+        }
+        if (a.factionId && a.partyLeaderId) {
+          var ld = LS.State.findActor(a.partyLeaderId);
+          if (ld && Array.isArray(ld.expelledFactions) && ld.expelledFactions.indexOf(a.factionId) !== -1) {
+            ghostRetainerCnt++;
+          }
+        }
+        if (!a.isPlayer && a.factionId && a.rankLv >= 3) {
+          elderTotalCnt++;
+          var hasHigh = Object.keys(a.bookProgress || {}).some(function (bid) {
+            var bm = LS.Data.getManualMeta(bid);
+            return bm && bm.grade <= 5;
+          });
+          if (hasHigh) elderHighBookCnt++;
+        }
+      });
+      lines.push("\n[四、生理伤毒、成长曲线与硬伤零容忍监控]");
       lines.push(
         " · 全图郁毒>=15人数: " + stag15 + "人 | 血毒>=28人数: " + blood28 + "人 | 二三阶饥饿(>=4日): " + hunger2 + "人" +
-        " | 累计月度当差满额: " + (ast.dutyCompleted || 0) + "人次 | 外门弟子武艺/识字成长率: " +
-        outerTrained + "/" + outerSect.length + "人"
+        " | 累计月度当差满额: " + (ast.dutyCompleted || 0) + "人次 | 外门弟子成长率: " + outerTrained + "/" + outerSect.length + "人"
+      );
+      lines.push(
+        " · 成长与功法健康 -> 未成年最高武艺: " + minorMaxMartial + "级 | 全图最高口才: " + maxKoucai + "级 (>=120级: " + koucai120Cnt + "人)" +
+        " | 堂主长老持<=5品真传: " + elderHighBookCnt + "/" + elderTotalCnt + "人"
+      );
+      lines.push(
+        " · 硬伤零容忍核查 -> 自由人狱枷标签残留: " + staleTagCnt + "人 | 揣银票断粮>=2日: " + richStarveCnt + "人" +
+        " | 正道/官府现役黥面: " + orthodoxTattooCnt + "人 | 随叛徒流亡现役门人: " + ghostRetainerCnt + "人"
       );
       lines.push(
         " · 主角现状: 【" + p.name + "】" + p.age + "岁(" + p.stance + ") | 战力:" + LS.Combat.calcPower(p) +
-        " | 资产:" + LS.State.fmtWen(LS.State.getTotalWen(p)) + " | 兵刃:" + p.weaponName + " | 郁毒:" + (p.poisons.stagnant || 0) +
-        " | 饥饿:" + (p.starveDays || 0) + "日 | 恒产:" + (p.estates ? p.estates.length : 0) + "处 | 挂职:" + (p.jobSlotId || "无")
+        " | 资产:" + LS.State.fmtWen(LS.State.getTotalWen(p)) + " | 兵刃:" + p.weaponName + " | 秘籍:" + Object.keys(p.bookProgress || {}).length + "册" +
+        " | 生平:" + (p.lifeLedger ? p.lifeLedger.length : 0) + "条 | 恒产:" + (p.estates ? p.estates.length : 0) + "处 | 挂职:" + (p.jobSlotId || "无")
       );
 
       // 5. 动态大五人格与全因素概率生态体检（v2.1.1 新增）
@@ -361,7 +428,7 @@
   window.addEventListener("DOMContentLoaded", function () {
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.1.1 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
+      console.info("《乱世》EA v2.1.2 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

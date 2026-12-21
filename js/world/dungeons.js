@@ -77,13 +77,18 @@
         return true;
       }
 
-      // 第三层：主墓棺椁（可能遭遇黑道同行抢宝，破棺起出孤本与名器）
+      // 第三层：主墓棺椁（v2.1.2 仅抽同格或邻近1格内未入狱戴枷的闲散恶人，杜绝跨图瞬移抢宝）
       if (Math.random() < 0.35) {
-        var sNpcs = s.npcs.filter(function (n) { return n.alive && n.age >= 18 && !n.partyLeaderId && n.hidden.kindness < 45; });
+        var sNpcs = s.npcs.filter(function (n) {
+          if (!n.alive || n.id === actor.id || n.age < 18 || n.prison || n.cangue || (n.cangueDays || 0) > 0) return false;
+          if (n.partyLeaderId || n.roleTag === "四方行商" || n.jobSlotId) return false;
+          var distM = Math.abs(n.x - actor.x) + Math.abs(n.y - actor.y);
+          return distM <= 1 && n.hidden.kindness < 40 && n.hidden.discipline < 48;
+        });
         if (sNpcs.length > 0) {
           var rival = LS.State.pick(sNpcs);
           rival.x = actor.x; rival.y = actor.y; rival.z = -1;
-          if (actor.isPlayer) LS.State.addLog("combat", "【墓室狭路】刚撬开棺盖，暗处窜出同样摸金的【" + rival.name + "】拔刃抢宝！");
+          if (actor.isPlayer) LS.State.addLog("combat", "【墓室狭路】刚撬开棺盖，尾随潜入墓道的【" + rival.name + "】自暗处窜出拔刃抢宝！");
           var dres = LS.Combat.resolveDuel(actor, rival, true, !actor.isPlayer);
           if (!actor.alive || !dres.win) return false;
         }
@@ -105,8 +110,9 @@
       var gov = LS.State.getFaction("gov_luozhou");
       var leader = gov && gov.leaderId ? LS.State.findActor(gov.leaderId) : null;
       if (!leader || !leader.alive || !leader.hidden) return false;
-      return (leader.hidden.kindness <= 42 && (leader.hidden.greed || 50) >= 58) ||
-             (leader.hidden.discipline <= 42 && (leader.hidden.greed || 50) >= 52);
+      var h = leader.hidden;
+      // v2.1.2 淘汰独立 greed，完全由底层大五（低自律+中低仁善）驱动贪酷吏治
+      return (h.discipline <= 44 && h.kindness <= 52) || (h.kindness <= 34 && h.discipline <= 56);
     },
     isGreedyGovernor: function () {
       return this.isCorruptGovernor();
@@ -164,7 +170,10 @@
       var tipWen = cnt * 8;
       var bribed = false;
       if (allowBribe !== false && LS.State.getWen(actor) >= tipWen + 35) {
-        var willing = actor.isPlayer ? true : ((actor.hidden.discipline <= 65 || actor.attrs.con < 45));
+        // v2.1.2 取消挂机主角 100% 自动塞黑钱特殊照顾，玩家与 NPC 同按自身大五决定是否行贿皂隶
+        var fProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(actor) : { chaosBias: 1, orderBias: 1 };
+        var tipProb = LS.State.clamp(0.42 * fProf.chaosBias * (actor.attrs.con < 42 ? 1.35 : 0.95) * (1.35 - 0.35 * fProf.orderBias), 0.04, 0.88);
+        var willing = Math.random() < tipProb;
         if (willing && LS.State.payWen(actor, tipWen, false)) {
           bribed = true;
           var gov = LS.State.getFaction("gov_luozhou");
@@ -222,6 +231,12 @@
       actor.wounds.head.ext = LS.State.clamp(actor.wounds.head.ext + 8, 0, 110);
       if (LS.Events && LS.Events.refreshResultTraits) LS.Events.refreshResultTraits(actor);
       LS.State.recordLife(actor, "因重罪「" + reason + "」遭官府于颊上刺配【黥面罪徒】黑印", { social: -10, sensitivity: 8 }, true);
+      if (actor.factionId) {
+        var tFac = LS.State.getFaction(actor.factionId);
+        if (tFac && (tFac.righteous || tFac.line === "court") && this.enforceSectDiscipline) {
+          this.enforceSectDiscipline(actor, "犯重案遭官府刺配【黥面罪徒】（" + (reason || "刑名重犯") + "）", 3);
+        }
+      }
       if (actor.isPlayer) {
         LS.State.addLog("important", "【刺配黥面】你罪案深重，衙门行刑吏以银针浓墨在你颊上刺下【黥面罪徒】烙印（正道官门与体面字号自此拒收，唯潜赴洛州暗渠寻邪医刮骨可销）！");
       }
@@ -237,7 +252,12 @@
       var dist = Math.abs(actor.x || 0) + Math.abs(actor.y || 0);
       var escortDays = dist > 0 ? Math.min(6, Math.ceil(dist * 0.6)) : 0;
       var totalDays = LS.State.clamp(Math.round((days || 10) + escortDays), 5, 60);
-      var isDeathRow = !!options.isDeathRow || (actor.bounty || 0) >= 65;
+      var priorBounty = actor.bounty || 0;
+      var nextArrestCnt = (actor.arrestCount || 0) + 1;
+      var bloodDebt = priorBounty >= 45 ||
+        (actor.hidden && (actor.hidden.karma || 0) >= 95 && nextArrestCnt >= 2) ||
+        (nextArrestCnt >= 3 && (actor.infamy || 0) >= 65 && actor.hidden && (actor.hidden.karma || 0) >= 70);
+      var isDeathRow = !!options.isDeathRow || bloodDebt;
 
       // 1. 罚没部分随身铜钱充作衙门堂费（不动钱庄银票，留供狱中保释）
       var curCash = LS.State.getWen(actor);
@@ -294,17 +314,24 @@
         }
       }
 
-      // 3. 第三档极刑判定：惯犯/巨寇刺配黥面；滔天血债打入死牢候斩（10日倒计时）
-      actor.arrestCount = (actor.arrestCount || 0) + 1;
-      if (isDeathRow || (actor.bounty || 0) >= 45 || options.forceTattoo || options.tattoo || (actor.arrestCount >= 3 && (actor.infamy || 0) >= 45)) {
+      // 3. 第三档极刑判定：惯犯/巨寇刺配黥面；滔天血债打入死牢候斩（10日倒计时）；实罪回接正道/官府门规
+      actor.arrestCount = nextArrestCnt;
+      if (isDeathRow || priorBounty >= 35 || options.forceTattoo || options.tattoo || (actor.arrestCount >= 3 && (actor.infamy || 0) >= 42)) {
         this.brandCriminalTattoo(actor, crime || "积案重犯");
+      }
+      if (actor.factionId) {
+        var arFac = LS.State.getFaction(actor.factionId);
+        if (arFac && (arFac.righteous || arFac.line === "court") && this.enforceSectDiscipline) {
+          var arSev = (isDeathRow || totalDays >= 14 || actor.arrestCount >= 2 || options.forceTattoo) ? 3 : 2;
+          this.enforceSectDiscipline(actor, "犯案「" + (crime || "触犯王法") + "」被锁拿入州狱", arSev);
+        }
       }
       if (actor.jobSlotId && LS.Industry) {
         LS.Industry.resignStaff(actor, true);
       }
 
       // 4. 核销原有官府悬赏，坐标押赴 (0,0,0) 洛州州狱，五人同道转入地面「候监」不散队
-      var clearedBounty = actor.bounty || 0;
+      var clearedBounty = priorBounty;
       actor.bounty = 0;
       actor.travel = null;
       actor.cangue = null;
@@ -324,9 +351,14 @@
         });
       }
 
+      var minBailServe = (options.noInstantBail || totalDays >= 10 || actor.arrestCount >= 2 || priorBounty >= 10)
+        ? Math.min(6, Math.max(3, Math.round(totalDays * 0.35)))
+        : 0;
+
       actor.prison = {
         daysLeft: totalDays,
         daysServed: 0,
+        minBailServeDays: minBailServe,
         crime: crime || "触犯洛州王法",
         depth: 0,
         riotBonus: 0,
@@ -419,6 +451,7 @@
       if (!actor || !actor.prison) return;
       var restored = (targetZ === undefined) ? this.restoreSeizedItems(actor, reasonStr) : "";
       actor.prison = null;
+      actor.activeOverrideTag = "";
       actor.x = 0;
       actor.y = 0;
       actor.z = targetZ !== undefined ? targetZ : 0;
@@ -465,6 +498,13 @@
       if (!payer || !payer.alive || !prisoner || !prisoner.alive || !prisoner.prison) return false;
       if (prisoner.prison.executionDays) {
         if (payer.isPlayer) LS.State.addLog("normal", "【不准保释】【" + prisoner.name + "】身犯死罪候斩，寻常赎银绝难开释（唯有买通贪官改判或提刀劫牢）！");
+        return false;
+      }
+      var minServe = prisoner.prison.minBailServeDays || 0;
+      if ((prisoner.prison.daysServed || 0) < minServe) {
+        if (payer.isPlayer) {
+          LS.State.addLog("normal", "【收押禁保期】【" + prisoner.name + "】所涉实罪未满过堂定卷期（须至少关押满 " + minServe + " 日方可纳银保释，当前已押 " + (prisoner.prison.daysServed || 0) + " 日）！");
+        }
         return false;
       }
       var fee = this.calcBailCostWen(prisoner);
@@ -592,6 +632,9 @@
       if ((actor.stamina || 0) < 18) {
         if (actor.isPlayer) LS.State.addLog("normal", "你眼下体力虚脱（需体力 ≥ 18），强行越狱必遭牢头擒获，宜先吐纳养精蓄锐。");
         return false;
+      }
+      if (s && s.auditStats && (pr.depth || 0) === 0) {
+        s.auditStats.prisonBreakAttempts = (s.auditStats.prisonBreakAttempts || 0) + 1;
       }
       actor.stamina = Math.max(0, actor.stamina - 16);
 
@@ -726,6 +769,7 @@
       teamMems.forEach(function (m) { raiderPow += Math.round(LS.Combat.calcPower(m) * 0.42); });
 
       var wardenPow = guardNpc ? LS.Combat.calcPower(guardNpc) : 68;
+      if (s && s.auditStats) s.auditStats.prisonRaidAttempts = (s.auditStats.prisonRaidAttempts || 0) + 1;
       var chk = LS.Events.rollCheck(raider, raiderPow, wardenPow + (isExecSave ? 12 : 4), isExecSave ? "午时劫法场" : "提刀劫州狱");
       raider.stamina = Math.max(5, raider.stamina - 22);
 
@@ -733,8 +777,8 @@
         if (s && s.auditStats) s.auditStats.prisonRaids = (s.auditStats.prisonRaids || 0) + 1;
         raider.bounty = Math.min(200, (raider.bounty || 0) + 18);
         raider.infamy = (raider.infamy || 0) + 16;
-        if (raider.factionId === "gov_luozhou") {
-          this.enforceSectDiscipline(raider, "吃里扒外提刀劫夺州狱重犯", 3);
+        if (raider.factionId) {
+          this.enforceSectDiscipline(raider, "公然持械强闯州狱劫夺囚犯", 3);
         }
         this.restoreSeizedItems(prisoner, "劫狱夺回");
         this.releaseFromPrison(prisoner, "获【" + raider.name + "】拔刀劫狱救出", -1);
@@ -751,7 +795,7 @@
         LS.Combat.inflictWound(raider, LS.Data.BODY_PARTS[1], 22, 12, null);
         if (raider.alive) {
           if (raider.isPlayer) LS.State.addLog("combat", "【劫狱失手】镇守府铁甲卫兵四面合围，你力战不支被长枪拍翻，反遭一并锁入洛州州狱！", chk.tag);
-          this.arrestActor(raider, 20, "公然持械劫夺州狱", { forceTattoo: true });
+          this.arrestActor(raider, 20, "公然持械劫夺州狱", { forceTattoo: true, noInstantBail: true });
         }
         return false;
       }
@@ -780,11 +824,13 @@
       return false;
     },
 
-    // 狱中挂机自决 AI（玩家未暂停挂机与后台囚犯共用）
+    // 狱中挂机自决 AI（玩家未暂停挂机与后台囚犯共用；后台囚犯每日由 tickPunishmentsDaily 推进）
     runPrisonAiStep: function (actor) {
       if (!actor || !actor.alive || !actor.prison) return;
       var pr = actor.prison;
-      var h = actor.hidden;
+      var pProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(actor) : {
+        orderBias: 1, chaosBias: 1, expBias: 1
+      };
 
       // 1. 死牢自救优先级最高：买命 -> 越狱
       if (pr.executionDays) {
@@ -792,7 +838,7 @@
           this.bribeDeathRow(actor);
           return;
         }
-        if ((actor.stamina || 0) >= 24) {
+        if ((actor.stamina || 0) >= 22) {
           this.attemptPrisonBreak(actor, "canal");
           return;
         }
@@ -800,22 +846,34 @@
         return;
       }
 
-      // 2. 有充裕余钱且性情稳健者优先破财保释（玩家挂机仅在未开急报暂停且资产极宽裕 >= 5倍赎金时自动保释，避免乱花救命钱）
-      var bailFee = this.calcBailCostWen(actor);
-      if (!actor.isPlayer && LS.State.getTotalWen(actor) >= bailFee * 2.2 && pr.daysLeft >= 5 && h.discipline >= 40) {
-        this.bailPrisoner(actor, actor);
-        return;
-      }
-
-      // 3. 狂放叛逆/唯我恶徒在体力充沛且刑期较长时尝试撬锁越狱
-      if ((h.discipline <= 30 || actor.stance === "叛逆" || actor.stance === "唯我") &&
-          pr.daysLeft >= 7 && (actor.stamina || 0) >= 55 && Math.random() < (actor.isPlayer ? 0.18 : 0.32)) {
+      // 1B. 已撬开一层/二层越狱途中者：只要体力够即一鼓作气继续破关，不半途停下闲聊
+      if ((pr.depth || 0) > 0 && (actor.stamina || 0) >= 22) {
         this.attemptPrisonBreak(actor, "canal");
         return;
       }
 
+      // 2. 已过禁保窗口且余钱充裕、性情求稳者破财保释
+      var minServe = pr.minBailServeDays || 0;
+      var bailFee = this.calcBailCostWen(actor);
+      if (!actor.isPlayer && (pr.daysServed || 0) >= minServe && LS.State.getTotalWen(actor) >= bailFee * 2.2 && pr.daysLeft >= 4) {
+        var bailProb = LS.State.clamp(0.45 * pProf.orderBias, 0.10, 0.85);
+        if (Math.random() < bailProb && this.bailPrisoner(actor, actor)) {
+          return;
+        }
+      }
+
+      // 3. 按大五连续概率（低自律+高探索+剩余刑期/证物被黑风险）尝试撬锁越狱
+      if (pr.daysLeft >= 4 && (actor.stamina || 0) >= 38) {
+        var gearUrgency = (this.isCorruptGovernor() && pr.seizedItems && pr.seizedItems.length > 0) ? 1.45 : 1.0;
+        var breakProb = LS.State.clamp(0.09 * pProf.chaosBias * pProf.expBias * gearUrgency * (actor.isPlayer ? 0.75 : 1.0), 0.015, 0.42);
+        if (Math.random() < breakProb) {
+          this.attemptPrisonBreak(actor, "canal");
+          return;
+        }
+      }
+
       // 4. 安分吐纳逼毒或与同监犯人切磋结交
-      if (LS.State.totalPoisons(actor) >= 8 || LS.State.totalWounds(actor).sum >= 18 || (actor.stamina || 0) < 45) {
+      if (LS.State.totalPoisons(actor) >= 8 || LS.State.totalWounds(actor).sum >= 18 || (actor.stamina || 0) < 42) {
         this.prisonAction(actor, "meditate");
       } else {
         this.prisonAction(actor, Math.random() < 0.5 ? "chat" : "spar");
@@ -843,6 +901,7 @@
           if (leftC <= 0) {
             a.cangue = null;
             a.cangueDays = 0;
+            a.activeOverrideTag = "";
             if (a.isPlayer) LS.State.addLog("normal", "【枷号期满】巡检差役卸去你项上木枷将你驱散，脖子肩膀酸肿不堪，总算重获行动自由。");
           } else {
             if (a.cangue) a.cangue.daysLeft = leftC;
@@ -864,7 +923,7 @@
             if (a.isPlayer) LS.State.addLog("combat", "【狱中私刑】你未给牢头塞常例孝敬，恶牢头借故过堂给你上了半柱香夹棍（双臂受创）！");
           }
 
-          if (pr.daysServed >= 5 && Math.random() < 0.18) {
+          if (pr.daysServed >= 4 && Math.random() < 0.24) {
             var valuableIdx = -1;
             for (var si = 0; si < (pr.seizedItems || []).length; si++) {
               var sit = pr.seizedItems[si];
@@ -951,7 +1010,23 @@
           }
         }
 
-        // 2C. 普通徒刑期满开释
+        // 2C. 后台在押囚犯每日推进一次狱中 AI（摆脱 4 日轮询卡死三层越狱），以及候监同道尝试捞人
+        if (!a.isPlayer && a.alive && a.prison) {
+          a._ranPrisonAiTick = s.tick;
+          self.runPrisonAiStep(a);
+          if (!a.alive || !a.prison) return;
+          if (a.partyMembers && a.partyMembers.length > 0) {
+            var waiters = LS.State.getPartyMembers(a, false);
+            for (var wi = 0; wi < waiters.length; wi++) {
+              if (waiters[wi] && waiters[wi].alive && !waiters[wi].prison && Math.random() < 0.45) {
+                if (self.tryCompanionRescueLeader(waiters[wi], a)) break;
+              }
+            }
+            if (!a.alive || !a.prison) return;
+          }
+        }
+
+        // 2D. 普通徒刑期满开释
         pr.daysLeft -= 1;
         if (pr.daysLeft <= 0 && !pr.executionDays) {
           self.releaseFromPrison(a, "熬满刑期开释", 0);

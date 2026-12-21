@@ -42,8 +42,9 @@
       var soc = LS.State.clamp(h.social !== undefined ? h.social : 50, 0, 100);
       var exp = LS.State.clamp(h.explore !== undefined ? h.explore : 50, 0, 100);
       var sens = LS.State.clamp(h.sensitivity !== undefined ? h.sensitivity : 45, 0, 100);
-      // 贪欲倾向由低仁善、低自律与高野心(探索)联合连续推导，取代孤立僵尸字段
-      var greedComposite = LS.State.clamp((100 - kind) * 0.45 + (100 - disc) * 0.30 + exp * 0.25, 0, 100);
+      // 彻底淘汰独立 hidden.greed：贪财倾向由低自律、低仁善与探索求变联合衍生
+      var greedComposite = LS.State.clamp((100 - disc) * 0.42 + (100 - kind) * 0.38 + exp * 0.20, 0, 100);
+      var invK = 1 - kind / 100;
       var score = (LS.State && LS.State.calcStanceScore) ? LS.State.calcStanceScore(h) : 50;
       return {
         kindness: kind,
@@ -57,13 +58,19 @@
         e: exp / 100,
         n: sens / 100,
         goodBias: this.curve(kind, 0.14, 1.90, false),
-        evilBias: this.curve(kind, 0.12, 2.15, true),
-        orderBias: this.curve(disc, 0.25, 1.80, false),
-        chaosBias: this.curve(disc, 0.25, 1.85, true),
-        socBias: this.curve(soc, 0.35, 1.80, false),
-        expBias: this.curve(exp, 0.35, 1.80, false),
-        greedBias: this.curve(greedComposite, 0.25, 1.95, false),
-        emoMult: 0.65 + 0.70 * (sens / 100),
+        // 高仁善区间引入非线性陡降压制：体面好人平时极难被底噪抽中阴招，唯血仇或断粮绝境可顶穿
+        evilBias: 0.025 + 2.15 * Math.pow(invK, 1.75),
+        viciousBias: 0.008 + 2.25 * Math.pow(invK, 2.35),
+        orderBias: this.curve(disc, 0.25, 1.82, false),
+        chaosBias: this.curve(disc, 0.22, 1.88, true),
+        socBias: this.curve(soc, 0.30, 1.85, false),
+        loneBias: this.curve(soc, 0.35, 1.75, true),
+        expBias: this.curve(exp, 0.30, 1.88, false),
+        steadyBias: this.curve(exp, 0.35, 1.75, true),
+        sensBias: this.curve(sens, 0.32, 1.85, false),
+        calmBias: this.curve(sens, 0.35, 1.75, true),
+        greedBias: this.curve(greedComposite, 0.24, 1.95, false),
+        emoMult: 0.65 + 0.75 * (sens / 100),
         stanceScore: score
       };
     },

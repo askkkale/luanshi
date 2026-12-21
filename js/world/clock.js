@@ -98,9 +98,13 @@
         s.npcs.forEach(function (n) {
           if (!n.alive) return;
           n.age += 1;
-          if (n.age === 16 && (n.rank === "少年" || n.rank === "流民孤童" || n.rank === "市井小童" || n.rank === "药铺学徒" || n.rank === "分舵学徒" || n.rank === "小沙弥" || n.rank === "军营小厮")) {
-            n.rank = n.factionId ? LS.Data.getRankTitle(LS.State.getFaction(n.factionId), 0) : "散人";
+          if (n.age === 16 && (n.rank === "少年" || n.rank === "流民孤童" || n.rank === "市井小童" || n.rank === "药铺学徒" || n.rank === "分舵学徒" || n.rank === "小沙弥" || n.rank === "军营小厮" || n.rank === "山门学徒")) {
+            var cFac = n.factionId ? LS.State.getFaction(n.factionId) : null;
+            n.rank = cFac ? LS.Data.getRankTitle(cFac, 0) : "散人";
             n.roleTag = "";
+            if (cFac && (!n.bookProgress || Object.keys(n.bookProgress).length === 0) && LS.State.grantInitialFactionManuals) {
+              LS.State.grantInitialFactionManuals(n, cFac);
+            }
             if (LS.State.deriveOccupationId) n.occupationId = LS.State.deriveOccupationId(n);
             if (n.adoptedById === p.id) {
               LS.State.addLog("important", "【少年及冠】你收养的【" + n.name + "】年满十六岁，已然长成少年侠客模样。");

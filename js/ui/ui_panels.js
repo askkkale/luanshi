@@ -780,7 +780,7 @@
           "<button class='btn btn-sm btn-gold' onclick='LS.UI.doPrisonAct(\"meditate\")'>闭目吐纳逼毒 (+1日)</button>" +
           (!pr.bribedEntry ? "<button class='btn btn-sm' onclick='LS.UI.doJailBribe()'>塞260文打点牢头 (换净食免私刑)</button>" : "<span class='tag tag-green'>已打点牢头享净食</span>") +
           (!isDeath
-            ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doBailSelf()'>纳银保释出狱 (" + LS.State.fmtWen(bailFee) + "·支持银票)</button>")
+            ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doBailSelf()'>纳银保释出狱 (" + LS.State.fmtWen(bailFee) + ((pr.minBailServeDays || 0) > (pr.daysServed || 0) ? ("·押满" + pr.minBailServeDays + "日准保") : "·支持银票") + ")</button>")
             : (isCorrupt
               ? "<button class='btn btn-sm btn-gold' onclick='LS.UI.doBribeDeathRow()'>散财22两买通贪官改判「死罪活免」</button>"
               : "<span class='tag tag-red'>清官主政·死罪不准赎买</span>")) +
@@ -1337,9 +1337,9 @@
               }).join("") + "</div>")
             : "") +
           "<div class='btn-grid'>" +
-          "<button class='btn btn-sm' onclick='LS.UI.intel(\"grave\")'>打听遗冢下落 (850文)</button>" +
-          "<button class='btn btn-sm' onclick='LS.UI.intel(\"vein\")'>打听深层矿藏 (850文)</button>" +
-          "<button class='btn btn-sm' onclick='LS.UI.intel(\"enemy\")'>追查仇家行踪 (850文)</button>" +
+          "<button class='btn btn-sm' onclick='LS.UI.intel(\"grave\")'>打听遗冢下落 (2两500文)</button>" +
+          "<button class='btn btn-sm' onclick='LS.UI.intel(\"vein\")'>打听深层真矿/墓 (3两)</button>" +
+          "<button class='btn btn-sm' onclick='LS.UI.intel(\"enemy\")'>追查仇家行踪 (1两500文)</button>" +
           "<button class='btn btn-sm btn-gold' onclick='LS.UI.blackManual()'>鬼市淘买古卷 (12两500文)</button>" +
           "<button class='btn btn-sm' onclick='LS.UI.buyRank()'>打点关节捐官 (25两)</button>" +
           "<button class='btn btn-sm' onclick='LS.UI.bribe()'>贿赂胥吏撤缉</button>" +

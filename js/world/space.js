@@ -71,16 +71,24 @@
       return s.nodes[key] || null;
     },
 
-    // 计算当前坐标潜藏资源（由确定性哈希决定，未勘测前隐藏）
+    // 计算当前坐标潜藏资源（v2.1.2 大幅压低天然古墓密度，整州地底仅留零星真古墓，市集城池正下方不出野古墓）
     getPotentialResource: function (x, y, z) {
       var h = this.coordHash(x, y, z);
-      if (z < 0 && h % 100 < 52) {
-        return h % 2 === 0 ? LS.Data.RESOURCES[0] : LS.Data.RESOURCES[2];
+      if (z < 0) {
+        var surfT = this.getTerrainAt(x, y, 0);
+        var roll = h % 100;
+        if (!surfT.hasMarket && roll < 4) {
+          return LS.Data.RESOURCES[2];
+        }
+        if (roll >= 4 && roll < 22) {
+          return LS.Data.RESOURCES[0];
+        }
+        return null;
       }
-      if (z > 0 && h % 100 < 48) {
+      if (z > 0 && h % 100 < 32) {
         return LS.Data.RESOURCES[1];
       }
-      if (z === 0 && h % 100 < 18) {
+      if (z === 0 && h % 100 < 12) {
         return LS.Data.RESOURCES[1];
       }
       return null;
@@ -437,14 +445,15 @@
       LS.State.gainSkill(actor, "kance", 2);
 
       if (pot && chk.ok && !node.resource) {
+        var initStock = pot.id === "ancient_tomb" ? LS.State.randInt(1, 2) : LS.State.randInt(3, 6);
         node.resource = {
           id: pot.id,
           name: pot.name,
           item: pot.item,
           skill: pot.skill,
-          stock: LS.State.randInt(4, 9)
+          stock: initStock
         };
-        LS.State.recordLife(actor, "于 (" + actor.x + "," + actor.y + "," + actor.z + ") 勘测发现【" + pot.name + "】", { explore: 4 }, true);
+        LS.State.recordLife(actor, "于 (" + actor.x + "," + actor.y + "," + actor.z + ") 勘测发现【" + pot.name + "】", { explore: 3 }, true);
         if (actor.isPlayer) {
           LS.State.addLog("important", "【勘测破隐】你细致踏勘山川脉络，在当前坐标发现了隐蔽的【" + pot.name + "】（储量 " + node.resource.stock + "）！", chk.tag);
         }
@@ -470,12 +479,13 @@
           var un = this.getSparseNode(actor.x, actor.y, -1, true);
           un.unlockedZ = true;
           if (!un.resource) {
+            var subStock = subPot.id === "ancient_tomb" ? LS.State.randInt(1, 2) : LS.State.randInt(3, 6);
             un.resource = {
               id: subPot.id,
               name: subPot.name,
               item: subPot.item,
               skill: subPot.skill,
-              stock: LS.State.randInt(4, 8)
+              stock: subStock
             };
           }
           if (actor.isPlayer) {
@@ -520,16 +530,27 @@
 
       res.stock -= 1;
       if (res.item === "manual_or_silver") {
-        var wenGain = LS.State.randInt(3200, 11500);
+        // v2.1.2 古墓产出压实：银钱800~3500文，秘籍掉率30%且按品阶分梯队权重（禁白爆1~2品绝世神功）
+        var wenGain = LS.State.randInt(800, 3500);
         LS.State.addWen(actor, wenGain);
         var extraMsg = "前朝陪葬金银折合 " + LS.State.fmtWen(wenGain);
-        if (Math.random() < 0.55) {
-          var m = LS.State.pick(LS.Data.MANUALS);
-          var lr = LS.State.learnManual(actor, m, Math.random() < 0.5);
-          extraMsg += "、古卷《" + lr.label + "》";
+        if (Math.random() < 0.30) {
+          var tierRoll = Math.random();
+          var allowedGrades = tierRoll < 0.65 ? [7, 8, 9] : (tierRoll < 0.92 ? [5, 6] : [3, 4]);
+          var isFrag = tierRoll >= 0.65 ? true : (Math.random() < 0.45);
+          var tPool = LS.Data.MANUALS.filter(function (x) { return allowedGrades.indexOf(x.grade) !== -1; });
+          var m = LS.State.pick(tPool.length ? tPool : LS.Data.MANUALS.filter(function (x) { return x.grade >= 5; }));
+          var lr = LS.State.learnManual(actor, m, isFrag);
+          extraMsg += "、古卷《" + lr.label + (isFrag ? "·残篇" : "") + "》";
         }
         actor.hidden.karma = LS.State.clamp(actor.hidden.karma + 4, 0, 200);
-        LS.State.recordLife(actor, "掘开前朝秘藏古墓，得" + extraMsg, { explore: 5, kindness: -2 }, true);
+        if (actor.factionId) {
+          var tFac = LS.State.getFaction(actor.factionId);
+          if (tFac && tFac.righteous && Math.random() < 0.35 && this.enforceSectDiscipline) {
+            this.enforceSectDiscipline(actor, "私掘前朝古墓摸金", 1);
+          }
+        }
+        LS.State.recordLife(actor, "掘开前朝秘藏古墓，得" + extraMsg, { explore: 3, kindness: -2 }, true);
         if (actor.isPlayer) {
           LS.State.addLog("important", "【古墓摸金】破解墓道机关，获" + extraMsg + "！（余量 " + res.stock + "）", chk.tag);
         }

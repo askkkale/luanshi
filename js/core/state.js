@@ -266,6 +266,17 @@
       var seq = 1;
 
       // 1. 洛州界「1 官府(18人) + 1 本州唯一总坛·少林(36人全男) + 5 外州驻洛分舵(各11人,封顶Lv3)」= 109 名在册众生
+      var monkDeck = D.MONK_NAMES.slice();
+      for (var mdi = monkDeck.length - 1; mdi > 0; mdi--) {
+        var mdj = randInt(0, mdi);
+        var mdt = monkDeck[mdi]; monkDeck[mdi] = monkDeck[mdj]; monkDeck[mdj] = mdt;
+      }
+      var monkIdx = 0;
+      var nextMonkName = function () {
+        if (monkIdx < monkDeck.length) return "释" + monkDeck[monkIdx++];
+        return "释" + pick(D.MONK_NAMES);
+      };
+
       factions.forEach(function (fac) {
         var isShaolin = fac.id === "sect_shaolin";
         var isGov = fac.id === "gov_luozhou";
@@ -276,12 +287,12 @@
         // 掌权者（总坛/官府为 Lv5，外州分舵封顶 Lv3 洛州分舵主）
         var topLv = isHQ ? 5 : 3;
         var leader = self.createActor("npc_" + (seq++), randInt(36, 56), false, isHQ ? "leader" : "branch_chief", forcedG);
-        if (isShaolin) leader.name = "释" + pick(D.MONK_NAMES);
+        if (isShaolin) leader.name = nextMonkName();
         leader.factionId = fac.id;
         leader.rankLv = topLv;
         leader.rank = D.getRankTitle(fac, topLv);
-        leader.merit = isHQ ? 750 : 280;
-        leader.contrib = isHQ ? 500 : 220;
+        leader.merit = isHQ ? 920 : 420;
+        leader.contrib = isHQ ? 680 : 300;
         leader.x = fac.x; leader.y = fac.y; leader.z = fac.z;
         self.grantInitialFactionManuals(leader, fac);
         fac.leaderId = leader.id;
@@ -297,9 +308,9 @@
 
           for (var e4 = 0; e4 < lv4Cnt; e4++) {
             var n4 = self.createActor("npc_" + (seq++), randInt(34, 54), false, "elder", forcedG);
-            if (isShaolin) n4.name = "释" + pick(D.MONK_NAMES);
+            if (isShaolin) n4.name = nextMonkName();
             n4.factionId = fac.id; n4.rankLv = 4; n4.rank = D.getRankTitle(fac, 4);
-            n4.merit = 480; n4.contrib = 320;
+            n4.merit = 640; n4.contrib = 450;
             n4.x = fac.x; n4.y = fac.y; n4.z = fac.z;
             self.grantInitialFactionManuals(n4, fac);
             self.adjustRel(n4, leader, { favor: randInt(10, 45), fear: randInt(10, 30) }, "同门");
@@ -307,9 +318,9 @@
           }
           for (var e3 = 0; e3 < lv3Cnt; e3++) {
             var n3 = self.createActor("npc_" + (seq++), randInt(26, 46), false, "elder", forcedG);
-            if (isShaolin) n3.name = "释" + pick(D.MONK_NAMES);
+            if (isShaolin) n3.name = nextMonkName();
             n3.factionId = fac.id; n3.rankLv = 3; n3.rank = D.getRankTitle(fac, 3);
-            n3.merit = 260; n3.contrib = 180;
+            n3.merit = 410; n3.contrib = 260;
             n3.x = e3 < 4 ? fac.x : clamp(fac.x + randInt(-1, 1), -6, 6);
             n3.y = e3 < 4 ? fac.y : clamp(fac.y + randInt(-1, 1), -6, 6);
             n3.z = e3 < 4 ? fac.z : 0;
@@ -318,23 +329,25 @@
           }
           for (var e2 = 0; e2 < lv2Cnt; e2++) {
             var n2 = self.createActor("npc_" + (seq++), randInt(20, 38), false, basePreset, forcedG);
+            if (isShaolin) n2.name = nextMonkName();
             n2.factionId = fac.id; n2.rankLv = 2; n2.rank = D.getRankTitle(fac, 2);
-            n2.merit = 120; n2.contrib = 90;
+            n2.merit = 240; n2.contrib = 130;
             n2.x = e2 < 5 ? fac.x : randInt(-5, 5); n2.y = e2 < 5 ? fac.y : randInt(-5, 5); n2.z = e2 < 5 ? fac.z : 0;
             self.grantInitialFactionManuals(n2, fac);
             npcs.push(n2);
           }
           for (var e0 = 0; e0 < lowCnt; e0++) {
             var n0 = self.createActor("npc_" + (seq++), randInt(16, 28), false, basePreset, forcedG);
-            n0.factionId = fac.id; n0.rankLv = e0 % 2; n0.rank = D.getRankTitle(fac, n0.rankLv);
-            n0.merit = n0.rankLv * 45; n0.contrib = 35;
+            if (isShaolin) n0.name = nextMonkName();
+            n0.factionId = fac.id; n0.rankLv = e0 < Math.floor(lowCnt * 0.4) ? 1 : 0; n0.rank = D.getRankTitle(fac, n0.rankLv);
+            n0.merit = n0.rankLv * 120; n0.contrib = n0.rankLv ? 65 : 25;
             n0.x = e0 < 7 ? fac.x : randInt(-6, 6); n0.y = e0 < 7 ? fac.y : randInt(-6, 6); n0.z = e0 < 7 ? fac.z : 0;
             self.grantInitialFactionManuals(n0, fac);
             npcs.push(n0);
           }
           for (var c = 0; c < kidCnt; c++) {
             var kid = self.createActor("npc_" + (seq++), randInt(8, 15), false, "child", forcedG);
-            if (isShaolin) kid.name = "释" + pick(D.MONK_NAMES);
+            if (isShaolin) kid.name = nextMonkName();
             kid.factionId = fac.id; kid.rankLv = 0;
             kid.rank = isGov ? "军营小厮" : "小沙弥";
             kid.roleTag = kid.rank;
@@ -467,7 +480,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v2_1_1",
+        version: "ea_v2_1_2",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -485,10 +498,11 @@
         seizedMarketPool: [],
         auditStats: {
           flogged: 0, cangued: 0, jailedTotal: 0, tattooed: 0, executed: 0,
-          embezzled: 0, prisonBreaks: 0, prisonRaids: 0, wildKills: 0, townDuels: 0,
+          embezzled: 0, prisonBreaks: 0, prisonBreakAttempts: 0, prisonRaids: 0, prisonRaidAttempts: 0,
+          wildKills: 0, townDuels: 0,
           schemes: 0, dutyCompleted: 0,
           socialPositive: 0, socialSkip: 0, socialOpen: 0, socialScheme: 0,
-          npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0
+          npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0, vaultRedeemed: 0
         },
         graves: [],
         urgentBox: [],
@@ -535,6 +549,7 @@
       if (a.seekingLivelihood === undefined) a.seekingLivelihood = false;
       if (a.monthDutyDays === undefined) a.monthDutyDays = 0;
       if (a.wildForagedTick === undefined) a.wildForagedTick = 0;
+      if (a.wildForagedUntilTick === undefined) a.wildForagedUntilTick = a.wildForagedTick || 0;
       if (a.busyTick === undefined) a.busyTick = 0;
       if (a.activeOverrideTag === undefined) a.activeOverrideTag = "";
       if (a.literacyExp === undefined) a.literacyExp = this.literacyPctToExp(15);
@@ -560,7 +575,8 @@
       if (!a.socialCd || typeof a.socialCd !== "object") a.socialCd = {};
       if (a.goalUntilTick === undefined) a.goalUntilTick = 0;
       if (a.dyingElderCdTick === undefined) a.dyingElderCdTick = 0;
-      if (a.hidden && a.hidden.greed === undefined) a.hidden.greed = randInt(20, 80);
+      if (a.consecutiveNoDutyMonths === undefined) a.consecutiveNoDutyMonths = 0;
+      if (a.hidden && a.hidden.greed !== undefined) delete a.hidden.greed;
       if (a.hidden && a.hidden.lecherCount === undefined) a.hidden.lecherCount = 0;
       if (a.hidden && this.deriveStanceFromHidden) {
         a.stance = this.deriveStanceFromHidden(a.hidden, null);
@@ -659,13 +675,14 @@
       if (!parsed.auditStats) {
         parsed.auditStats = {
           flogged: 0, cangued: 0, jailedTotal: 0, tattooed: 0, executed: 0,
-          embezzled: 0, prisonBreaks: 0, prisonRaids: 0, wildKills: 0, townDuels: 0,
+          embezzled: 0, prisonBreaks: 0, prisonBreakAttempts: 0, prisonRaids: 0, prisonRaidAttempts: 0,
+          wildKills: 0, townDuels: 0,
           schemes: 0, dutyCompleted: 0,
           socialPositive: 0, socialSkip: 0, socialOpen: 0, socialScheme: 0,
-          npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0
+          npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0, vaultRedeemed: 0
         };
       } else {
-        ["socialPositive", "socialSkip", "socialOpen", "socialScheme", "npcSworn", "npcRomance", "npcParty", "sectPurged"].forEach(function (k) {
+        ["socialPositive", "socialSkip", "socialOpen", "socialScheme", "npcSworn", "npcRomance", "npcParty", "sectPurged", "prisonBreakAttempts", "prisonRaidAttempts", "vaultRedeemed"].forEach(function (k) {
           if (parsed.auditStats[k] === undefined) parsed.auditStats[k] = 0;
         });
       }
@@ -678,7 +695,7 @@
         if (a && self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
       });
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_1";
+      parsed.version = "ea_v2_1_2";
     },
 
     loadOrInit: function () {
@@ -760,7 +777,7 @@
       var jailedNpcs = aliveNpcs.filter(function (n) { return !!n.prison; });
       var ownedInd = (s.industries || []).filter(function (sl) { return !!sl.ownerId; }).length;
       var lines = [
-        "=== 《乱世》EA v2.1.1 洛州界世界与角色简报 ===",
+        "=== 《乱世》EA v2.1.2 洛州界世界与角色简报 ===",
         "时间：" + this.formatDate(s) + " (第" + s.gen + "世 / Tick " + s.tick + ")",
         "主角：" + p.name + "（" + (p.gender || "男") + " · " + (p.orientation || "异性恋") + " · " + p.age + "岁 · " + p.origin + " · 立场:" + p.stance + "）",
         "坐标：(" + p.x + "," + p.y + "," + p.z + ") | 随身现钱：" + this.fmtWen(p.wen) + " | 钱庄银票：" + this.fmtWen(p.bankWen || 0) +

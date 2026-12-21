@@ -77,7 +77,7 @@
       return this.getSparBlockReason(actor) === "";
     },
 
-    // 受方接招防备大脑：带郁毒/伤势/饥饿力竭，或面对宿怨仇家、高恶名凶徒邀战时一律抱恙回绝
+    // 受方接招防备大脑：带郁毒/伤势/饥饿力竭回绝；面对高恶名凶徒按自身大五连续概率决定是否接招（取消主角特权硬锁）
     canAcceptSpar: function (defender, attacker) {
       if (!defender || !defender.alive || !this.canInitiateSpar(defender)) return false;
       if (!attacker) return true;
@@ -87,8 +87,10 @@
       if (attacker.schemingTargetId === defender.id && defAlert >= 115 && (rel.favor || 0) < 25) {
         return false;
       }
-      if ((defender.isPlayer || defender.hidden.discipline >= 45) && (attacker.infamy || 0) >= 45 && (rel.favor || 0) < 30) {
-        return false;
+      if ((attacker.infamy || 0) >= 45 && (rel.favor || 0) < 28) {
+        var dProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(defender) : { orderBias: 1, goodBias: 1, chaosBias: 1 };
+        var rejectProb = LS.State.clamp(0.28 * dProf.orderBias * dProf.goodBias * (1.25 - 0.30 * dProf.chaosBias), 0.04, 0.86);
+        if (Math.random() < rejectProb) return false;
       }
       return true;
     },
@@ -129,7 +131,11 @@
         this.calcWoundPoisonPenalty(actor);
       var hungerMult = this.getHungerPowerMult(actor);
       var res = Math.max(4, Math.round(Math.max(4, raw) * hungerMult));
-      if (LS.State.isChild(actor)) res = Math.min(res, 28);
+      // v2.1.2 不设少年战力死上限 28，按少年体格比例折算，既贴合骨骼未成又不埋没真正的少年天才
+      if (LS.State.isChild(actor)) {
+        var youthScale = LS.State.clamp(0.52 + Math.max(0, (actor.age || 12) - 8) * 0.055, 0.50, 0.92);
+        res = Math.max(4, Math.round(res * youthScale));
+      }
       return res;
     },
 
@@ -421,18 +427,21 @@
         var opp = observer === attacker ? defender : attacker;
         if (!observer.alive || !opp.manuals || !opp.manuals.length) return;
         var oProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(observer) : { chaosBias: 1, expBias: 1, evilBias: 1 };
-        var baseChance = Math.max(0.005, (observer.attrs.int - 48) * 0.006 + (observer.hidden.luck - 50) * 0.0025);
-        var stealChance = LS.State.clamp(baseChance * (0.45 + 0.35 * oProf.chaosBias + 0.25 * oProf.expBias), 0.003, 0.22);
+        var baseChance = Math.max(0.002, (observer.attrs.int - 50) * 0.0025 + (observer.hidden.luck - 50) * 0.001);
+        var modeScale = lethal ? 1.0 : 0.25;
+        var maxCap = lethal ? 0.09 : 0.025;
+        var stealChance = LS.State.clamp(baseChance * modeScale * (0.45 + 0.35 * oProf.chaosBias + 0.25 * oProf.expBias), 0.001, maxCap);
         if (Math.random() < stealChance) {
           var targetMName = LS.State.pick(opp.manuals).replace("·残篇", "");
           var mMeta = LS.Data.getManualMeta(targetMName);
           if (mMeta && observer.manuals.indexOf(mMeta.name) === -1 && observer.manuals.indexOf(mMeta.name + "·残篇") === -1) {
-            // 非生死切磋大幅压低偷学 1~3 品镇派绝学概率
-            if (!lethal && mMeta.grade <= 3 && Math.random() >= 0.15) return;
+            // 非生死切磋严控高阶功法外泄，生死搏杀拼尽全力更易窥破杀招
+            if (!lethal && mMeta.grade <= 3 && Math.random() >= 0.06) return;
+            if (!lethal && mMeta.grade <= 5 && Math.random() >= 0.35) return;
             var lr = LS.State.learnManual(observer, mMeta, true);
             observer.infamy += 3;
             LS.State.adjustRel(opp, observer, { hatred: 24, favor: -22 });
-            LS.State.recordLife(observer, "交锋之际临阵偷学【" + opp.name + "】的《" + lr.label + "》", { explore: 2, kindness: -2, discipline: -2 }, true);
+            LS.State.recordLife(observer, "交锋之际临阵偷学【" + opp.name + "】的《" + lr.label + "》", null, true);
             var sameSectSteal = !!(observer.factionId && observer.factionId === opp.factionId);
             if (sameSectSteal && mMeta.grade <= 4 && LS.World && LS.World.enforceSectDiscipline) {
               LS.World.enforceSectDiscipline(observer, "交锋之际私偷同门绝学《" + mMeta.name + "》", 2);
@@ -446,29 +455,31 @@
 
       var aftermathNote = "";
       if (lethal && loser.alive && absDiff >= 34) {
-        var wProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(winner) : { goodBias: 1, evilBias: 1, orderBias: 1, chaosBias: 1, greedBias: 1, emoMult: 1 };
+        var wProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(winner) : { goodBias: 1, evilBias: 1, viciousBias: 0.5, orderBias: 1, chaosBias: 1, greedBias: 1, emoMult: 1 };
         var wFac = winner.factionId ? LS.State.getFaction(winner.factionId) : null;
         var wRighteous = !!(wFac && (wFac.righteous || wFac.line === "court"));
         var sameSectFight = !!(winner.factionId && winner.factionId === loser.factionId);
         var relWL = LS.State.getRel(winner, loser.id, loser.name);
-        var hatredMult = 0.65 + (relWL.hatred || 0) / 55;
+        var hasBloodHatred = (relWL.hatred || 0) >= 70;
+        var ruthBias = hasBloodHatred ? wProf.evilBias : (wProf.viciousBias !== undefined ? wProf.viciousBias : wProf.evilBias);
+        var hatredMult = 0.55 + (relWL.hatred || 0) / 48;
         var karmaMult = 0.85 + Math.min(1.2, (winner.hidden.karma || 0) / 90);
         var madMult = (winner.poisons && winner.poisons.illusion >= 24) ? 2.4 : 1.0;
-        var sectTabooMult = (wRighteous && sameSectFight) ? 0.14 : (wRighteous ? 0.45 : 1.0);
+        var sectTabooMult = (wRighteous && sameSectFight) ? 0.12 : (wRighteous ? 0.40 : 1.0);
 
         var aftPool = [
-          { act: "spare", w: 36 * wProf.goodBias * wProf.orderBias * (wRighteous && sameSectFight ? 3.2 : 1.0) }
+          { act: "spare", w: 38 * wProf.goodBias * wProf.orderBias * (wRighteous && sameSectFight ? 3.2 : 1.0) }
         ];
         if (!loser.isPlayer || absDiff >= 48) {
           aftPool.push({
             act: "execute",
-            w: 18 * wProf.evilBias * wProf.chaosBias * wProf.emoMult * hatredMult * karmaMult * madMult * sectTabooMult
+            w: 18 * ruthBias * wProf.chaosBias * wProf.emoMult * hatredMult * karmaMult * madMult * sectTabooMult
           });
         }
         if (loser.manuals && loser.manuals.length > 0) {
           aftPool.push({
             act: "torture",
-            w: 14 * wProf.evilBias * wProf.greedBias * (wRighteous && sameSectFight ? 0.10 : (wRighteous ? 0.35 : 1.0))
+            w: 12 * ruthBias * wProf.greedBias * (wRighteous && sameSectFight ? 0.08 : (wRighteous ? 0.28 : 1.0))
           });
         }
         var aftPicked = LS.Events.weightedPick ? LS.Events.weightedPick(aftPool) : { act: "spare" };

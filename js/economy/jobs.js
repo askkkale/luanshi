@@ -76,48 +76,46 @@
           this.Commerce.hasProfitableTrade(actor)) {
         return "merchant_run";
       }
-      var isLegalActor = actor.isPlayer || (actor.hidden.kindness >= 36 && actor.hidden.discipline >= 38 && (actor.bounty || 0) < 3);
-      var order = isLegalActor
-        ? ["master_doctor", "master_smith", "disaster_porridge", "mansion_guard", "herb_clerk", "smithy_hand", "scribe_teller", "disaster_corpse", "water_diver", "water_ferry", "wild_hunt", "wild_mine", "tavern_waiter", "dock_labor", "black_bouncer", "street_odd"]
-        : ["master_doctor", "master_smith", "black_bouncer", "black_pit", "disaster_corpse", "disaster_porridge", "mansion_guard", "herb_clerk", "smithy_hand", "scribe_teller", "water_diver", "water_ferry", "wild_hunt", "wild_mine", "tavern_waiter", "dock_labor", "street_odd"];
-      for (var i = 0; i < order.length; i++) {
-        for (var k = 0; k < valid.length; k++) {
-          if (valid[k].meta.id === order[i]) {
-            if ((order[i] === "dock_labor" || order[i] === "street_odd") && actor.rankLv >= 3 && valid.length > 1) continue;
-            return order[i];
-          }
+      // v2.1.2 解除 actor.isPlayer 正道硬锁：挂机自动寻活与 NPC 100% 同权，按大五五维与手艺特长加权抽签
+      var prof = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : {
+        goodBias: 1, evilBias: 1, orderBias: 1, chaosBias: 1, socBias: 1, expBias: 1
+      };
+      var pool = [];
+      valid.forEach(function (v) {
+        var id = v.meta.id;
+        if ((id === "dock_labor" || id === "street_odd") && actor.rankLv >= 3 && valid.length > 1) return;
+        var w = 10;
+        if (id === "master_doctor" || id === "master_smith") {
+          w = 55 * (0.5 + 0.5 * prof.orderBias);
+        } else if (id === "herb_clerk" || id === "smithy_hand" || id === "scribe_teller") {
+          w = 34 * (0.5 + 0.5 * prof.orderBias);
+        } else if (id === "mansion_guard" || id === "disaster_porridge") {
+          w = 28 * prof.orderBias * (0.6 + 0.4 * prof.goodBias);
+        } else if (id === "black_bouncer" || id === "black_pit") {
+          w = 30 * prof.chaosBias * prof.evilBias * ((actor.bounty || 0) >= 3 ? 2.2 : 1.0);
+        } else if (id === "disaster_corpse" || id === "water_diver") {
+          w = 24 * prof.expBias * (id === "disaster_corpse" ? (0.6 + 0.6 * prof.goodBias) : prof.chaosBias);
+        } else if (id === "wild_hunt" || id === "wild_mine" || id === "water_ferry") {
+          w = 22 * prof.expBias * (1 + (actor.skills[v.meta.skill] ? actor.skills[v.meta.skill].lv / 60 : 0));
+        } else if (id === "tavern_waiter") {
+          w = 15 * prof.socBias * prof.orderBias;
+        } else if (id === "dock_labor") {
+          w = 15 * prof.orderBias;
+        } else {
+          w = 6;
         }
-      }
-      return valid[0].meta.id;
+        pool.push({ id: id, w: w });
+      });
+      var picked = (this.weightedPick && pool.length) ? this.weightedPick(pool) : null;
+      return picked ? picked.id : valid[0].meta.id;
     },
 
-    runWealthWork: function (actor, hereNpcs, forcedPrefix, forceLegalOnly) {
-      var h = actor.hidden;
+    runWealthWork: function (actor, hereNpcs, forcedPrefix, forceLegalOnly, stepMult) {
+      var mult = Math.max(1, Number(stepMult) || (actor.isPlayer ? 1 : 4));
       var style = forcedPrefix ? (forcedPrefix + this.stylizePrefix(actor)) : this.stylizePrefix(actor);
       var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
       var dis = LS.World.getDisasterAt(actor.x, actor.y);
       var hOpts = { hungerPen: true };
-
-      var actorFac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
-      var isRighteousSectMember = !!(actorFac && actorFac.righteous);
-      var marks = (hereNpcs || []).filter(function (x) {
-        if (LS.State.isChild(x) || x.prison || x.partyLeaderId === actor.id || actor.partyLeaderId === x.id) return false;
-        if (actor.factionId && x.factionId === actor.factionId) return false;
-        return LS.State.getWen(x) >= 200;
-      });
-      if (!forceLegalOnly && !isRighteousSectMember && (!actor.isPlayer || actor.jobId === "auto") && !LS.State.isChild(actor) && marks.length > 0 &&
-          h.kindness <= 20 && h.discipline <= 32 && Math.random() < (actor.isPlayer ? 0.10 : 0.22)) {
-        var mark = LS.State.pick(marks);
-        if (h.kindness <= 16 && LS.Combat.canInitiateCombat(actor) && LS.Combat.calcPower(actor) > LS.Combat.calcPower(mark)) {
-          actor.infamy += 8;
-          if (actor.isPlayer) LS.State.addLog("combat", style + "你见【" + mark.name + "】货担钱袋沉甸，恶向胆边生拦路劫掠！");
-          var dRes = LS.Combat.resolveDuel(actor, mark, true, !actor.isPlayer && !mark.isPlayer);
-          if (dRes.win) LS.Combat.lootVictim(actor, mark, !actor.isPlayer);
-        } else {
-          LS.Combat.stealFromNpc(actor, mark);
-        }
-        return;
-      }
 
       var nd = LS.World.getSparseNode(actor.x, actor.y, actor.z, false);
       if (!forcedPrefix && (!actor.jobId || actor.jobId === "auto") && !t.hasMarket && nd && nd.resource && nd.resource.stock > 0 && actor.stamina >= 18) {
@@ -359,22 +357,25 @@
         return;
       }
 
-      // 荒野猎兽采药 / 荒岭刨矿伐薪
+      // 荒野猎兽采药 / 荒岭刨矿伐薪（v2.1.2 后台 NPC 4日步长守恒）
       var isMine = chosenId === "wild_mine";
       var wSk = isMine ? "kance" : "cailie";
       actor.stamina = Math.max(0, actor.stamina - (isMine ? 15 : 12));
       var wildChk = this.rollCheck(actor, actor.skills[wSk].lv + Math.round((isMine ? actor.attrs.str : actor.attrs.agi) * 0.4), 46, isMine ? "荒岭刨矿" : "山野采猎", 0, hOpts);
-      LS.State.gainSkill(actor, wSk, 1);
+      LS.State.gainSkill(actor, wSk, mult >= 3 ? 2 : 1);
 
       if (!isMine && (wildChk.ok || (actor.starveDays || 0) >= 1)) {
-        actor.wildForagedTick = LS.State.current.tick;
-        actor.starveDays = Math.max(0, (actor.starveDays || 0) - 1);
+        var curTickW = LS.State.current.tick;
+        actor.wildForagedTick = curTickW;
+        actor.wildForagedUntilTick = curTickW + mult - 1;
+        actor.starveDays = Math.max(0, (actor.starveDays || 0) - mult);
       }
 
       if (wildChk.ok) {
         var prodGoodId = isMine ? "g_iron" : (Math.random() < 0.5 ? "g_fur" : "g_herb");
         var gMeta = LS.Data.getGoodMeta(prodGoodId);
-        var added = LS.State.addCargo(actor, prodGoodId, wildChk.crit ? 2 : 1, 0);
+        var yieldQty = (wildChk.crit ? 2 : 1) + (!actor.isPlayer && mult >= 4 ? 1 : 0);
+        var added = LS.State.addCargo(actor, prodGoodId, yieldQty, 0);
         var bonusRare = "";
         if (wildChk.crit && Math.random() < 0.35) {
           var rareId = isMine ? "ore" : "herb";
@@ -427,7 +428,7 @@
 
       LS.State.addFactionWen(fac, revWen);
       actor.merit += meritAdd;
-      actor.contrib = (actor.contrib || 0) + meritAdd * 4;
+      actor.contrib = (actor.contrib || 0) + meritAdd * 2;
       actor.monthDutyDays = prevDuty + daysAdded;
       if (prevDuty < quota && actor.monthDutyDays >= quota && LS.State.current && LS.State.current.auditStats) {
         LS.State.current.auditStats.dutyCompleted = (LS.State.current.auditStats.dutyCompleted || 0) + 1;
@@ -438,7 +439,7 @@
         LS.State.addLog(
           "normal",
           "【门派当差 (" + actor.monthDutyDays + "/" + quota + "日)】你在【" + fac.name + "】当值「" + pickSp.label +
-          "」，为本派公库创收 " + LS.State.fmtWen(revWen) + "，获门派贡献 +" + (meritAdd * 4) + "。",
+          "」，为本派公库创收 " + LS.State.fmtWen(revWen) + "，获门派贡献 +" + (meritAdd * 2) + "。",
           dChk.tag
         );
       }

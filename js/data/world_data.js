@@ -14,9 +14,9 @@
   LS.Data = LS.Data || {};
 
   LS.extend(LS.Data, {
-    VERSION: "EA v2.1.1",
-    SAVE_KEY: "luanshi_ea_v2_1_1_save",
-    LEGACY_SAVE_KEYS: ["luanshi_ea_v2_1_0_save", "luanshi_ea_v2_0_1_save", "luanshi_ea_v1_4_2_save", "luanshi_ea_v1_4_1_save", "luanshi_ea_v1_4_save"],
+    VERSION: "EA v2.1.2",
+    SAVE_KEY: "luanshi_ea_v2_1_2_save",
+    LEGACY_SAVE_KEYS: [],
     SEASONS: ["春", "夏", "秋", "冬"],
     STANCES: ["刚正", "仁厚", "中庸", "叛逆", "唯我"],
 
@@ -91,30 +91,30 @@
       { id: "sect_yuanshan", name: "元山派", femaleOnly: false, coreSkills: ["daofa", "jianfa", "huti"] }
     ],
 
-    // 金字塔定员编制上限表（防止一年速成满门长老）
+    // 金字塔定员编制上限表（一个萝卜一个坑：除底层外门/白役不限外，Lv1~Lv5 全部定员，防止外门秒空）
     RANK_CAPS: {
-      hq:    { 5: 1, 4: 3, 3: 6, 2: 10 },
-      branch:{ 5: 0, 4: 0, 3: 1, 2: 3 },
-      court: { 5: 1, 4: 2, 3: 3, 2: 4 }
+      hq:     { 5: 1, 4: 3, 3: 6, 2: 10, 1: 14 },
+      branch: { 5: 0, 4: 0, 3: 1, 2: 3,  1: 5 },
+      court:  { 5: 1, 4: 2, 3: 3, 2: 4,  1: 10 }
     },
 
     // 江湖（停发银两月俸，内行贡献度）与州郡官府（截流收税发铜钱军饷）双轨职级阶梯
     RANKS: {
       jianghu: [
         { lv: 0, title: "外门弟子", needMerit: 0,   needPower: 0,   pay: 0, dutyQuota: 8 },
-        { lv: 1, title: "入室弟子", needMerit: 45,  needPower: 35,  pay: 0, dutyQuota: 5 },
-        { lv: 2, title: "内堂执事", needMerit: 120, needPower: 65,  pay: 0, dutyQuota: 5 },
-        { lv: 3, title: "护法堂主", needMerit: 260, needPower: 110, pay: 0, dutyQuota: 3 },
-        { lv: 4, title: "传功长老", needMerit: 480, needPower: 165, pay: 0, dutyQuota: 3 },
-        { lv: 5, title: "掌权宗主", needMerit: 780, needPower: 210, pay: 0, dutyQuota: 0 }
+        { lv: 1, title: "入室弟子", needMerit: 120, needPower: 35,  pay: 0, dutyQuota: 5 },
+        { lv: 2, title: "内堂执事", needMerit: 240, needPower: 68,  pay: 0, dutyQuota: 5 },
+        { lv: 3, title: "护法堂主", needMerit: 400, needPower: 112, pay: 0, dutyQuota: 3 },
+        { lv: 4, title: "传功长老", needMerit: 620, needPower: 165, pay: 0, dutyQuota: 3 },
+        { lv: 5, title: "掌权宗主", needMerit: 900, needPower: 210, pay: 0, dutyQuota: 0 }
       ],
       court: [
         { lv: 0, title: "州衙白役",     needMerit: 0,   needPower: 0,   pay: 150,  dutyQuota: 8 },
-        { lv: 1, title: "从八品队正",   needMerit: 45,  needPower: 35,  pay: 350,  dutyQuota: 5 },
-        { lv: 2, title: "正七品都尉",   needMerit: 120, needPower: 65,  pay: 700,  dutyQuota: 5 },
-        { lv: 3, title: "兵马统制",     needMerit: 260, needPower: 110, pay: 1200, dutyQuota: 3 },
-        { lv: 4, title: "洛州镇守副使", needMerit: 460, needPower: 160, pay: 1600, dutyQuota: 3 },
-        { lv: 5, title: "洛州镇守使",   needMerit: 750, needPower: 200, pay: 2000, dutyQuota: 0 }
+        { lv: 1, title: "从八品队正",   needMerit: 120, needPower: 35,  pay: 350,  dutyQuota: 5 },
+        { lv: 2, title: "正七品都尉",   needMerit: 240, needPower: 68,  pay: 700,  dutyQuota: 5 },
+        { lv: 3, title: "兵马统制",     needMerit: 400, needPower: 112, pay: 1200, dutyQuota: 3 },
+        { lv: 4, title: "洛州镇守副使", needMerit: 600, needPower: 160, pay: 1600, dutyQuota: 3 },
+        { lv: 5, title: "洛州镇守使",   needMerit: 880, needPower: 200, pay: 2000, dutyQuota: 0 }
       ]
     },
 

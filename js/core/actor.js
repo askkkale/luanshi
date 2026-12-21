@@ -121,13 +121,11 @@
       if (!actor || !actor.skills || !actor.skills[skillId]) return 40;
       var isMartial = LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1;
       if (!isMartial) {
-        var baseCap = this.clamp(Math.floor((actor.skills[skillId].apt || 30) * 2.4), 60, 220);
-        return actor.age < 16 ? Math.min(baseCap, 20 + Math.max(0, actor.age - 8) * 10) : baseCap;
+        // v2.1.2 取消低资质60级硬托底与年龄死封顶，全部26项技艺统一按资质定上限并走经验条
+        return this.clamp(Math.floor((actor.skills[skillId].apt || 30) * 1.6), 28, 200);
       }
       var totalApt = this.getTotalAptitude(actor, skillId);
-      var aptCap = Math.min(220, Math.floor(totalApt * 1.5));
-      var ageCap = actor.age < 16 ? (20 + Math.max(0, actor.age - 8) * 10) : 220;
-      return Math.min(aptCap, ageCap);
+      return this.clamp(Math.floor(totalApt * 1.5), 24, 220);
     },
 
     getSkillExpReq: function (lv) {
@@ -203,7 +201,7 @@
       actor.weaponDur = 100;
     },
 
-    // v2.1.1 兵刃适配度综合评分（兼顾武器锋芒、对应兵种等级/资质与主修方向）
+    // v2.1.2 兵刃适配度综合评分（与 duel.js 实战匹配折减严格对齐，杜绝暗器/佛门宗师乱换不顺手高攻兵器）
     calcWeaponFitScore: function (actor, weaponMetaOrId, customBonus) {
       if (!actor) return 0;
       var meta = typeof weaponMetaOrId === "string" ? LS.Data.getWeaponMeta(weaponMetaOrId) : weaponMetaOrId;
@@ -211,8 +209,17 @@
       var bonus = customBonus !== undefined ? customBonus : (meta.power || 0);
       var sk = (actor.skills && meta.skill && actor.skills[meta.skill]) ? actor.skills[meta.skill] : { lv: 0, apt: 25 };
       var mainId = (LS.Combat && LS.Combat.getBestCombatSkill) ? LS.Combat.getBestCombatSkill(actor).id : "";
-      var mainBonus = (meta.skill && meta.skill === mainId) ? 18 : 0;
-      return bonus * 2.2 + (sk.lv || 0) * 0.85 + (sk.apt || 25) * 0.30 + mainBonus;
+      var isMain = !!(meta.skill && meta.skill === mainId);
+      var isProficient = isMain || (sk.lv || 0) >= 25;
+      var effBonus = isProficient ? bonus : (bonus * 0.45);
+      var mainBonus = isMain ? 28 : ((sk.lv || 0) >= 25 ? 8 : 0);
+      var sectBonus = 0;
+      if (actor.factionId) {
+        var fac = this.getFaction(actor.factionId);
+        if (fac && Array.isArray(fac.coreSkills) && fac.coreSkills.indexOf(meta.skill) !== -1) sectBonus += 10;
+        if (actor.factionId === "sect_shaolin" && meta.style === "sharp" && !isMain) sectBonus -= 18;
+      }
+      return effBonus * 2.0 + (sk.lv || 0) * 0.95 + (sk.apt || 25) * 0.30 + mainBonus + sectBonus;
     },
 
     tryAutoEquipWeapon: function (actor, weaponMetaOrId, customName, customBonus, opts) {
@@ -334,6 +341,11 @@
 
     calibrateRighteousHidden: function (actor, fac) {
       if (!actor || !actor.hidden || !fac || !fac.righteous) return;
+      // v2.1.2 州郡官府鱼龙混杂：保留约 35% 官吏原生大五，允许贪官与酷吏自然涌现
+      if (fac.line === "court" && Math.random() < 0.35) {
+        actor.stance = this.deriveStanceFromHidden(actor.hidden, null);
+        return;
+      }
       if (actor.hidden.kindness < 32) actor.hidden.kindness = this.randInt(34, 78);
       else if (actor.hidden.kindness > 88) actor.hidden.kindness = 88;
       if (actor.hidden.discipline < 30) actor.hidden.discipline = this.randInt(34, 76);
@@ -455,7 +467,6 @@
         discipline: randInt(20, 80),
         social: randInt(20, 80),
         kindness: randInt(20, 80),
-        greed: randInt(15, 85),
         sensitivity: randInt(15, 75),
         maxAge: clamp(54 + Math.round((attrs.bon + attrs.con) * 0.25) + randInt(-8, 14), 48, 98),
         chronicProg: 0,
@@ -499,8 +510,10 @@
         cargo: {},
         freeMealTick: 0,
         wildForagedTick: 0,
+        wildForagedUntilTick: 0,
         seekingLivelihood: false,
         monthDutyDays: 0,
+        consecutiveNoDutyMonths: 0,
         busyTick: 0,
         activeOverrideTag: "",
         lastLivingStr: "",
@@ -825,19 +838,18 @@
     gainSkill: function (actor, skillId, baseGain) {
       var sk = actor && actor.skills ? actor.skills[skillId] : null;
       if (!sk) return 0;
-      if (LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1) {
-        var totalApt = this.getTotalAptitude(actor, skillId);
-        var expVal = Math.max(8, Math.round(totalApt * 0.45 * Math.max(1, baseGain || 1)));
-        var res = this.gainSkillExp(actor, skillId, expVal);
-        return res.lvGained;
+      // v2.1.2 全部 26 项武学与生活技艺统一接入 skillExp 二次方经验条升级，彻底根除口才/生活技艺直加通胀
+      var isMartial = LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1;
+      var totalApt = this.getTotalAptitude(actor, skillId);
+      var expVal;
+      if (isMartial) {
+        expVal = Math.max(8, Math.round(totalApt * 0.45 * Math.max(1, baseGain || 1)));
+      } else {
+        var intBonus = ((actor.attrs && actor.attrs.int) || 35) * 0.16;
+        expVal = Math.max(6, Math.round((totalApt * 0.36 + intBonus) * Math.max(1, baseGain || 1)));
       }
-      var cap = this.getEffectiveSkillCap(actor, skillId);
-      if (sk.lv >= cap) return 0;
-      var aptMult = 0.55 + (sk.apt / 100) * 0.75 + (actor.attrs.int / 240);
-      var gain = Math.max(1, Math.round((baseGain || 1) * aptMult));
-      var prev = sk.lv;
-      sk.lv = this.clamp(sk.lv + gain, 0, cap);
-      return sk.lv - prev;
+      var res = this.gainSkillExp(actor, skillId, expVal);
+      return res.lvGained;
     },
 
     learnManual: function (actor, manualObj, isFragment) {
@@ -1007,10 +1019,33 @@
           echoGain: Math.max(2, Math.round(bestVal * 0.15)),
           bio: bio,
           looted: !!inheritedBy,
-          lootedBy: inheritedBy ? inheritedBy.name : ""
+          lootedBy: inheritedBy ? inheritedBy.name : "",
+          lootedById: inheritedBy ? inheritedBy.id : null
         };
         s.graves.unshift(grave);
-        if (s.graves.length > 35) s.graves.length = 35;
+        // v2.1.2 遗冢满额清理：优先淘汰「已发掘且非玩家前世」的普通旧坟，保护玩家历世遗冢与未探完的地底古墓副本
+        while (s.graves.length > 35) {
+          var evIdx = -1;
+          for (var gi = s.graves.length - 1; gi >= 0; gi--) {
+            if (s.graves[gi].looted && !s.graves[gi].isPlayerGen) { evIdx = gi; break; }
+          }
+          if (evIdx === -1) {
+            for (var gj = s.graves.length - 1; gj >= 0; gj--) {
+              if (!s.graves[gj].isPlayerGen && !s.graves[gj].isDungeon) { evIdx = gj; break; }
+            }
+          }
+          if (evIdx === -1 && s.graves.length > 44) {
+            for (var gk = s.graves.length - 1; gk >= 0; gk--) {
+              if (!s.graves[gk].isPlayerGen) { evIdx = gk; break; }
+            }
+          }
+          if (evIdx === -1) break;
+          var evicted = s.graves.splice(evIdx, 1)[0];
+          if (evicted && evicted.isDungeon && s.nodes) {
+            var evNode = s.nodes[evicted.x + "," + evicted.y + ",-1"];
+            if (evNode && evNode.tombDungeonId === evicted.id) delete evNode.tombDungeonId;
+          }
+        }
         if (grave.isDungeon && LS.World && LS.World.getSparseNode) {
           var subNd = LS.World.getSparseNode(grave.x, grave.y, -1, true);
           subNd.tombDungeonId = grave.id;
@@ -1110,6 +1145,7 @@
 
       g.looted = true;
       g.lootedBy = actor.name;
+      g.lootedById = actor.id;
 
       var gains = [];
       var graveWen = g.wen !== undefined ? g.wen : Math.round((g.silver || 0) * 1000);
@@ -1267,12 +1303,29 @@
         else if (pRel[n.id] && importantDead.length < 24) importantDead.push(n);
       }
       var merchantCount = aliveList.filter(function (x) { return x.roleTag === "四方行商"; }).length;
+      var outsideCount = aliveList.filter(function (x) { return !!x.outsideSect; }).length;
       var marketHubs = [
         { x: 0, y: 0 }, { x: -4, y: 4 }, { x: 3, y: -3 }, { x: 4, y: 3 }, { x: 2, y: 0 }
       ];
       while (aliveList.length < 320) {
         s.npcSeq = (s.npcSeq || 360) + 1;
         var needMerchant = merchantCount < 12;
+        if (!needMerchant && outsideCount < 16 && Math.random() < 0.16 && LS.Data.OUTSIDE_SECTS && LS.Data.OUTSIDE_SECTS.length) {
+          var oSect = pick(LS.Data.OUTSIDE_SECTS);
+          var oFg = oSect.femaleOnly ? "女" : null;
+          var wFresh = this.createActor("npc_" + s.npcSeq, randInt(20, 44), false, null, oFg);
+          wFresh.outsideSect = oSect.name;
+          wFresh.roleTag = oSect.name + "游侠";
+          wFresh.rank = wFresh.roleTag;
+          var oManuals = LS.Data.MANUALS.filter(function (m) { return m.factionId === oSect.id && m.grade >= 4; });
+          if (oManuals.length) this.acquireManual(wFresh, pick(oManuals), { initPct: randInt(35, 85) });
+          var wHub = marketHubs[outsideCount % marketHubs.length];
+          wFresh.x = wHub.x; wFresh.y = wHub.y; wFresh.z = 0;
+          wFresh.occupationId = this.deriveOccupationId(wFresh);
+          outsideCount++;
+          aliveList.push(wFresh);
+          continue;
+        }
         var roleRoll = Math.random();
         var preset = needMerchant
           ? "merchant"
@@ -1292,24 +1345,35 @@
           fresh.y = randInt(-6, 6);
           fresh.z = 0;
         }
-        if (preset !== "merchant" && Math.random() < 0.34 && s.factions.length > 0) {
+        if (!preset && Math.random() < 0.34 && s.factions.length > 0) {
           var eligible = s.factions.filter(function (f) { return !f.maleOnly || fresh.gender === "男"; });
           if (eligible.length) {
             var fac = pick(eligible);
+            if (fac.id === "sect_shaolin") fresh.name = "释" + pick(LS.Data.MONK_NAMES);
             fresh.factionId = fac.id;
             fresh.rankLv = 0;
-            fresh.rank = preset === "child" ? (fac.line === "court" ? "军营小厮" : (fac.id === "sect_shaolin" ? "小沙弥" : "山门学徒")) : LS.Data.getRankTitle(fac, 0);
-            if (fac.righteous && fresh.hidden) {
-              fresh.hidden.kindness = this.clamp(Math.max(32, fresh.hidden.kindness), 32, 88);
-              fresh.stance = this.deriveStanceFromHidden(fresh.hidden, false);
-            }
+            fresh.rank = LS.Data.getRankTitle(fac, 0);
+            this.calibrateRighteousHidden(fresh, fac);
+            this.grantInitialFactionManuals(fresh, fac);
             if (Math.random() < 0.76) {
               fresh.x = fac.x;
               fresh.y = fac.y;
               fresh.z = fac.z;
             }
           }
+        } else if (preset === "child" && Math.random() < 0.25 && s.factions.length > 0) {
+          var kElig = s.factions.filter(function (f) { return !f.maleOnly || fresh.gender === "男"; });
+          if (kElig.length) {
+            var kFac = pick(kElig);
+            if (kFac.id === "sect_shaolin") fresh.name = "释" + pick(LS.Data.MONK_NAMES);
+            fresh.factionId = kFac.id;
+            fresh.rankLv = 0;
+            fresh.rank = kFac.line === "court" ? "军营小厮" : (kFac.id === "sect_shaolin" ? "小沙弥" : "山门学徒");
+            fresh.roleTag = fresh.rank;
+            fresh.x = kFac.x; fresh.y = kFac.y; fresh.z = kFac.z;
+          }
         }
+        fresh.occupationId = this.deriveOccupationId(fresh);
         aliveList.push(fresh);
       }
       s.npcs = aliveList.concat(importantDead);
@@ -1317,20 +1381,66 @@
 
     grantInitialFactionManuals: function (actor, fac) {
       if (!actor || !fac) return;
-      var minG = actor.rankLv >= 5 ? 1 : (actor.rankLv >= 4 ? 2 : (actor.rankLv >= 3 ? 4 : (actor.rankLv >= 2 ? 6 : 8)));
+      var minG = actor.rankLv >= 5 ? 1 : (actor.rankLv >= 4 ? 2 : (actor.rankLv >= 3 ? 4 : (actor.rankLv >= 2 ? 5 : (actor.rankLv >= 1 ? 7 : 8))));
       if (!fac.isHQ && minG < 4) minG = 4;
-      var pool = LS.Data.getManualsByFaction(fac.id, minG);
+      var pool = LS.Data.getManualsByFaction(fac.id, minG).slice();
       if (!pool.length) {
-        pool = LS.Data.MANUALS.filter(function (m) { return m.grade >= Math.max(7, minG); });
+        pool = LS.Data.MANUALS.filter(function (m) { return !m.factionId && m.grade >= Math.max(7, minG); });
+      }
+      // v2.1.2 按身份配发对应品阶本门功法（高层优先拿高品镇派/上乘绝艺，外门拿8~9品筑基）
+      if (actor.rankLv >= 2) {
+        pool.sort(function (a, b) { return a.grade - b.grade; });
+      } else {
+        pool.sort(function (a, b) { return b.grade - a.grade; });
+      }
+      var chosen = [];
+      var usedSk = {};
+      for (var pi = 0; pi < pool.length; pi++) {
+        if (!usedSk[pool[pi].skill]) {
+          chosen.push(pool[pi]);
+          usedSk[pool[pi].skill] = true;
+        }
+      }
+      for (var pj = 0; pj < pool.length && chosen.length < 4; pj++) {
+        if (chosen.indexOf(pool[pj]) === -1) chosen.push(pool[pj]);
       }
       var count = actor.rankLv >= 4 ? 3 : (actor.rankLv >= 2 ? 2 : 1);
-      for (var i = 0; i < Math.min(count, pool.length); i++) {
-        var m = pool[i];
-        var initPct = actor.rankLv >= 4 ? this.randInt(75, 100) : (actor.rankLv >= 2 ? this.randInt(45, 85) : this.randInt(20, 60));
+      for (var i = 0; i < Math.min(count, chosen.length); i++) {
+        var m = chosen[i];
+        var initPct = actor.rankLv >= 4 ? this.randInt(75, 100) : (actor.rankLv >= 2 ? this.randInt(45, 85) : this.randInt(20, 55));
+        if (actor.skills[m.skill] && actor.rankLv >= 2) {
+          var gRule = LS.Data.getGradeRule(m.grade);
+          actor.skills[m.skill].apt = Math.max(actor.skills[m.skill].apt, Math.min(96, gRule.aptReq + this.randInt(2, 16)));
+        }
         this.acquireManual(actor, m, { initPct: initPct });
         var cap = this.getEffectiveSkillCap(actor, m.skill);
         if (actor.skills[m.skill]) {
-          actor.skills[m.skill].lv = this.clamp(Math.round(cap * (0.45 + actor.rankLv * 0.1)), 10, cap);
+          actor.skills[m.skill].lv = this.clamp(Math.round(cap * (0.42 + Math.max(0, actor.rankLv) * 0.10)), 10, cap);
+        }
+      }
+      // 同步校准门派中高层初始随身兵甲：兵器严格对齐成名武艺，佛道/高轻功选轻软甲不穿重铠
+      if (actor.rankLv >= 2) {
+        var bestC = "quanzhang";
+        var bestLv = -1;
+        LS.Data.COMBAT_SKILLS.forEach(function (cid) {
+          if (actor.skills[cid] && actor.skills[cid].lv > bestLv) { bestLv = actor.skills[cid].lv; bestC = cid; }
+        });
+        var maxTier = actor.rankLv >= 5 ? 3 : 2;
+        var fitWeapons = LS.Data.WEAPONS.filter(function (w) {
+          if (w.tier > maxTier) return false;
+          if (w.skill === bestC) return true;
+          if ((bestC === "zhizhua" || bestC === "tuijiao") && w.id === "w_gloves") return true;
+          return false;
+        });
+        if (fitWeapons.length > 0) {
+          fitWeapons.sort(function (a, b) { return b.power - a.power; });
+          this.equipWeapon(actor, fitWeapons[0]);
+        }
+        var preferLight = (fac.id === "sect_shaolin" || fac.id === "sect_wudang" || fac.id === "sect_baihua" || fac.id === "sect_jieqing" || (actor.skills.qinggong && actor.skills.qinggong.lv >= 55));
+        if (actor.rankLv >= 4) {
+          this.equipArmor(actor, preferLight ? "a_soft" : "a_chain");
+        } else {
+          this.equipArmor(actor, "a_leather");
         }
       }
     }

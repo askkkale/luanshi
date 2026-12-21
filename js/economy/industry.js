@@ -741,6 +741,65 @@
       }
     },
 
+    // v2.1.2 接通后台散人/挂机主角自动应聘同城老字号挂职，以及高资产富豪认购官牙闲置红契（保留玩家买铺余地）
+    tryAutoApplyLocalStaff: function (actor) {
+      if (!actor || !actor.alive || LS.State.isChild(actor) || actor.prison || actor.cangue || (actor.cangueDays || 0) > 0) return false;
+      if (actor.jobSlotId || (actor.estates && actor.estates.length > 0) || actor.factionId || actor.partyLeaderId) return false;
+      if (actor.roleTag === "四方行商" || actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠" || actor.roleTag === "隐世术士") return false;
+      if (actor.z !== 0) return false;
+      var localInds = this.getIndustriesAt(actor.x, actor.y);
+      if (!localInds.length) return false;
+
+      var self = this;
+      var pool = [];
+      localInds.forEach(function (ind) {
+        var chk = self.checkStaffEligibility(actor, ind);
+        if (!chk.ok) return;
+        var wage = self.calcStaffDailyWage(ind, actor);
+        var ownerBoost = ind.ownerId ? 1.45 : 0.85;
+        pool.push({ ind: ind, w: wage * ownerBoost });
+      });
+      if (!pool.length) return false;
+      var picked = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(pool) : pool[0];
+      return picked && picked.ind ? this.applyStaff(actor, picked.ind.id) : false;
+    },
+
+    tryNpcBuyVacantDeed: function (actor) {
+      var s = LS.State.current;
+      if (!s || !actor || actor.isPlayer || !actor.alive || LS.State.isChild(actor) || actor.prison) return false;
+      if (actor.factionId === "sect_shaolin" || actor.roleTag === "四方行商" || (actor.bounty || 0) >= 10 || actor.z !== 0) return false;
+      var curEstCnt = Array.isArray(actor.estates) ? actor.estates.length : 0;
+      var totalW = LS.State.getTotalWen(actor);
+      if (curEstCnt >= 2 || (curEstCnt === 1 && totalW < 110000) || totalW < 42000) return false;
+
+      var allInds = s.industries || [];
+      var allVacant = allInds.filter(function (ind) { return !ind.ownerId && !ind.inAuction; });
+      // 全图至少保留 5 处官牙空铺供流转与玩家认购
+      if (allVacant.length <= 5) return false;
+
+      var cityInds = this.getIndustriesAt(actor.x, actor.y);
+      var cityVacant = cityInds.filter(function (ind) { return !ind.ownerId && !ind.inAuction; });
+      if (!cityVacant.length) return false;
+      if (cityInds.length >= 4 && cityVacant.length <= 1) return false;
+
+      var pool = [];
+      cityVacant.forEach(function (ind) {
+        var costW = (ind.deedPriceTaels || 35) * 1000;
+        if (totalW < costW + 15000) return;
+        var fit = 1.0;
+        if (ind.type === "clinic" && actor.skills.yishu.lv >= 45) fit = 2.6;
+        else if (ind.type === "smithy" && actor.skills.duanzao.lv >= 45) fit = 2.6;
+        else if ((ind.type === "tavern" || ind.type === "trade_depot" || ind.type === "farm") && actor.skills.shangjia.lv >= 35) fit = 1.8;
+        pool.push({ ind: ind, w: 12 * fit });
+      });
+      if (!pool.length) return false;
+      var picked = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(pool) : pool[0];
+      return picked && picked.ind ? this.buyDeed(actor, picked.ind.id) : false;
+    },
+
+    getPresentShopDefenders: function (x, y) {
+      return this.getActiveShopDefendersAt(x, y, 0);
+    },
     confiscateOrTransferEstates: function (actor, partyHeir, reason) {
       return this.transferEstatesOnDeath(actor, partyHeir, reason);
     },

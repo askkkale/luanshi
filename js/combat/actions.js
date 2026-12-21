@@ -214,16 +214,18 @@
       var isCloseBond = isParentChild || relM2S.favor >= 60 || /师徒|伴侣|义亲|结义|兄弟|姐妹/.test(relM2S.title || "");
       var sameSect = !!(student.factionId && student.factionId === master.factionId);
 
+      var mProfTeach = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(master) : { orderBias: 1, goodBias: 1, evilBias: 1, greedBias: 1 };
       if (targetMeta.grade <= 3 && targetMeta.factionId) {
         var ownerFac = LS.State.getFaction(targetMeta.factionId);
         if (master.factionId === targetMeta.factionId && !sameSect) {
           if (isParentChild) {
             var mh = master.hidden;
-            if (mh.discipline >= 70 && master.stance === "刚正") {
+            var strictProb = LS.State.clamp(0.24 * mProfTeach.orderBias * (mh.discipline >= 68 ? 1.5 : 0.6), 0.04, 0.78);
+            if (Math.random() < strictProb) {
               if (student.isPlayer) LS.State.addLog("normal", "【铁面奉公】【" + master.name + "】肃然道：「《" + targetMeta.name + "》乃本门镇派绝学，纵是骨肉亦不可违门规私传，你须拜入山门凭本事来学！」");
               return false;
             }
-            if (mh.kindness < 30 && (mh.greed || 50) >= 65) {
+            if (mh.kindness < 30 && mh.discipline < 42 && Math.random() < 0.55) {
               if (student.isPlayer) LS.State.addLog("normal", "【" + master.name + "】眼神阴冷，对镇派孤本秘不示人。");
               return false;
             }
@@ -252,7 +254,7 @@
         }
         return false;
       } else {
-        var greedMult = 0.75 + ((master.hidden.greed || 50) / 100) * 0.65;
+        var greedMult = 0.72 + mProfTeach.greedBias * 0.35;
         needPay = Math.round(LS.State.randInt(rule.tuitionMin, rule.tuitionMax) * greedMult);
         if (targetMeta.grade === 6 && relM2S.favor < 20) {
           if (student.isPlayer) LS.State.addLog("normal", "【" + master.name + "】与你交情尚浅（六品功法需好感 ≥ 20），婉拒了你的求教。");
@@ -278,7 +280,7 @@
         LS.State.acquireManual(student, targetMeta, { secretTaught: isParentChild && targetMeta.grade <= 3 && !sameSect });
       }
       var capPct = masterPct;
-      if (isParentChild && master.hidden.kindness < 30 && (master.hidden.greed || 50) >= 65) {
+      if (isParentChild && master.hidden.kindness < 28 && master.hidden.discipline < 42) {
         capPct = Math.min(capPct, 65);
       }
       var expAdd = Math.round(28 + (master.attrs.int || 40) * 0.9);
@@ -308,11 +310,19 @@
         if (actor && actor.isPlayer) LS.State.addLog("normal", "你尚未加入任何势力，无法兑换藏经阁秘籍。");
         return false;
       }
+      var s = LS.State.current;
+      var tick = s ? s.tick : 1;
       var fac = LS.State.getFaction(actor.factionId);
       var meta = LS.Data.getManualMeta(manualId);
       if (!fac || !meta) return false;
+      if (meta.factionId && meta.factionId !== fac.id) return false;
+      if (actor.bookProgress && actor.bookProgress[meta.id]) {
+        if (actor.isPlayer) LS.State.addLog("normal", "你已收录《" + meta.name + "》，无需重复请阅。");
+        return false;
+      }
       var rule = LS.Data.getGradeRule(meta.grade);
       var hasInspector = !!(fac.inspectorNpcId && LS.State.findActor(fac.inspectorNpcId));
+      // 第一层硬门禁：分舵三品以上需巡察长老驻留窗口 + 严格卡身份品级 minRankLv
       if (!fac.isHQ && meta.grade <= 3 && !hasInspector) {
         if (actor.isPlayer) LS.State.addLog("normal", "【分舵权限受限】【" + fac.name + "】仅常驻四品及以下功法，三品以上镇派绝学须待每年总坛巡察长老下州方可请授！");
         return false;
@@ -321,17 +331,57 @@
         if (actor.isPlayer) LS.State.addLog("normal", "《" + meta.name + "》（" + rule.name + "）须位列「" + LS.Data.getRankTitle(fac, rule.minRankLv) + "」及以上方可请阅。");
         return false;
       }
+      if (!actor.vaultDenyCd || typeof actor.vaultDenyCd !== "object") actor.vaultDenyCd = {};
+      if ((actor.vaultDenyCd[meta.id] || 0) > tick) {
+        if (actor.isPlayer) LS.State.addLog("normal", "掌阁长老前日方才驳回你对《" + meta.name + "》的请授（尚需磨砺 " + (actor.vaultDenyCd[meta.id] - tick) + " 日再请）。");
+        return false;
+      }
       var costContrib = rule.contrib || 40;
       var curC = actor.contrib !== undefined ? actor.contrib : actor.merit;
       if (curC < costContrib) {
         if (actor.isPlayer) LS.State.addLog("normal", "门派贡献不足（需 " + costContrib + " 点贡献，当前 " + curC + "）。");
         return false;
       }
+
+      // 第二层软门禁：五品及以上上乘与镇派功法（非本派一把手）须过长老/掌门批准概率（资历+识字天赋+风评+掌门信任好感）
+      if (meta.grade <= 5 && fac.leaderId !== actor.id) {
+        var baseMap = { 5: 0.52, 4: 0.40, 3: 0.30, 2: 0.24, 1: 0.18 };
+        var baseProb = baseMap[meta.grade] || 0.40;
+        var rankMargin = Math.max(0, (actor.rankLv || 0) - rule.minRankLv) * 0.12 + Math.min(0.16, (actor.merit || 0) / 2000);
+        var litPct = LS.State.getLiteracyPct(actor);
+        var aptVal = LS.State.getTotalAptitude(actor, meta.skill);
+        var litMod = litPct >= rule.litReq ? 0.16 : -0.22;
+        var aptMod = aptVal >= rule.aptReq ? 0.16 : -0.20;
+        var repMod = (fac.righteous || fac.line === "court")
+          ? (-Math.min(0.35, ((actor.infamy || 0) * 0.005 + ((actor.hidden && actor.hidden.karma) || 0) * 0.003)))
+          : Math.min(0.08, (actor.infamy || 0) * 0.002);
+        var approver = (!fac.isHQ && meta.grade <= 3 && hasInspector)
+          ? LS.State.findActor(fac.inspectorNpcId)
+          : LS.State.findActor(fac.leaderId);
+        var trustMod = 0.05;
+        if (approver && approver.alive && approver.id !== actor.id) {
+          var appRel = LS.State.getRel(approver, actor.id, actor.name);
+          trustMod = LS.State.clamp((appRel.favor || 0) * 0.005 - (appRel.hatred || 0) * 0.012, -0.35, 0.28);
+        }
+        var approveProb = LS.State.clamp(baseProb + rankMargin + litMod + aptMod + repMod + trustMod, 0.06, 0.92);
+        if (Math.random() >= approveProb) {
+          actor.vaultDenyCd[meta.id] = tick + 15;
+          if (actor.isPlayer) {
+            LS.State.addLog(
+              "normal",
+              "【藏经阁驳回】掌阁尊宿审视你的根基资历与门内风评后摇头道：「《" + meta.name + "》乃本门" + rule.name + "真传，你眼下火候未到，且再沉淀半月再来请授！」"
+            );
+          }
+          return false;
+        }
+      }
+
       actor.contrib = curC - costContrib;
       var lr = LS.State.acquireManual(actor, meta, { initPct: 0 });
-      LS.State.recordLife(actor, "于【" + fac.name + "】藏经阁以 " + costContrib + " 贡献请出《" + lr.label + "》", { discipline: 3 }, true);
+      if (s && s.auditStats) s.auditStats.vaultRedeemed = (s.auditStats.vaultRedeemed || 0) + 1;
+      LS.State.recordLife(actor, "于【" + fac.name + "】藏经阁以 " + costContrib + " 贡献获准请出" + rule.name + "《" + lr.label + "》", null, meta.grade <= 4);
       if (actor.isPlayer) {
-        LS.State.addLog("important", "【藏经阁请书】消耗 " + costContrib + " 点门派贡献，获授" + rule.name + "秘籍《" + lr.label + "》（已入行囊，可于练武台研读参悟）！");
+        LS.State.addLog("important", "【藏经阁请书】消耗 " + costContrib + " 点门派贡献，获准请出" + rule.name + "秘籍《" + lr.label + "》（已入行囊，可于练武台研读参悟）！");
       }
       return true;
     },
@@ -381,7 +431,6 @@
         target.stamina = Math.max(0, target.stamina - 15);
         LS.State.adjustRel(actor, target, { favor: 10 });
         LS.State.adjustRel(target, actor, { favor: 10 });
-        actor.hidden.sensitivity = Math.max(10, actor.hidden.sensitivity - 4);
 
         [actor, target].forEach(function (ac) {
           if (ac.factionId === "sect_shaolin" && Math.random() < 0.35 && LS.World && LS.World.enforceSectDiscipline) {
@@ -409,7 +458,7 @@
         actor.hidden.karma = LS.State.clamp(actor.hidden.karma + 22, 0, 200);
         actor.hidden.lecherCount = (actor.hidden.lecherCount || 0) + 1;
 
-        var loveHateRoll = (relT2A.favor >= 35 || (target.hidden.discipline <= 38 && (target.stance === "叛逆" || target.stance === "唯我")));
+        var loveHateRoll = (relT2A.favor >= 35 || (target.hidden.discipline <= 38 && target.hidden.kindness <= 38));
         if (loveHateRoll) {
           LS.State.adjustRel(target, actor, { hatred: 75, fear: 25, favor: 15 }, "孽缘·爱恨交织");
           LS.State.adjustRel(actor, target, { favor: 12 }, "孽缘·爱恨交织");
@@ -451,11 +500,11 @@
       if (!actor || !target || !target.alive) return false;
       var s = LS.State.current;
       var candidates = s.npcs.filter(function (o) {
-        return o.alive && o.id !== target.id && !LS.State.isChild(o) &&
+        return o.alive && o.id !== target.id && o.id !== actor.id && !LS.State.isChild(o) &&
           ((o.x === target.x && o.y === target.y && o.z === target.z) || (target.factionId && o.factionId === target.factionId && o.rankLv >= 3));
       });
       if (!candidates.length) {
-        LS.State.addLog("normal", "四下并无合适的第三人可供挑拨是非。");
+        if (actor.isPlayer) LS.State.addLog("normal", "四下并无合适的第三人可供挑拨是非。");
         return false;
       }
       var victim = LS.State.pick(candidates);
@@ -508,22 +557,12 @@
         var fAdd = 8 + Math.max(0, Math.round(affinityBonus * 0.6));
         LS.State.adjustRel(target, actor, { favor: fAdd, hatred: -4 });
         LS.State.adjustRel(actor, target, { favor: Math.max(5, fAdd - 2) });
-        // v2.1.1_2 日常结交改走概率演化（不完全停、也不必加），避免高频把全图洗成圣人
-        var bDrift = {};
-        if (Math.random() < 0.16) bDrift.social = 1;
-        if (Math.random() < 0.10) bDrift.kindness = 1;
-        if (bDrift.social || bDrift.kindness) LS.State.recordLife(actor, null, bDrift, false);
         if (actor.isPlayer || target.isPlayer) {
           var peer = actor.isPlayer ? target : actor;
           LS.State.addLog("normal", "【茶肆相交】你与【" + peer.name + "】（" + peer.stance + "·" + peer.rank + "）把酒纵谈江湖风闻，相谈甚欢（好感提升）。", chk.tag);
         }
         return true;
       }
-      // 攀谈碰壁同样有概率微幅牵动大五（双向动态演化）
-      var fDrift = {};
-      if (Math.random() < 0.18) fDrift.social = -1;
-      if (Math.random() < 0.14) fDrift.sensitivity = 1;
-      if (fDrift.social || fDrift.sensitivity) LS.State.recordLife(actor, null, fDrift, false);
       if (actor.isPlayer) {
         LS.State.addLog("normal", "你上前与【" + target.name + "】搭话闲谈，奈何投缘未深，只淡淡拱手别过。", chk.tag);
       }
@@ -561,10 +600,6 @@
       LS.State.gainSkillExp(target, best.id, LS.State.randInt(18, 36));
       LS.State.adjustRel(target, actor, { favor: 12, grace: 12 });
       LS.State.adjustRel(actor, target, { favor: 8 });
-      var mDrift = {};
-      if (Math.random() < 0.25) mDrift.kindness = 1;
-      if (Math.random() < 0.18) mDrift.social = 1;
-      if (mDrift.kindness || mDrift.social) LS.State.recordLife(actor, null, mDrift, false);
       if (actor.isPlayer) {
         LS.State.addLog("normal", "【指点后进】你顺手点拨【" + target.name + "】几招「" + best.name + "」要诀，对方受益匪浅、深感提携之恩。");
       } else if (target.isPlayer) {
@@ -645,8 +680,8 @@
       var rel = LS.State.getRel(actor, target.id, target.name);
       var label = (rel.title && rel.title.indexOf("伴侣") !== -1) ? "伴侣" : ((rel.title && rel.title.indexOf("义亲") !== -1) ? "义亲" : "同道");
       if (LS.State.joinParty(leader, target, label, 0)) {
-        LS.State.recordLife(actor, "邀【" + target.name + "】结伴同行，共闯乱世江湖", { social: 2 }, false);
-        LS.State.recordLife(target, "与【" + leader.name + "】结为同道小队，携手同行", { social: 2 }, false);
+        LS.State.recordLife(actor, "邀【" + target.name + "】结伴同行，共闯乱世江湖", null, false);
+        LS.State.recordLife(target, "与【" + leader.name + "】结为同道小队，携手同行", null, false);
         if (s.auditStats) s.auditStats.npcParty = (s.auditStats.npcParty || 0) + 1;
         return true;
       }

@@ -46,7 +46,7 @@
         ];
       } else if (urg.type === "secret_map") {
         pool = [
-          { opt: 0, w: totalW >= 2500 ? (20 * prof.expBias * prof.greedBias) : 0 },
+          { opt: 0, w: totalW >= 3200 ? (20 * prof.expBias * prof.greedBias) : 0 },
           { opt: 1, w: 18 * prof.orderBias }
         ];
       } else if (urg.type === "sworn_offer") {
@@ -154,13 +154,20 @@
           LS.State.addLog("normal", prefix + "你婉拒了势力招揽，继续逍遥乱世。");
         }
       } else if (urg.type === "secret_map") {
-        if (optIdx === 0 && LS.State.payWen(p, 2500, true)) {
+        if (optIdx === 0 && LS.State.payWen(p, 3200, true)) {
           var rx = urg.tx, ry = urg.ty, rz = urg.tz;
+          var potMap = LS.World.getPotentialResource(rx, ry, rz);
           var nd = LS.World.getSparseNode(rx, ry, rz, true);
           nd.unlockedZ = true;
-          var rMeta = rz < 0 ? LS.Data.RESOURCES[2] : LS.Data.RESOURCES[1];
-          nd.resource = { id: rMeta.id, name: rMeta.name, item: rMeta.item, skill: rMeta.skill, stock: LS.State.randInt(5, 9) };
-          LS.State.addLog("important", prefix + "你斥资 2两500文 买下羊皮残图，锁定 (" + rx + "," + ry + "," + rz + ") 藏有【" + rMeta.name + "】！");
+          if (!nd.resource && potMap) {
+            var mapStock = potMap.id === "ancient_tomb" ? LS.State.randInt(1, 2) : LS.State.randInt(3, 6);
+            nd.resource = { id: potMap.id, name: potMap.name, item: potMap.item, skill: potMap.skill, stock: mapStock };
+          }
+          if (nd.resource && nd.resource.stock > 0) {
+            LS.State.addLog("important", prefix + "你斥资 3两200文 买下羊皮残图，按图索骥锁定 (" + rx + "," + ry + "," + rz + ") 确藏有【" + nd.resource.name + "】（余量 " + nd.resource.stock + "）！");
+          } else {
+            LS.State.addLog("normal", prefix + "你花 3两200文 买下残图核对山川，却发现 (" + rx + "," + ry + "," + rz + ") 处秘藏早已被前人捷足先登掘空了！");
+          }
         } else {
           LS.State.addLog("normal", prefix + "你置之一笑，未买那来路不明的残图。");
         }
@@ -369,7 +376,7 @@
       if (madnessRisk && Math.random() < 0.14) {
         var wilChk = this.rollCheck(actor, actor.attrs.wil + Math.round(actor.skills.neigong.lv * 0.25), 68, "定力镇魔");
         if (wilChk.ok) {
-          h.sensitivity = LS.State.clamp(h.sensitivity - 4, 0, 100);
+          if (h.sensitivity > 74) h.sensitivity = LS.State.clamp(h.sensitivity - 3, 68, 100);
           if (actor.isPlayer) {
             LS.State.addLog("normal", "行功之际心魔翻涌，你强守灵台清明压下躁血。", wilChk.tag);
           }
@@ -467,20 +474,33 @@
             ? ("幽暗处隐现【" + g0.name + "】的地底古墓墓门（当前进度 " + (g0.depth || 0) + "/3 层，可在右栏「立体空间」或「遗冢」页签逐层探索）！")
             : ("荒草间矗立着【" + g0.name + "】的无主孤冢（可在右栏「立体空间」或「遗冢」页签亲手挖掘）！"));
           return true;
-        } else if (actor.hidden.explore >= 65 && actor.hidden.kindness <= 40 && Math.random() < 0.14) {
-          var targetG = gravesHere[0];
-          if (targetG.isDungeon && ((actor.bag.torch || 0) < 1 || (actor.bag.shovel || 0) < 1)) {
-            LS.State.addItem(actor, "torch", 1);
-            LS.State.addItem(actor, "shovel", 1);
-          }
-          var lootedNow = LS.World.exploreTombDungeon(actor, targetG.id) && targetG.looted;
-          if (lootedNow) {
-            LS.State.addLog("world", "【古墓遭掘】传闻【" + actor.name + "】深入 (" + x + "," + y + "," + z + ") 破解墓室机关，掘空了【" + targetG.name + "】的古墓秘藏！");
-            if (targetG.isPlayerGen && LS.State.current.player.alive) {
-              LS.State.adjustRel(LS.State.current.player, actor, { hatred: 65 }, "盗墓仇敌");
+        } else {
+          // v2.1.2 废除 NPC 探墓 0/1 硬门槛与凭空刷工具：改按大五连续概率，且缺火折铁锹须实打实扣款自购
+          var tProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { expBias: 1, evilBias: 0.6, chaosBias: 1 };
+          var aFacT = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
+          var rightDamp = (aFacT && (aFacT.righteous || aFacT.line === "court")) ? 0.22 : 1.0;
+          var tombProb = LS.State.clamp(0.055 * tProf.expBias * (0.40 + 0.75 * tProf.evilBias) * tProf.chaosBias * rightDamp, 0.003, 0.22);
+          if (Math.random() < tombProb) {
+            var targetG = gravesHere[0];
+            if (targetG.isDungeon && (targetG.depth || 0) === 0) {
+              var needTorch = (actor.bag.torch || 0) < 1;
+              var needShovel = (actor.bag.shovel || 0) < 1;
+              var toolFee = (needTorch ? 45 : 0) + (needShovel ? 180 : 0);
+              if (toolFee > 0) {
+                if (!LS.State.payWen(actor, toolFee, true)) return false;
+                if (needTorch) LS.State.addItem(actor, "torch", 1);
+                if (needShovel) LS.State.addItem(actor, "shovel", 1);
+              }
             }
+            var lootedNow = LS.World.exploreTombDungeon(actor, targetG.id) && targetG.looted;
+            if (lootedNow) {
+              LS.State.addLog("world", "【古墓遭掘】传闻【" + actor.name + "】深入 (" + x + "," + y + "," + z + ") 破解墓室机关，掘空了【" + targetG.name + "】的古墓秘藏！");
+              if (targetG.isPlayerGen && LS.State.current.player.alive) {
+                LS.State.adjustRel(LS.State.current.player, actor, { hatred: 65 }, "盗墓仇敌");
+              }
+            }
+            return true;
           }
-          return true;
         }
       }
 
@@ -489,9 +509,9 @@
         var isWildOrDeep = !curTer || !curTer.hasMarket || z !== 0;
         var sCurEnv = LS.State.current;
         var tickNow = sCurEnv ? sCurEnv.tick : 1;
-        // v2.1.1 垂死老者仅限荒野或 Z≠0 险地触发，概率降至 0.8% 且带 180 日冷却，彻底堵死洛州闹市刷神功
-        if (isWildOrDeep && tickNow >= (actor.dyingElderCdTick || 0) && Math.random() < 0.008) {
-          actor.dyingElderCdTick = tickNow + 180;
+        // v2.1.2 进一步收紧荒野奇遇稀缺度，残图仅指向地图真实潜藏节点，绝不凭空造墓
+        if (isWildOrDeep && tickNow >= (actor.dyingElderCdTick || 0) && Math.random() < 0.003) {
+          actor.dyingElderCdTick = tickNow + 270;
           this.pushUrgent({
             type: "dying_elder",
             title: "荒僻险地偶遇重伤垂死的白发武者",
@@ -500,17 +520,36 @@
           });
           return true;
         }
-        if (Math.random() < 0.025) {
-          this.pushUrgent({
-            type: "secret_map",
-            title: "落魄摸金校尉兜售前朝秘藏残图",
-            desc: "一名满身泥腥的老汉神神秘秘凑近，愿以 2两500文 出售一处深层秘藏的精确坐标。",
-            tx: LS.State.randInt(-5, 5),
-            ty: LS.State.randInt(-5, 5),
-            tz: Math.random() < 0.65 ? -1 : 1,
-            options: ["花 2两500文 买下坐标", "挥手驱离"]
-          });
-          return true;
+        if (tickNow >= (actor.secretMapCdTick || 0) && Math.random() < 0.0035) {
+          var realMapSpots = [];
+          for (var mx = -6; mx <= 6; mx++) {
+            for (var my = -6; my <= 6; my++) {
+              [-2, -1, 1, 2].forEach(function (mz) {
+                var exNd = LS.World.getSparseNode(mx, my, mz, false);
+                if (exNd && exNd.resource) {
+                  if (exNd.resource.stock > 0) realMapSpots.push({ x: mx, y: my, z: mz });
+                  return;
+                }
+                if (LS.World.getPotentialResource(mx, my, mz)) {
+                  realMapSpots.push({ x: mx, y: my, z: mz });
+                }
+              });
+            }
+          }
+          if (realMapSpots.length > 0) {
+            var spPick = LS.State.pick(realMapSpots);
+            actor.secretMapCdTick = tickNow + 180;
+            this.pushUrgent({
+              type: "secret_map",
+              title: "落魄老山客兜售深层秘藏残图",
+              desc: "一名满身泥腥的老汉神神秘秘凑近，愿以 3两200文 出售一处深层矿脉或古墓的真实堪舆坐标。",
+              tx: spPick.x,
+              ty: spPick.y,
+              tz: spPick.z,
+              options: ["花 3两200文 买下坐标", "挥手驱离"]
+            });
+            return true;
+          }
         }
       }
       return false;
@@ -579,7 +618,7 @@
       var tick = s.tick || 1;
       if (!actor.socialCd || typeof actor.socialCd !== "object") actor.socialCd = {};
 
-      // 1. 修复 slice(0,6) 偏置：随机洗牌抽样（最多 2 名账本已有羁绊/仇怨者 + 4 名随机同格人，上限 6 人）
+      // 1. 随机洗牌抽样 + v2.1.2 优先回捞已敬酒铺垫目标 & 洛州(0,0,0)官差优先盯防同格通缉犯
       var shuffle = function (arr) {
         var copy = arr.slice();
         for (var i = copy.length - 1; i > 0; i--) {
@@ -588,9 +627,30 @@
         }
         return copy;
       };
+      var priorityList = [];
+      var priorityIds = {};
+      if (actor.schemingTargetId && (actor.schemingUntilTick || 0) >= tick) {
+        for (var si = 0; si < validPeers.length; si++) {
+          if (validPeers[si].id === actor.schemingTargetId) {
+            priorityList.push(validPeers[si]);
+            priorityIds[validPeers[si].id] = true;
+            break;
+          }
+        }
+      }
+      if (actor.x === 0 && actor.y === 0 && actor.z === 0 && actor.factionId === "gov_luozhou") {
+        var wantedPeers = shuffle(validPeers.filter(function (o) {
+          return !priorityIds[o.id] && (o.bounty || 0) >= 3 && o.factionId !== "gov_luozhou";
+        }));
+        for (var wi = 0; wi < Math.min(3, wantedPeers.length); wi++) {
+          priorityList.push(wantedPeers[wi]);
+          priorityIds[wantedPeers[wi].id] = true;
+        }
+      }
       var knownList = [];
       var otherList = [];
       validPeers.forEach(function (o) {
+        if (priorityIds[o.id]) return;
         var r = actor.relLedger && actor.relLedger[o.id];
         if (r && ((r.favor || 0) >= 15 || (r.hatred || 0) >= 15 || (r.grace || 0) >= 15 || r.title)) {
           knownList.push(o);
@@ -598,7 +658,11 @@
           otherList.push(o);
         }
       });
-      var sample = shuffle(knownList).slice(0, 2).concat(shuffle(otherList).slice(0, 4));
+      var sample = priorityList.slice(0, 4);
+      var remSlots = 6 - sample.length;
+      var kTake = Math.min(2, remSlots, knownList.length);
+      sample = sample.concat(shuffle(knownList).slice(0, kTake));
+      sample = sample.concat(shuffle(otherList).slice(0, Math.max(0, 6 - sample.length)));
       if (sample.length < 6) {
         var pickedIds = {};
         sample.forEach(function (o) { pickedIds[o.id] = true; });
@@ -668,9 +732,11 @@
       var actorPartyCnt = LS.State.getPartyMembers(actorPartyLead, true).length;
       var poisonSrc = LS.Combat.getAttackPoisonType(actor) || (actor.skills.dushu.lv >= 30 ? "stagnant" : null);
 
-      // 2. 构建统一加权抽签池（含静默跳过、正向/重关系社交、公职拿人、明面冲突、暗中阴招）
+      // 2. 构建统一加权抽签池（含静默跳过、正向/重关系社交、公职拿人、明面冲突、暗中阴招；五维共同发力）
       var pool = [];
-      var skipW = 27 * (0.65 + 0.60 * prof.d) * (1.28 - 0.45 * prof.n) * (1 + turfDet / 105) * (1 + statusBag / 85);
+      var playerLockedLegal = !!(actor.isPlayer && actor.jobId && actor.jobId !== "auto");
+      var skipW = 26 * (0.55 + 0.55 * prof.d) * (0.65 + 0.50 * (prof.loneBias || 1)) * (0.65 + 0.45 * (prof.steadyBias || 1)) *
+        (0.70 + 0.40 * (prof.calmBias || 1)) * (1 + turfDet / 105) * (1 + statusBag / 85);
       pool.push({ act: "skip", target: null, w: skipW, cat: "skip" });
 
       var peerNorm = 1 / Math.max(1, sample.length * 0.48);
@@ -693,10 +759,13 @@
         var tCash = LS.State.getWen(target);
         var tTotalWen = LS.State.getTotalWen(target);
         var hasBook = self.hasValuableStealableManual(target, actor);
+        var peerColleague = self.hasSameCityShopRivalry(actor, target) ||
+          ((actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠") && target.roleTag === actor.roleTag);
+        var colleagueBondM = (peerColleague && hatred < 15) ? (0.80 + 0.65 * prof.goodBias * prof.socBias) : 1.0;
 
-        // --- A. 正向与正常社交（吃 goodBias / socBias / 气场相性） ---
+        // --- A. 正向与正常社交（吃 goodBias / socBias / calmBias / 同行相惜） ---
         if (hatred < 65) {
-          var befW = 7.2 * prof.goodBias * prof.socBias * affM *
+          var befW = 7.2 * prof.goodBias * prof.socBias * affM * colleagueBondM *
             (hatred >= 15 ? 0.25 : 1.0) * (favor >= 25 ? 1.25 : 1.0) * (sameSect ? 1.25 : 1.0) *
             getCdM(target.id, "befriend") * peerNorm;
           pool.push({ act: "befriend", target: target, w: befW, cat: "pos" });
@@ -705,21 +774,21 @@
         if ((!actor.isPlayer || actor.trainFocus !== "solo") &&
             oppPow >= myPow * 0.65 && oppPow <= Math.max(myPow * 1.42, myPow + 22) &&
             LS.Combat.canInitiateSpar(actor) && LS.Combat.canAcceptSpar(target, actor)) {
-          var sparW = 8.0 * (0.55 + 0.55 * prof.socBias) * (actor.intent === "martial" ? 1.55 : 0.85) *
+          var sparW = 8.0 * (0.45 + 0.45 * prof.socBias + 0.25 * prof.expBias) * (actor.intent === "martial" ? 1.55 : 0.85) *
             (hatred >= 20 ? 0.22 : 1.0) * getCdM(target.id, "spar") * peerNorm;
           pool.push({ act: "spar", target: target, w: sparW, cat: "pos" });
         }
 
         if (tWounds >= 20 || (tTotalWen < 120 && myCash >= 300)) {
           var helpBond = 0.25 + (Math.max(0, favor) + grace) / 40 + (sameSect ? 0.45 : 0);
-          var helpW = 9.5 * prof.goodBias * helpBond * (hatred >= 25 ? 0.15 : 1.0) *
+          var helpW = 9.5 * prof.goodBias * (0.65 + 0.40 * prof.socBias) * helpBond * (hatred >= 25 ? 0.15 : 1.0) *
             getCdM(target.id, "grace_help") * peerNorm;
           pool.push({ act: "grace_help", target: target, w: helpW, cat: "pos" });
         }
 
         var tSkLv = (target.skills && myBestSk && target.skills[myBestSk.id]) ? target.skills[myBestSk.id].lv : 0;
         if (myBestSk && myBestSk.lv >= 22 && myBestSk.lv >= tSkLv + 12 && hatred < 20) {
-          var mentW = 5.5 * prof.goodBias * prof.socBias * (sameSect ? 1.85 : 0.72) *
+          var mentW = 5.5 * prof.goodBias * prof.socBias * colleagueBondM * (sameSect ? 1.85 : 0.72) *
             (favor >= 18 ? 1.45 : 0.70) * getCdM(target.id, "mentor") * peerNorm;
           pool.push({ act: "mentor", target: target, w: mentW, cat: "pos" });
         }
@@ -727,7 +796,7 @@
         var maxHat = Math.max(hatred, theirRel.hatred || 0);
         var bloodFeud = /血仇|杀父|血辱|叛徒|贪墨死仇/.test((myRel.title || "") + (theirRel.title || ""));
         if (maxHat >= 12 && maxHat <= 55 && !bloodFeud) {
-          var recW = 11 * prof.goodBias * prof.socBias * (1.35 - 0.45 * prof.n) *
+          var recW = 11 * prof.goodBias * prof.socBias * (prof.calmBias || (1.35 - 0.45 * prof.n)) *
             getCdM(target.id, "reconcile") * peerNorm;
           pool.push({ act: "reconcile", target: target, w: recW, cat: "pos" });
         }
@@ -742,7 +811,7 @@
               LS.State.canBeLovers(actor, target) && !/亲子|生父|生母|义父|义子|伴侣|仇/.test((myRel.title || "") + (theirRel.title || "")) &&
               !hasLivingSpouse(target)) {
             var vowM = (actor.factionId === "sect_shaolin" || target.factionId === "sect_shaolin") ? 0.14 : 1.0;
-            var romW = 9 * prof.socBias * affM * vowM * getCdM(target.id, "npc_romance") * peerNorm;
+            var romW = 9 * prof.socBias * (0.65 + 0.45 * (prof.sensBias || 1)) * affM * vowM * getCdM(target.id, "npc_romance") * peerNorm;
             pool.push({ act: "npc_romance", target: target, w: romW, cat: "pos" });
           }
           if (actor.roleTag !== "四方行商" && target.roleTag !== "四方行商" && actorPartyCnt < 3 &&
@@ -753,43 +822,54 @@
           }
         }
 
-        // --- B. 公职捕盗 / 侠义拿人（目标有悬赏） ---
+        // --- B. 公职捕盗 / 侠义拿人（目标有悬赏；洛州地面官差大幅强化盯防缉捕） ---
         if ((target.bounty || 0) >= 3 && !sameSect) {
-          var hunterM = actor.factionId === "gov_luozhou" ? 2.5 : (isRighteousMember ? 1.35 : 0.35);
-          var capPowM = myTeamPow >= oppTeamPow * 0.85 ? 1.35 : 0.25;
-          var dutyW = 9 * (0.4 + Math.min(2.2, target.bounty / 14)) * prof.orderBias * hunterM * capPowM *
+          var isLuozhouCop = (x === 0 && y === 0 && z === 0 && actor.factionId === "gov_luozhou");
+          var hunterM = isLuozhouCop ? 5.2 : (actor.factionId === "gov_luozhou" ? 2.6 : (isRighteousMember ? 1.35 : 0.35));
+          var capPowM = myTeamPow >= oppTeamPow * 0.82 ? 1.45 : 0.22;
+          var dutyW = 9.5 * (0.45 + Math.min(2.4, target.bounty / 12)) * prof.orderBias * hunterM * capPowM *
             getCdM(target.id, "duty") * peerNorm;
           pool.push({ act: "duty", target: target, w: dutyW, cat: "open" });
         }
 
-        // --- C. 敌对与阴谋动作（全连续正乘数，无 0/1 开关；由仁善/自律/身份/治安自然压低或由血仇/绝境顶穿） ---
+        // --- C. 敌对与阴谋动作（同行温和化+五维分化、高仁善非线性陡降、未反目重关系极严底线、敬酒铺垫闭环、玩家与NPC同权） ---
         var sectRival = false;
         if (sameSect && actorFac && actor.rankLv >= 1 && target.rankLv === actor.rankLv + 1) {
           var slotInfo = LS.World.getRankSlotInfo(actorFac, target.rankLv);
           sectRival = slotInfo.holders.length >= slotInfo.cap;
         }
-        var shopRival = self.hasSameCityShopRivalry(actor, target) ||
-          ((actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠") && target.roleTag === actor.roleTag);
 
-        var revDrive = hatred >= 20 ? (0.45 + hatred / 30) : 0.06;
-        var rivDrive = (sectRival || shopRival) ? 1.25 : 0.08;
+        var revDrive = hatred >= 20 ? ((0.45 + hatred / 28) * (0.70 + 0.45 * (prof.sensBias || 1))) : 0.04;
+        var rivDrive = sectRival
+          ? (0.52 * prof.expBias * (0.65 + 0.45 * (prof.sensBias || 1)))
+          : (peerColleague ? (0.18 * prof.greedBias * (0.65 + 0.45 * (prof.sensBias || 1))) : 0.05);
         var greedDrive = (tCash >= 200 || hasBook)
-          ? ((myTotalWen < 900 ? 1.45 : 0.50) * prof.greedBias * (tCash >= 200 ? Math.min(1.9, tCash / 1200 + 0.45) : 0.85))
-          : 0.04;
+          ? ((myTotalWen < 900 ? 1.45 : 0.42) * prof.greedBias * (tCash >= 200 ? Math.min(1.85, tCash / 1300 + 0.40) : 0.82))
+          : 0.03;
         var hostileDrive = Math.max(revDrive, rivDrive, greedDrive);
 
-        // 身份与同门软抑制（面对 >=75 深仇血仇时软化，允许正道逼急破戒）
-        var moralResist = (isRighteousMember ? 0.30 : 1.0) * (sameSect ? 0.34 : 1.0);
+        // 唯有深仇血恨 (>=70) 或断粮绝境 (starveDays >= 4) 方可顶穿高仁善者的良知底线；平时恶性动作采用陡降 viciousBias
+        var inDesperation = hatred >= 70 || (actor.starveDays || 0) >= 4;
+        var viciousUseBias = inDesperation
+          ? Math.max(prof.evilBias, 0.32)
+          : (prof.viciousBias !== undefined ? prof.viciousBias : prof.evilBias);
+
+        // 身份与同门软抑制 + 重关系（伴侣/义亲/师徒/亲子/救命恩人）未反目前极严底线
+        var moralResist = (isRighteousMember ? 0.28 : 1.0) * (sameSect ? 0.32 : 1.0);
         if (hatred >= 75) moralResist = Math.max(moralResist, 0.60);
-        var bondResist = favor >= 35 ? 0.24 : (favor >= 15 ? 0.58 : 1.0);
+        var relTitlesBoth = (myRel.title || "") + "|" + (theirRel.title || "");
+        var isHeavyBond = /伴侣|义亲|结义|师徒|师父|徒弟|亲子|义子|义父|生父|生母|救命恩人/.test(relTitlesBoth);
+        var bondResist = (isHeavyBond && hatred < 45)
+          ? 0.012
+          : (favor >= 50 ? 0.08 : (favor >= 30 ? 0.22 : (favor >= 15 ? 0.55 : 1.0)));
 
         var localDet = turfDet;
         if (t.hasMarket && z === 0 && !(x === 0 && y === 0)) {
-          var shopDefs = (LS.Industry && LS.Industry.getPresentShopDefenders) ? LS.Industry.getPresentShopDefenders(x, y, target).length : 0;
-          localDet = LS.State.clamp(18 + Math.min(3, shopDefs) * 12, 0, 58);
+          var shopDefs = (LS.Industry && LS.Industry.getActiveShopDefendersAt) ? LS.Industry.getActiveShopDefendersAt(x, y, 0).length : 0;
+          localDet = LS.State.clamp(18 + Math.min(4, shopDefs) * 12, 0, 62);
         }
-        var turfOpenM = Math.max(0.10, 1 - localDet / 105) * Math.max(0.28, 1 - statusBag / 98);
-        var turfCovertM = Math.max(0.26, 1 - localDet / 155) * Math.max(0.35, 1 - statusBag / 110);
+        var turfOpenM = Math.max(0.10, 1 - localDet / 105) * Math.max(0.26, 1 - statusBag / 96);
+        var turfCovertM = Math.max(0.24, 1 - localDet / 155) * Math.max(0.32, 1 - statusBag / 108);
         var vulnM = (tCangue ? 1.85 : 1.0) * (tWounds >= 45 ? 1.40 : 1.0) * (tPoisons >= 25 ? 1.25 : 1.0);
         var powRatio = myTeamPow / Math.max(10, oppTeamPow);
         var openPowM = LS.State.clamp(powRatio * 0.85, 0.14, 2.1);
@@ -797,37 +877,38 @@
         var hasPaved = (actor.schemingTargetId === target.id && (actor.schemingUntilTick || 0) >= tick);
 
         // 1) 戴枷落井下石
-        if (tCangue && (hatred >= 20 || sectRival || shopRival)) {
-          var mockW = 9 * Math.max(revDrive, rivDrive) * prof.evilBias * moralResist *
+        if (tCangue && !playerLockedLegal && (hatred >= 20 || sectRival || peerColleague)) {
+          var mockW = 8.5 * Math.max(revDrive, rivDrive) * prof.evilBias * (0.65 + 0.55 * (prof.sensBias || 1)) * moralResist * bondResist *
             getCdM(target.id, "cangue_mock") * peerNorm;
           pool.push({ act: "cangue_mock", target: target, w: mockW, cat: "scheme" });
         }
 
-        // 2) 明火执仗（约战/寻仇/荒野劫掠）
-        if (LS.Combat.canInitiateCombat(actor) && (!actor.isPlayer || hatred >= 45)) {
+        // 2) 明火执仗（约战/寻仇/荒野劫掠；挂机主角未锁合法饭碗时按自身五维同权触发）
+        if (LS.Combat.canInitiateCombat(actor) && (!playerLockedLegal || hatred >= 45)) {
           var openMotive = (revDrive >= greedDrive) ? "revenge" : "greed";
-          var openW = 11.5 * hostileDrive * prof.evilBias * prof.chaosBias * prof.emoMult *
+          var openW = 11.0 * hostileDrive * viciousUseBias * prof.chaosBias * prof.emoMult *
             moralResist * bondResist * turfOpenM * openPowM * vulnM *
             getCdM(target.id, "open_strike") * peerNorm;
           pool.push({ act: "open_strike", target: target, motive: openMotive, w: openW, cat: "open" });
         }
 
         // 3) 顺手牵羊（物理前提：对方有钱或有可偷秘籍）
-        if ((tCash >= 150 || hasBook) && (!actor.isPlayer || (actor.intent === "wealth" && actor.jobId === "auto"))) {
+        if ((tCash >= 150 || hasBook) && !playerLockedLegal) {
           var stSkillM = self.curve(actor.skills.qiaogong.lv * 0.50 + actor.skills.qinggong.lv * 0.35 + actor.attrs.agi * 0.30, 0.25, 1.80, false);
-          var stealW = 12.0 * greedDrive * prof.evilBias * prof.chaosBias * moralResist * bondResist *
+          var stealW = 11.5 * greedDrive * prof.evilBias * prof.chaosBias * (0.65 + 0.45 * prof.expBias) * moralResist * bondResist *
             turfCovertM * stSkillM * getCdM(target.id, "steal") * peerNorm;
           pool.push({ act: "steal", target: target, w: stealW, cat: "scheme" });
         }
 
-        // 4) NPC 阴谋池：虚与委蛇 / 借武藏毒 / 茶水投毒 / 反间挑拨 / 暗市买凶（全部受治安威慑与 30 日冷却衰减约束）
-        if (!actor.isPlayer) {
-          var schemeBaseDrive = Math.max(revDrive, rivDrive, greedDrive * 0.55);
+        // 4) 暗中阴谋池：虚与委蛇 / 借武藏毒 / 茶水投毒 / 反间挑拨 / 暗市买凶（挂机主角同权参与，四大后手共享 hasPaved 高倍收网加成）
+        if (!playerLockedLegal) {
+          var schemeBaseDrive = Math.max(revDrive, rivDrive, greedDrive * 0.45);
+          var canFollowScheme = !!poisonSrc || (actor.bag && actor.bag.venom > 0) || actor.skills.dushu.lv >= 30 || validPeers.length >= 2 || myTotalWen >= 22000;
 
           var targetWary = ((theirRel.hatred || 0) >= 15 || (theirRel.favor || 0) < 18);
-          if (!hasPaved && targetWary && myCash >= 120) {
+          if (!hasPaved && !actor.schemingTargetId && canFollowScheme && targetWary && myCash >= 120) {
             var paveSkM = self.curve(actor.skills.koucai.lv * 0.55 + actor.attrs.int * 0.45, 0.22, 1.75, false);
-            var paveW = 6.5 * schemeBaseDrive * prof.evilBias * (0.55 + 0.55 * prof.orderBias) *
+            var paveW = 5.2 * schemeBaseDrive * viciousUseBias * (0.55 + 0.55 * (prof.calmBias || 1)) *
               moralResist * bondResist * turfCovertM * covertPowM * paveSkM *
               getCdM(target.id, "pave_toast") * peerNorm;
             pool.push({ act: "pave_toast", target: target, w: paveW, cat: "scheme" });
@@ -835,7 +916,7 @@
 
           if (poisonSrc && LS.Combat.canInitiateSpar(actor) && LS.Combat.canAcceptSpar(target, actor)) {
             var spSkM = self.curve(actor.skills.dushu.lv * 0.65 + actor.attrs.int * 0.35, 0.28, 1.90, false);
-            var spW = 7.5 * schemeBaseDrive * (hasPaved ? 2.8 : 0.75) * prof.evilBias *
+            var spW = 7.2 * schemeBaseDrive * (hasPaved ? 3.5 : 0.68) * viciousUseBias *
               moralResist * bondResist * turfCovertM * spSkM *
               getCdM(target.id, "scheme_spar") * peerNorm;
             pool.push({ act: "scheme_spar", target: target, w: spW, cat: "scheme" });
@@ -843,7 +924,7 @@
 
           if ((actor.bag && actor.bag.venom > 0) || actor.skills.dushu.lv >= 30) {
             var tpSkM = self.curve(actor.skills.dushu.lv * 0.70 + ((actor.bag && actor.bag.venom > 0) ? 25 : 0), 0.28, 1.90, false);
-            var tpW = 6.5 * schemeBaseDrive * prof.evilBias * prof.chaosBias *
+            var tpW = 6.5 * schemeBaseDrive * (hasPaved ? 3.6 : 0.72) * viciousUseBias * prof.chaosBias *
               moralResist * bondResist * turfCovertM * covertPowM * tpSkM *
               getCdM(target.id, "tea_poison") * peerNorm;
             pool.push({ act: "tea_poison", target: target, w: tpW, cat: "scheme" });
@@ -851,14 +932,16 @@
 
           if (validPeers.length >= 2) {
             var disSkM = self.curve(actor.skills.koucai.lv * 0.70 + actor.attrs.int * 0.30, 0.18, 1.65, false);
-            var disW = 5.0 * Math.max(revDrive, rivDrive) * prof.evilBias * prof.socBias *
+            // 圆滑但心胸偏窄的同行更倾向于背地挑拨是非抢口碑，而非直接杀人下毒
+            var colleagueGossipM = (peerColleague && hatred < 35) ? 1.75 : 1.0;
+            var disW = 5.2 * Math.max(revDrive, rivDrive) * (hasPaved ? 2.8 : 0.85) * prof.evilBias * prof.socBias * colleagueGossipM *
               moralResist * bondResist * turfCovertM * disSkM *
               getCdM(target.id, "discord") * peerNorm;
             pool.push({ act: "discord", target: target, w: disW, cat: "scheme" });
           }
 
           if (myTotalWen >= 22000) {
-            var assW = 6.0 * Math.max(revDrive, rivDrive) * prof.evilBias *
+            var assW = 5.8 * Math.max(revDrive, rivDrive) * (hasPaved ? 2.6 : 0.78) * viciousUseBias *
               moralResist * bondResist * (localDet >= 40 ? 1.25 : 0.65) * covertPowM *
               getCdM(target.id, "assassin") * peerNorm;
             pool.push({ act: "assassin", target: target, w: assW, cat: "scheme" });
@@ -906,7 +989,6 @@
             target.wounds[bp.id].ext = Math.max(0, target.wounds[bp.id].ext - 6);
           });
           LS.State.adjustRel(target, actor, { grace: 10, favor: 8 });
-          if (Math.random() < 0.30) LS.State.recordLife(actor, null, { kindness: 1 }, false);
           if (target.isPlayer) {
             LS.State.addLog("important", "【故友赠药】【" + actor.name + "】见你带伤在身，慨然解囊赠药替你包扎外伤。");
           } else if (actor.isPlayer) {
@@ -917,7 +999,6 @@
           if (giftW > 0 && LS.State.payWen(actor, giftW, false)) {
             LS.State.addWen(target, giftW);
             LS.State.adjustRel(target, actor, { grace: 10, favor: 10 });
-            if (Math.random() < 0.30) LS.State.recordLife(actor, null, { kindness: 1 }, false);
             if (target.isPlayer) {
               LS.State.addLog("important", "【雪中送炭】【" + actor.name + "】见你囊中羞涩，顺手接济了 " + LS.State.fmtWen(giftW) + " 盘缠。");
             } else if (actor.isPlayer) {
@@ -987,7 +1068,7 @@
       // --- 执行分支：明火执仗 ---
       if (act === "open_strike") {
         var motive = chosen.motive || "revenge";
-        if (actor.isPlayer) {
+        if (actor.isPlayer && motive === "revenge") {
           this.pushUrgent({
             type: "nemesis_hunt",
             npcId: target.id,
@@ -996,6 +1077,9 @@
             options: ["拔刃生死决战", "破财 3 两赔礼缓颊", "施展轻功抽身遁走"]
           });
           return true;
+        }
+        if (actor.isPlayer && motive === "greed") {
+          LS.State.addLog("combat", "【恶念劫道】见【" + target.name + "】钱袋丰厚，你按捺不住心底凶性，拔刃拦路劫掠！");
         }
         if (target.isPlayer) {
           if (motive === "revenge") {
@@ -1051,7 +1135,7 @@
         LS.State.payWen(actor, 120, false);
         actor.schemingTargetId = target.id;
         actor.schemingUntilTick = tick + 25;
-        LS.State.recordLife(actor, "对【" + target.name + "】虚与委蛇把酒示好，暗藏祸心伺机发难", null, false);
+        // v2.1.2 敬酒铺垫前摇不再刷入正式 lifeLedger，仅在真正发难得手或败露时记入生平
 
         var alertVal = (target.attrs.wil || 35) + (target.attrs.int || 35) + Math.round(Math.max(target.skills.yishu.lv, target.skills.dushu.lv) * 0.4);
         if (alertVal >= 105) {
@@ -1070,11 +1154,16 @@
           } else {
             actor.schemingTargetId = null;
             LS.State.adjustRel(target, actor, { hatred: 16, favor: -14 });
+            if (actor.isPlayer) {
+              LS.State.addLog("combat", "【笑里藏刀被看破】你端酒向【" + target.name + "】虚情示好，不料对方目光如炬冷冷看穿了你的城府！");
+            }
           }
         } else {
           LS.State.adjustRel(target, actor, { favor: 14, hatred: -12 });
           if (target.isPlayer) {
             LS.State.addLog("normal", "【把酒言欢】【" + actor.name + "】主动买来好酒熟肉与你把盏言欢，言辞恳切热络（你对其好感略增）。");
+          } else if (actor.isPlayer) {
+            LS.State.addLog("normal", "【虚与委蛇】你花 120文 置酒向【" + target.name + "】赔笑示好，成功麻痹了其戒心。");
           }
         }
         return true;
@@ -1126,16 +1215,19 @@
       }
 
       if (act === "tea_poison") {
+        if (hasPavedNow) actor.schemingTargetId = null;
         LS.Combat.poisonNpc(actor, target);
         return true;
       }
 
       if (act === "discord") {
+        if (hasPavedNow) actor.schemingTargetId = null;
         LS.Events.Economy.sowDiscord(actor, target);
         return true;
       }
 
       if (act === "assassin") {
+        if (hasPavedNow) actor.schemingTargetId = null;
         LS.Events.Economy.hireAssassin(actor, target);
         return true;
       }

@@ -32,11 +32,12 @@
 
     getTargetStock: function (x, y, goodId) {
       var gMeta = LS.Data.getGoodMeta(goodId);
-      if (this.isGoodOriginAt(x, y, gMeta)) return 70;
+      if (this.isGoodOriginAt(x, y, gMeta)) return 80;
       var lm = LS.Data.LANDMARKS && LS.Data.LANDMARKS[x + "," + y];
       var t = this.getTerrainAt(x, y, 0);
-      if ((lm && lm.isMajorConsumer) || t.id === "town") return 30;
-      return 40;
+      // v2.1.2 扩容消费大城目标仓容，减缓单车倾销滑点跳水，恢复跨城商队运粮利润
+      if ((lm && lm.isMajorConsumer) || t.id === "town") return 52;
+      return 44;
     },
 
     calcGoodMultiplier: function (stock, targetStock) {
@@ -122,12 +123,14 @@
             var prod, cons;
 
             if (isOrig) {
-              prod = 2.0 - LS.State.clamp((R - 1.05) * 5.2, 0, 1.55);
-              cons = 0.6;
+              prod = 2.2 - LS.State.clamp((R - 1.18) * 4.2, 0, 1.65);
+              cons = 0.55;
             } else {
-              var ruralSupply = LS.State.clamp((1.0 - R) * 1.35 + (R < 0.92 ? (0.92 - R) * 2.4 : 0), 0, 1.15);
-              prod = 0.6 + ruralSupply;
-              cons = 1.4;
+              var lmCur = LS.Data.LANDMARKS && LS.Data.LANDMARKS[cx + "," + cy];
+              var isMajor = !!(lmCur && lmCur.isMajorConsumer);
+              var ruralSupply = LS.State.clamp((0.95 - R) * 1.32 + (R < 0.72 ? (0.72 - R) * 2.2 : 0), 0, 1.05);
+              prod = (isMajor ? 0.50 : 0.58) + ruralSupply;
+              cons = isMajor ? 1.46 : 1.28;
             }
 
             if (dis) {
@@ -407,7 +410,10 @@
       var freeCap = LS.State.getCargoMax(actor) - LS.State.getCargoUsed(actor);
       if (freeCap <= 0) return null;
 
-      var dailyFood = LS.World.calcLodgingCost(actor.lodging || "inn", actor.x, actor.y, true);
+      var isCaravan = (actor.roleTag === "四方行商" || actor.jobId === "auto_merchant");
+      if (!actor.isPlayer && isCaravan) actor.lodging = "inn";
+      var lodTier = isCaravan ? "inn" : (actor.lodging || "inn");
+      var dailyFood = LS.World.calcLodgingCost(lodTier, actor.x, actor.y, true);
       var cartMeta = LS.Data.getCartMeta(actor.cartId || "cart_none");
       var dailyTravelCost = dailyFood + (cartMeta ? cartMeta.upkeepWen : 0);
       var reserveWen = Math.max(120, dailyTravelCost * 3);
@@ -428,9 +434,9 @@
             var dist = Math.max(Math.abs(cx - actor.x), Math.abs(cy - actor.y));
             var sellSim = self.simulateSell(cx, cy, g.id, buySim.qty);
             var tollEst = (cx === 0 && cy === 0 && actor.factionId !== "gov_luozhou") ? (15 + buySim.qty * 8) : 0;
-            var tripExpense = Math.ceil(dist * 1.4) * dailyTravelCost + tollEst;
+            var tripExpense = Math.ceil(dist * 1.2) * dailyTravelCost + tollEst;
             var netProfit = sellSim.totalRev - buySim.totalCost - tripExpense;
-            var minWorth = Math.max(35, buySim.qty * 10);
+            var minWorth = Math.max(25, buySim.qty * 6);
 
             if (netProfit >= minWorth && (!bestPlan || netProfit > bestPlan.netProfit)) {
               bestPlan = {
@@ -450,7 +456,10 @@
     evaluateBestRemoteSource: function (actor) {
       var freeCap = LS.State.getCargoMax(actor) - LS.State.getCargoUsed(actor);
       if (freeCap <= 0) return null;
-      var dailyFood = LS.World.calcLodgingCost(actor.lodging || "inn", actor.x, actor.y, true);
+      var isCaravan = (actor.roleTag === "四方行商" || actor.jobId === "auto_merchant");
+      if (!actor.isPlayer && isCaravan) actor.lodging = "inn";
+      var lodTier = isCaravan ? "inn" : (actor.lodging || "inn");
+      var dailyFood = LS.World.calcLodgingCost(lodTier, actor.x, actor.y, true);
       var cartMeta = LS.Data.getCartMeta(actor.cartId || "cart_none");
       var dailyTravelCost = dailyFood + (cartMeta ? cartMeta.upkeepWen : 0);
       var reserveWen = Math.max(120, dailyTravelCost * 3);
@@ -474,11 +483,11 @@
                 var distSell = Math.max(Math.abs(dx - sx), Math.abs(dy - sy));
                 var sellSim = self.simulateSell(dx, dy, g.id, buySim.qty);
                 var tollEst = (dx === 0 && dy === 0 && actor.factionId !== "gov_luozhou") ? (15 + buySim.qty * 8) : 0;
-                var totalTripCost = Math.ceil((distToSrc + distSell) * 1.3) * dailyTravelCost + tollEst;
+                var totalTripCost = Math.ceil((distToSrc + distSell) * 1.15) * dailyTravelCost + tollEst;
                 var netProfit = sellSim.totalRev - buySim.totalCost - totalTripCost;
-                var grainBonus = (g.id === "g_grain" && LS.World.getLocalGrainMult(dx, dy) >= 1.55) ? 45 : 0;
+                var grainBonus = (g.id === "g_grain" && LS.World.getLocalGrainMult(dx, dy) >= 1.32) ? 65 : 0;
                 var score = netProfit + grainBonus;
-                if (netProfit >= Math.max(30, buySim.qty * 8) && (!bestSrc || score > bestSrc.score)) {
+                if (netProfit >= Math.max(22, buySim.qty * 5) && (!bestSrc || score > bestSrc.score)) {
                   bestSrc = { sx: sx, sy: sy, goodId: g.id, destX: dx, destY: dy, netProfit: netProfit, score: score };
                 }
               }
@@ -507,8 +516,10 @@
       var self = this;
       var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
       var inMarket = t.hasMarket && actor.z === 0;
+      var isCaravan = (actor.roleTag === "四方行商" || actor.jobId === "auto_merchant");
+      if (!actor.isPlayer && isCaravan) actor.lodging = "inn";
       var cartMeta = LS.Data.getCartMeta(actor.cartId || "cart_none");
-      var dailyTravelCost = LS.World.calcLodgingCost(actor.lodging || "inn", actor.x, actor.y, true) + (cartMeta ? cartMeta.upkeepWen : 0);
+      var dailyTravelCost = LS.World.calcLodgingCost(isCaravan ? "inn" : (actor.lodging || "inn"), actor.x, actor.y, true) + (cartMeta ? cartMeta.upkeepWen : 0);
 
       if (LS.State.getCargoUsed(actor) > 0) {
         var cargoIds = Object.keys(actor.cargo);

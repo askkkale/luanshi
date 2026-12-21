@@ -32,7 +32,9 @@
         if (actor.isPlayer && !silent) LS.State.addLog("normal", "服下【" + meta.name + "】，逼出一滩乌血，体内诸毒大减。");
       } else if (itemId === "calm") {
         actor.poisons.illusion = 0;
-        actor.hidden.sensitivity = LS.State.clamp(actor.hidden.sensitivity - 22, 0, 100);
+        if (actor.hidden && actor.hidden.sensitivity > 68) {
+          actor.hidden.sensitivity = Math.max(60, actor.hidden.sensitivity - 10);
+        }
         if (actor.isPlayer && !silent) LS.State.addLog("normal", "服下【" + meta.name + "】，识海清凉，幻毒与躁郁心魔尽数平息。");
       }
       return true;
@@ -104,8 +106,10 @@
     },
 
     buyIntel: function (actor, intelType) {
-      var cost = 850;
-      if (!LS.State.payWen(actor, cost, true)) {
+      // v2.1.2 茶馆情报提价且只检索地图真实存在的遗冢/矿脉/古墓，严禁凭空造墓！真无风闻只收300文跑腿茶钱
+      var costMap = { grave: 2500, vein: 3000, enemy: 1500 };
+      var cost = costMap[intelType] || 2000;
+      if (LS.State.getTotalWen(actor) < cost) {
         LS.State.addLog("normal", "买消息的茶钱不足（需 " + LS.State.fmtWen(cost) + "）。");
         return false;
       }
@@ -114,22 +118,48 @@
       if (intelType === "grave") {
         var unlooted = s.graves.filter(function (g) { return !g.looted; });
         if (!unlooted.length) {
-          LS.State.addLog("normal", "包打听收下铜钱低声道：「如今世面上暂未听说哪处还有未掘的前辈遗冢。」");
+          LS.State.payWen(actor, 300, true);
+          LS.State.addLog("normal", "包打听跑了一圈仅收了 300文 跑腿茶钱，低声道：「如今世面上暂未听说哪处还有未掘的前辈遗冢。」");
         } else {
-          var g = unlooted[0];
+          LS.State.payWen(actor, cost, true);
+          var g = LS.State.pick(unlooted);
           var gw = g.wen !== undefined ? g.wen : (g.silver || 0) * 1000;
-          LS.State.addLog("important", "【情报·遗冢】耳目密报：【" + g.name + "】之无主遗冢位于坐标 (" + g.x + ", " + g.y + ", " + g.z + ")，内藏遗产约 " + LS.State.fmtWen(gw) + "！");
+          LS.State.addLog("important", "【情报·遗冢】耗资 " + LS.State.fmtWen(cost) + " 买通耳目：【" + g.name + "】之" + (g.isDungeon ? "地底古墓" : "无主遗冢") + "位于 (" + g.x + ", " + g.y + ", " + g.z + ")，内藏遗产约 " + LS.State.fmtWen(gw) + "！");
         }
       } else if (intelType === "vein") {
-        var rx = LS.State.randInt(-6, 6), ry = LS.State.randInt(-6, 6);
-        var rz = Math.random() < 0.6 ? -1 : 1;
-        var rMeta = rz < 0 ? (Math.random() < 0.5 ? LS.Data.RESOURCES[0] : LS.Data.RESOURCES[2]) : LS.Data.RESOURCES[1];
-        var nd = LS.World.getSparseNode(rx, ry, rz, true);
-        nd.unlockedZ = true;
-        if (!nd.resource) {
-          nd.resource = { id: rMeta.id, name: rMeta.name, item: rMeta.item, skill: rMeta.skill, stock: LS.State.randInt(5, 9) };
+        var realSpots = [];
+        for (var cx = -6; cx <= 6; cx++) {
+          for (var cy = -6; cy <= 6; cy++) {
+            [-2, -1, 1, 2].forEach(function (cz) {
+              var existing = LS.World.getSparseNode(cx, cy, cz, false);
+              if (existing && existing.resource) {
+                if (existing.resource.stock > 0) {
+                  realSpots.push({ x: cx, y: cy, z: cz, meta: existing.resource, existing: true });
+                }
+                return;
+              }
+              var pot = LS.World.getPotentialResource(cx, cy, cz);
+              if (pot) {
+                realSpots.push({ x: cx, y: cy, z: cz, meta: pot, existing: false });
+              }
+            });
+          }
         }
-        LS.State.addLog("important", "【情报·秘藏】老矿工透露：坐标 (" + rx + ", " + ry + ", " + rz + ") 藏有【" + nd.resource.name + "】（储量 " + nd.resource.stock + "）！");
+        if (!realSpots.length) {
+          LS.State.payWen(actor, 300, true);
+          LS.State.addLog("normal", "老矿工咂了口粗茶（仅收茶钱 300文）叹道：「洛州境内的前朝野墓与深层富矿早已被掘得干干净净，眼下实在没有新矿口风声。」");
+        } else {
+          LS.State.payWen(actor, cost, true);
+          var tombsOnly = realSpots.filter(function (sp) { return sp.meta.id === "ancient_tomb"; });
+          var pickSp = (tombsOnly.length > 0 && Math.random() < 0.45) ? LS.State.pick(tombsOnly) : LS.State.pick(realSpots);
+          var nd = LS.World.getSparseNode(pickSp.x, pickSp.y, pickSp.z, true);
+          nd.unlockedZ = true;
+          if (!nd.resource) {
+            var trueStock = pickSp.meta.id === "ancient_tomb" ? LS.State.randInt(1, 2) : LS.State.randInt(3, 6);
+            nd.resource = { id: pickSp.meta.id, name: pickSp.meta.name, item: pickSp.meta.item, skill: pickSp.meta.skill, stock: trueStock };
+          }
+          LS.State.addLog("important", "【情报·秘藏】斥资 " + LS.State.fmtWen(cost) + " 自老山客口中问出真迹：坐标 (" + pickSp.x + ", " + pickSp.y + ", " + pickSp.z + ") 确实潜藏【" + nd.resource.name + "】（余量 " + nd.resource.stock + "）！");
+        }
       } else if (intelType === "enemy") {
         var enemies = s.npcs.filter(function (n) {
           if (!n.alive) return false;
@@ -138,10 +168,12 @@
           return (r && r.hatred >= 30) || (r2 && r2.hatred >= 30);
         });
         if (!enemies.length) {
-          LS.State.addLog("normal", "眼线回报：「眼下江湖中并无死仇大敌在暗处盯梢你。」");
+          LS.State.payWen(actor, 300, true);
+          LS.State.addLog("normal", "眼线收了 300文 茶钱回报：「眼下江湖中并无死仇大敌在暗处盯梢你。」");
         } else {
-          var en = enemies[0];
-          LS.State.addLog("important", "【情报·仇踪】眼线密报：仇家【" + en.name + "】（" + en.rank + "）近日现身于坐标 (" + en.x + ", " + en.y + ", " + en.z + ")！");
+          LS.State.payWen(actor, cost, true);
+          var en = LS.State.pick(enemies);
+          LS.State.addLog("important", "【情报·仇踪】耗资 " + LS.State.fmtWen(cost) + " 查清踪迹：仇家【" + en.name + "】（" + en.rank + "）近日现身于坐标 (" + en.x + ", " + en.y + ", " + en.z + ")！");
         }
       }
       return true;
@@ -327,7 +359,9 @@
           return false;
         }
       }
-      var bonus = target.stance === actor.stance ? 6 : 0;
+      var scA = LS.State.calcStanceScore ? LS.State.calcStanceScore(actor.hidden) : 50;
+      var scB = LS.State.calcStanceScore ? LS.State.calcStanceScore(target.hidden) : 50;
+      var bonus = Math.round(LS.State.clamp(8 - Math.abs(scA - scB) * 0.25, -2, 8));
       var favAdd = 10 + bonus + Math.round(actor.skills.koucai.lv * 0.1);
       LS.State.adjustRel(target, actor, { favor: favAdd, hatred: -12, grace: 5 });
       LS.State.adjustRel(actor, target, { favor: 6 });
@@ -420,20 +454,48 @@
     },
 
     buyCourtRank: function (actor) {
-      var cost = 25000;
-      if (!LS.State.payWen(actor, cost, true)) {
-        LS.State.addLog("normal", "打点州府关节捐官晋职需孝敬银 " + LS.State.fmtWen(cost) + "。");
-        return false;
-      }
       var fac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
       if (!fac || fac.line !== "court") {
         var courtFacs = LS.State.current.factions.filter(function (f) { return f.line === "court"; });
         fac = courtFacs.length ? courtFacs[0] : LS.State.current.factions[0];
+      }
+      // v2.1.2 捐官补齐身家案底审查：杜绝刺字犯与通缉叛徒在清官眼皮底下花钱直接穿官服
+      var hasTattoo = Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1;
+      if (hasTattoo) {
+        if (actor.isPlayer) LS.State.addLog("combat", "【黥面拒捐】你颊上刺有显眼的【黥面罪徒】官印，纵使拿银子开路也穿不得朝廷官服（须先赴洛州暗渠寻邪医刮骨销印）！");
+        return false;
+      }
+      var isExpelled = Array.isArray(actor.expelledFactions) && actor.expelledFactions.indexOf(fac.id) !== -1;
+      var hasBounty = (actor.bounty || 0) >= 3;
+      var corruptGov = LS.World.isCorruptGovernor && LS.World.isCorruptGovernor();
+      var cost = 25000;
+      if (isExpelled || hasBounty) {
+        if (!corruptGov) {
+          if (actor.isPlayer) LS.State.addLog("combat", "【吏房严拒】当任镇守使治军严整，查出你身负海捕通缉或叛籍案底，当场将捐官银票退回并喝令逐客！");
+          return false;
+        }
+        cost = 48000;
+      }
+      if (!LS.State.payWen(actor, cost, true)) {
+        if (actor.isPlayer) LS.State.addLog("normal", "打点州府关节捐官晋职需孝敬银 " + LS.State.fmtWen(cost) + (cost > 25000 ? "（含贪官抹除案底黑钱）" : "") + "。");
+        return false;
+      }
+      if (isExpelled) {
+        actor.expelledFactions = actor.expelledFactions.filter(function (fid) { return fid !== fac.id; });
+      }
+      if (hasBounty) actor.bounty = 0;
+      if (actor.factionId !== fac.id) {
         actor.factionId = fac.id;
         actor.rankLv = 0;
         actor.monthDutyDays = 0;
       }
-      LS.State.addFactionWen(fac, cost);
+      if (corruptGov && cost > 25000 && fac.leaderId) {
+        var gLead = LS.State.findActor(fac.leaderId);
+        if (gLead && gLead.alive) LS.State.addWen(gLead, 18000);
+        LS.State.addFactionWen(fac, cost - 18000);
+      } else {
+        LS.State.addFactionWen(fac, cost);
+      }
       actor.merit += 85;
       actor.contrib = (actor.contrib || 0) + 85;
       var slotInfo = LS.World.getRankSlotInfo(fac, actor.rankLv + 1);
@@ -443,8 +505,9 @@
       } else {
         actor.rank = LS.Data.getRankTitle(fac, actor.rankLv);
       }
-      LS.State.recordLife(actor, "豪掷25两于【" + fac.name + "】捐官晋职为「" + actor.rank + "」", { social: 4, discipline: -3 }, true);
-      LS.State.addLog("important", "【买官捐职】打点州府关节献上 " + LS.State.fmtWen(cost) + "，你在【" + fac.name + "】直接获授「" + actor.rank + "」官身！");
+      if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
+      LS.State.recordLife(actor, "豪掷" + LS.State.fmtWen(cost) + "于【" + fac.name + "】捐官晋职为「" + actor.rank + "」", { social: 4, discipline: -3 }, true);
+      if (actor.isPlayer) LS.State.addLog("important", "【买官捐职】打点州府关节献上 " + LS.State.fmtWen(cost) + "，你在【" + fac.name + "】直接获授「" + actor.rank + "」官身！");
       return true;
     },
 
@@ -886,14 +949,21 @@
           if (buyer.isPlayer) {
             LS.State.recordLife(buyer, "于" + auc.title + "豪掷" + LS.State.fmtWen(lot.bidWen) + "竞得" + lot.name, { social: 2 }, true);
             LS.State.addLog("important", "【雅拍落槌】恭喜！你以 " + LS.State.fmtWen(lot.bidWen) + " 成功拍下" + lot.name + "，宝物已交付到手！");
+            // v2.1.2 拍卖落槌夜巷截杀防瞬移：仅抽同格或邻近1格内未入狱戴枷的闲散恶人
+            var isNearbyFreeVillain = function (cand, maxKind) {
+              if (!cand || !cand.alive || cand.isPlayer || LS.State.isChild(cand) || cand.prison || cand.cangue || (cand.cangueDays || 0) > 0) return false;
+              if (cand.partyLeaderId || cand.roleTag === "四方行商" || cand.jobSlotId) return false;
+              var dM = Math.abs(cand.x - buyer.x) + Math.abs(cand.y - buyer.y);
+              return dM <= 1 && cand.hidden.kindness <= maxKind;
+            };
             var rival = lot.previousBidderId ? LS.State.findActor(lot.previousBidderId) : null;
-            if (!rival || !rival.alive) {
+            if (!isNearbyFreeVillain(rival, 34)) {
               var lurkers = s.npcs.filter(function (n) {
-                return n.alive && !LS.State.isChild(n) && n.hidden.kindness <= 26 && LS.Combat.calcPower(n) >= 65;
+                return isNearbyFreeVillain(n, 26) && LS.Combat.calcPower(n) >= 60;
               });
               rival = lurkers.length ? LS.State.pick(lurkers) : null;
             }
-            if (rival && rival.alive && !rival.isPlayer && rival.hidden.kindness <= 32 && lot.bidWen >= 5000 && Math.random() < 0.45) {
+            if (rival && lot.bidWen >= 5000 && Math.random() < 0.45) {
               rival.x = buyer.x; rival.y = buyer.y; rival.z = buyer.z;
               LS.Events.pushUrgent({
                 type: "auction_ambush",

@@ -339,6 +339,8 @@
         if (trS.favor >= 55) {
           LS.State.adjustRel(p, n, { favor: 15, grace: 10 }, "义亲·结义");
           LS.State.adjustRel(n, p, { favor: 15, grace: 10 }, "义亲·结义");
+          LS.State.recordLife(p, "与【" + n.name + "】撮土为香结为生死义亲", { kindness: 2, social: 3 }, true);
+          LS.State.recordLife(n, "与【" + p.name + "】撮土为香结为生死义亲", { kindness: 2, social: 3 }, true);
           LS.State.addLog("important", "【义结金兰】你与【" + n.name + "】撮土为香义结金兰，今后情同手足！");
         } else LS.State.addLog("normal", "【" + n.name + "】笑道：「交情尚浅（需好感 ≥ 55），且再多喝几顿酒罢。」");
       } else if (type === "master") {
@@ -346,6 +348,8 @@
         if (trM.favor >= 40 && LS.Combat.calcPower(n) > LS.Combat.calcPower(p)) {
           LS.State.adjustRel(p, n, { favor: 12, grace: 15 }, "师徒");
           LS.State.adjustRel(n, p, { favor: 12 }, "师徒");
+          LS.State.recordLife(p, "行大礼拜【" + n.name + "】为师", { discipline: 2 }, true);
+          LS.State.recordLife(n, "收【" + p.name + "】为门下弟子", null, false);
           LS.State.addLog("important", "【磕头拜师】你行大礼拜【" + n.name + "】为师，从此获准请教其高阶功法！");
         } else LS.State.addLog("normal", "【" + n.name + "】摆手推辞（需对方战力高于你且好感 ≥ 40）。");
       } else if (type === "lover") {
@@ -355,6 +359,8 @@
         } else if (trL.favor >= 65) {
           LS.State.adjustRel(p, n, { favor: 20 }, "伴侣");
           LS.State.adjustRel(n, p, { favor: 20 }, "伴侣");
+          LS.State.recordLife(p, "与【" + n.name + "】倾心相许，定下白首之约结为伴侣", { kindness: 3, sensitivity: -3, social: 2 }, true);
+          LS.State.recordLife(n, "与【" + p.name + "】倾心相许，定下白首之约结为伴侣", { kindness: 3, sensitivity: -3, social: 2 }, true);
           LS.State.addLog("important", "【喜结连理】你向【" + n.name + "】倾诉衷肠，二人两情相悦正式结为伴侣！");
         } else LS.State.addLog("normal", "【" + n.name + "】面颊微红婉拒（需好感 ≥ 65）。");
       } else if (type === "intimate") LS.Combat.intimateInteraction(p, n, false);
@@ -387,7 +393,7 @@
           "<div><span class='gold'>【" + rule.name + "】《" + esc(m.name) + "》</span> (" + LS.Data.getSkillName(m.skill) + " · 需" + esc(needTitle) + (m.evil ? " · 诡道" : "") + ")</div>" +
           "<button class='btn btn-sm' onclick='LS.UI.redeemManual(\"" + m.id + "\")'>兑 (" + rule.contrib + "贡献)</button></div>";
       }).join("");
-      this.openModal("藏经阁 · 门派贡献请书 (当前贡献 " + (p.contrib || 0) + ")", rows);
+      this.openModal("藏经阁 · 门派贡献请书 (当前贡献 " + (p.contrib || 0) + " · 五品以上须掌阁审批)", rows);
     },
 
     redeemManual: function (manualId) {
@@ -542,7 +548,7 @@
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;
-      a.download = "luanshi_v2.1.1_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
+      a.download = "luanshi_v2.1.2_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
