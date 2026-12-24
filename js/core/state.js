@@ -74,7 +74,7 @@
       return actor.wen;
     },
 
-    // 支付铜钱/纹银；若 allowBank=true（如商行、拍卖、铁匠铺大宗购置），随身现钱不足时自动划扣钱庄银票
+    // 支付铜钱/纹银；若 allowBank=true，随身现钱不足时自动划扣钱庄银票
     payWen: function (actor, costWen, allowBank) {
       if (!actor) return false;
       this.syncMoney(actor);
@@ -233,6 +233,18 @@
       return null;
     },
 
+    defaultAuditStats: function () {
+      return {
+        flogged: 0, cangued: 0, jailedTotal: 0, tattooed: 0, executed: 0,
+        embezzled: 0, prisonBreaks: 0, prisonBreakAttempts: 0, prisonRaids: 0, prisonRaidAttempts: 0,
+        totalKills: 0, townKills: 0, wildKills: 0, townDuels: 0,
+        schemes: 0, dutyCompleted: 0,
+        socialPositive: 0, socialSkip: 0, socialOpen: 0, socialScheme: 0,
+        npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0, vaultRedeemed: 0,
+        divineForged: 0
+      };
+    },
+
     createNewWorld: function () {
       var self = this;
       var D = LS.Data;
@@ -299,7 +311,6 @@
         npcs.push(leader);
 
         if (isHQ) {
-          // 总坛与官府：严格按金字塔定员初始化（不超编）
           var lv4Cnt = isGov ? 2 : 3;
           var lv3Cnt = isGov ? 3 : 6;
           var lv2Cnt = isGov ? 4 : 9;
@@ -408,7 +419,16 @@
             wn.roleTag = oSect.name + "游侠";
             wn.rank = wn.roleTag;
             var oManuals = D.MANUALS.filter(function (m) { return m.factionId === oSect.id && m.grade >= 4; });
-            if (oManuals.length) self.acquireManual(wn, pick(oManuals), { initPct: randInt(40, 90) });
+            if (oManuals.length) {
+              var omPick = pick(oManuals);
+              self.acquireManual(wn, omPick, { initPct: randInt(40, 90) });
+              if (wn.skills[omPick.skill]) {
+                wn.skills[omPick.skill].apt = Math.max(wn.skills[omPick.skill].apt, randInt(58, 86));
+                var omCap = self.getEffectiveSkillCap(wn, omPick.skill);
+                wn.skills[omPick.skill].lv = Math.max(wn.skills[omPick.skill].lv, clamp(randInt(32, 68), 20, omCap));
+              }
+            }
+            if (self.equipMatchingStarterWeapon) self.equipMatchingStarterWeapon(wn, 1);
             var hubW = freeHubs[k % freeHubs.length];
             wn.x = hubW.x; wn.y = hubW.y; wn.z = 0;
             npcs.push(wn);
@@ -441,7 +461,7 @@
         if (self.deriveOccupationId) n.occupationId = self.deriveOccupationId(n);
       });
 
-      // 2B. 为开局部分后台 NPC 自动建立初始师徒/伴侣五人同道小队（展现长老带徒、侠侣同行的江湖生态）
+      // 2B. 为开局部分后台 NPC 自动建立初始师徒/伴侣五人同道小队
       var pairedCount = 0;
       for (var pi = 0; pi < npcs.length && pairedCount < 18; pi++) {
         var leadN = npcs[pi];
@@ -480,7 +500,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v2_1_2",
+        version: "ea_v2_1_3",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -496,14 +516,7 @@
         industries: [],
         rumors: [],
         seizedMarketPool: [],
-        auditStats: {
-          flogged: 0, cangued: 0, jailedTotal: 0, tattooed: 0, executed: 0,
-          embezzled: 0, prisonBreaks: 0, prisonBreakAttempts: 0, prisonRaids: 0, prisonRaidAttempts: 0,
-          wildKills: 0, townDuels: 0,
-          schemes: 0, dutyCompleted: 0,
-          socialPositive: 0, socialSkip: 0, socialOpen: 0, socialScheme: 0,
-          npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0, vaultRedeemed: 0
-        },
+        auditStats: this.defaultAuditStats(),
         graves: [],
         urgentBox: [],
         auction: null,
@@ -522,7 +535,7 @@
       this.addLog(
         "important",
         "中枢失鹿，河洛残破。16岁的" + player.origin + "【" + player.name + "】（" + player.gender + " · " + player.orientation + " · 立场:" + player.stance +
-        "）怀揣 " + this.fmtWen(player.wen) + " 盘缠踏入洛州孤城。洛州境内少林嵩山总坛屹立，武当、铸剑、百花、界青、血吼五派各设分驻地，同台 " + npcs.length + " 名具名众生各有际遇。"
+        "）怀揣 " + this.fmtWen(player.wen) + " 盘缠踏入洛州孤城。洛州境内五大商埠互通有无，少林嵩山总坛屹立，武当、铸剑、百花、界青、血吼五派各设分驻地，同台 " + npcs.length + " 名具名众生各有际遇。"
       );
       this.save();
       return this.current;
@@ -540,6 +553,7 @@
       if (!a.armorId) a.armorId = "a_cloth";
       if (a.weaponDur === undefined) a.weaponDur = 100;
       if (a.armorDur === undefined) a.armorDur = 100;
+      if (!a.weaponName) a.weaponName = LS.Data.getWeaponMeta(a.weaponId).name;
       if (!a.armorName) a.armorName = LS.Data.getArmorMeta(a.armorId).name;
       if (!a.lodging) a.lodging = "inn";
       if (!a.jobId) a.jobId = "auto";
@@ -572,19 +586,29 @@
       if (a.schemingTargetId === undefined) a.schemingTargetId = null;
       if (a.schemingUntilTick === undefined) a.schemingUntilTick = 0;
       if (a.merchantTargetSrc === undefined) a.merchantTargetSrc = null;
+      if (a.heatSpot === undefined) a.heatSpot = null;
+      if (a.divineForgeCdTick === undefined) a.divineForgeCdTick = 0;
       if (!a.socialCd || typeof a.socialCd !== "object") a.socialCd = {};
       if (a.goalUntilTick === undefined) a.goalUntilTick = 0;
       if (a.dyingElderCdTick === undefined) a.dyingElderCdTick = 0;
       if (a.consecutiveNoDutyMonths === undefined) a.consecutiveNoDutyMonths = 0;
       if (a.hidden && a.hidden.greed !== undefined) delete a.hidden.greed;
       if (a.hidden && a.hidden.lecherCount === undefined) a.hidden.lecherCount = 0;
+      if (!a.alive) {
+        a.seekingLivelihood = false;
+        a.activeOverrideTag = "";
+        a.heatSpot = null;
+      }
+      if (a.factionId && a.outsideSect) {
+        a.outsideSect = "";
+        if (/游侠$/.test(a.roleTag || "")) a.roleTag = "";
+      }
       if (a.hidden && this.deriveStanceFromHidden) {
         a.stance = this.deriveStanceFromHidden(a.hidden, null);
       }
       if (!a.occupationId && this.deriveOccupationId) {
         a.occupationId = this.deriveOccupationId(a);
       }
-      // 迁移旧版 manuals 数组到 bookProgress
       if (Array.isArray(a.manuals)) {
         var self = this;
         a.manuals.forEach(function (mn) {
@@ -597,7 +621,6 @@
       this.pruneRelLedger(a);
     },
 
-    // 旧存档平滑迁移至当前模块化结构
     migrateLegacyWorld: function (parsed) {
       if (!parsed) return;
       var self = this;
@@ -625,65 +648,48 @@
         if (a.lodging === "deluxe" && self.getTotalWen(a) < 1000) {
           a.lodging = "inn";
         }
-        if (!a.isPlayer && a.alive && (a.roleTag === "坐堂名医" || a.roleTag === "铸兵名匠" || a.roleTag === "隐世术士")) {
-          if (self.getTotalWen(a) < 800) {
-            self.addWen(a, randInt(1400, 2600));
-            a.starveDays = 0;
-            a.seekingLivelihood = false;
-          }
-        }
-        if (!a.isPlayer && a.alive && a.roleTag === "四方行商") {
-          if (!a.cartId || a.cartId === "cart_none") a.cartId = "cart_mule";
-          if (self.getTotalWen(a) < 1800) self.addWen(a, randInt(1800, 2800));
-          a.starveDays = 0;
-          a.seekingLivelihood = false;
-        }
       });
       if (!parsed.nodes) parsed.nodes = {};
+      // v2.1.3 清理旧版非五大商埠的野市集残留库存
+      var hubSet = {};
+      (LS.Data.MARKET_HUBS || []).forEach(function (hk) { hubSet[hk + ",0"] = true; });
+      Object.keys(parsed.nodes).forEach(function (nk) {
+        var nd = parsed.nodes[nk];
+        if (!nd) return;
+        if (nd.marketStock && !hubSet[nk]) {
+          delete nd.marketStock;
+          if (Object.keys(nd).length === 0) delete parsed.nodes[nk];
+        }
+      });
       Object.keys(LS.Data.LANDMARKS).forEach(function (xy) {
         var key = xy + ",0";
         if (!parsed.nodes[key]) parsed.nodes[key] = {};
         if (parsed.nodes[key].households === undefined) parsed.nodes[key].households = LS.Data.LANDMARKS[xy].baseHouseholds || 300;
         if (parsed.nodes[key].security === undefined) parsed.nodes[key].security = 85;
       });
-      // 旧档平滑补齐 12 名专职「四方行商」NPC，修复旧档无人跨城运粮生态
-      if (Array.isArray(parsed.npcs)) {
-        var aliveMerchants = parsed.npcs.filter(function (n) { return n && n.alive && n.roleTag === "四方行商"; });
-        if (aliveMerchants.length < 10) {
-          var cands = parsed.npcs.filter(function (n) {
-            return n && n.alive && !self.isChild(n) && !n.factionId && !n.roleTag && !n.partyLeaderId;
-          });
-          cands.sort(function (a, b) { return (b.skills.shangjia.lv || 0) - (a.skills.shangjia.lv || 0); });
-          var mHubs = [{ x: 2, y: 0 }, { x: 0, y: 0 }, { x: -4, y: 4 }, { x: 3, y: -3 }, { x: 4, y: 3 }];
-          for (var mi = 0; mi < cands.length && aliveMerchants.length < 12; mi++) {
-            var mn = cands[mi];
-            mn.roleTag = "四方行商";
-            mn.rank = "四方行商";
-            mn.intent = "wealth";
-            mn.jobId = "auto_merchant";
-            mn.skills.shangjia.lv = Math.max(mn.skills.shangjia.lv, randInt(45, 80));
-            if (!mn.cartId || mn.cartId === "cart_none") mn.cartId = Math.random() < 0.5 ? "cart_mule" : "cart_barrow";
-            if (self.getTotalWen(mn) < 1600) self.addWen(mn, randInt(1500, 2600));
-            var mh = mHubs[aliveMerchants.length % mHubs.length];
-            mn.x = mh.x; mn.y = mh.y; mn.z = 0;
-            aliveMerchants.push(mn);
-          }
-        }
-      }
+
       if (!Array.isArray(parsed.rumors)) parsed.rumors = [];
       if (!Array.isArray(parsed.seizedMarketPool)) parsed.seizedMarketPool = [];
+      var defAudit = this.defaultAuditStats();
       if (!parsed.auditStats) {
-        parsed.auditStats = {
-          flogged: 0, cangued: 0, jailedTotal: 0, tattooed: 0, executed: 0,
-          embezzled: 0, prisonBreaks: 0, prisonBreakAttempts: 0, prisonRaids: 0, prisonRaidAttempts: 0,
-          wildKills: 0, townDuels: 0,
-          schemes: 0, dutyCompleted: 0,
-          socialPositive: 0, socialSkip: 0, socialOpen: 0, socialScheme: 0,
-          npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0, vaultRedeemed: 0
-        };
+        parsed.auditStats = defAudit;
       } else {
-        ["socialPositive", "socialSkip", "socialOpen", "socialScheme", "npcSworn", "npcRomance", "npcParty", "sectPurged", "prisonBreakAttempts", "prisonRaidAttempts", "vaultRedeemed"].forEach(function (k) {
-          if (parsed.auditStats[k] === undefined) parsed.auditStats[k] = 0;
+        Object.keys(defAudit).forEach(function (k) {
+          if (parsed.auditStats[k] === undefined) parsed.auditStats[k] = defAudit[k];
+        });
+      }
+      if (parsed.stats) {
+        if (parsed.stats.killCount && !parsed.auditStats.totalKills) {
+          parsed.auditStats.totalKills = parsed.stats.killCount;
+        }
+        delete parsed.stats;
+      }
+      if (Array.isArray(parsed.graves)) {
+        parsed.graves.forEach(function (g) {
+          if (g && (!g.weaponName || g.weaponId === "w_dagger")) {
+            g.weaponName = "";
+            g.weaponBonus = 0;
+          }
         });
       }
       var prevCurrent = this.current;
@@ -695,7 +701,7 @@
         if (a && self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
       });
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_2";
+      parsed.version = "ea_v2_1_3";
     },
 
     loadOrInit: function () {
@@ -777,7 +783,7 @@
       var jailedNpcs = aliveNpcs.filter(function (n) { return !!n.prison; });
       var ownedInd = (s.industries || []).filter(function (sl) { return !!sl.ownerId; }).length;
       var lines = [
-        "=== 《乱世》EA v2.1.2 洛州界世界与角色简报 ===",
+        "=== 《乱世》EA v2.1.3 洛州界世界与角色简报 ===",
         "时间：" + this.formatDate(s) + " (第" + s.gen + "世 / Tick " + s.tick + ")",
         "主角：" + p.name + "（" + (p.gender || "男") + " · " + (p.orientation || "异性恋") + " · " + p.age + "岁 · " + p.origin + " · 立场:" + p.stance + "）",
         "坐标：(" + p.x + "," + p.y + "," + p.z + ") | 随身现钱：" + this.fmtWen(p.wen) + " | 钱庄银票：" + this.fmtWen(p.bankWen || 0) +
@@ -786,7 +792,7 @@
         "识字/秘籍：识字 " + litPct.toFixed(1) + "% | 收录秘籍 " + Object.keys(p.bookProgress || {}).length + " 册 | 同道队伍：" + (partyList.length + 1) + "/5 人",
         "饥饿/体力：已饿 " + (p.starveDays || 0) + " 日 / 体力 " + p.stamina + (p.factionId ? (" | 本月当差：" + (p.monthDutyDays || 0) + "/" + quota + "日 | 贡献：" + (p.contrib || 0)) : ""),
         "运力与货担：" + (cartMeta ? cartMeta.name : "肩挑") + " (" + this.getCargoUsed(p) + "/" + this.getCargoMax(p) + "担) | 战力：" + (LS.Combat ? LS.Combat.calcPower(p) : 0),
-        "兵甲：" + p.weaponName + "(耐久" + p.weaponDur + "%) / " + (p.armorName || "粗布短打") + "(耐久" + p.armorDur + "%)",
+        "兵甲：" + p.weaponName + "(+" + (p.weaponBonus || 0) + "·耐久" + p.weaponDur + "%) / " + (p.armorName || "粗布短打") + "(+" + (p.armorBonus || 0) + "·耐久" + p.armorDur + "%)",
         "声望/恶名/悬赏：" + p.fame + " / " + p.infamy + " / " + (p.bounty || 0) + "两" + (p.prison ? (" | 州狱服刑余" + p.prison.daysLeft + "日") : ""),
         "全图活人：" + aliveNpcs.length + " 人（自由散人 " + freeFolk.length + " 人，四方行商 " + merchantNpcs.length + " 人，少年 " + children.length + " 人，州狱在押 " + (jailedNpcs.length + (p.prison ? 1 : 0)) + " 人），NPC人均身家：" + this.fmtWen(avgWen),
         "定额铺面：已置业 " + ownedInd + "/" + ((s.industries || []).length) + " 处 | 未掘遗冢：" + s.graves.filter(function (g) { return !g.looted; }).length + " 座",

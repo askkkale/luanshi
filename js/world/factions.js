@@ -7,7 +7,6 @@
     // =========================================================================
     // 正道门规惩戒（偷窃、盗墓、滥杀、采花败露 -> 扣贡献 / 逐出山门 / 刑堂追杀）
     // =========================================================================
-    // v2.1.2 叛门/革逐时同队现役门人去留：纯大五五维独立拉扯（绝不读 stance 标签，杜绝现役官差随叛徒幽灵流亡）
     resolveExpelledPartySplit: function (expelled, oldFac) {
       if (!expelled || !oldFac) return;
       var calcSplitChoice = function (member, rebel) {
@@ -17,7 +16,6 @@
         var calmW = 0.45 + 0.95 * (1 - mp.n);
         var impulseW = 0.40 + 1.05 * mp.n;
 
-        // 留派权重：高自律守门规 + 低探索求稳 + 职级/贡献/公库既得利益（低仁善更功利放大现实利益）
         var stayRule = 26 * (0.35 + 1.35 * mp.d) * (0.55 + 0.85 * (1 - mp.e));
         var rankBenefit = 10 + Math.max(0, member.rankLv || 0) * 18 + Math.min(24, (member.contrib || 0) / 18) +
           Math.min(16, LS.State.getFactionTotalWen(oldFac) / 160000);
@@ -25,7 +23,6 @@
         var sectSoc = 8 * mp.s * ((member.rankLv || 0) >= 2 ? 1.3 : 0.8);
         var wStay = stayRule + stayBenefit * calmW + sectSoc + (oldFac.leaderId === member.id ? 180 : 6);
 
-        // 随行叛门权重：情义恩情羁绊（高仁善高社交放大）+ 叛门者大腿价值（低仁善冷静算账）× 敢叛系数（低自律+高探索）
         var rel = LS.State.getRel(member, rebel.id, rebel.name);
         var fav = Math.max(0, rel.favor || 0);
         var grc = Math.max(0, rel.grace || 0);
@@ -48,7 +45,6 @@
         return picked ? picked.id : "stay";
       };
 
-      // 情况 A：被逐者本身是别人队里的队员（如长老带徒弟，徒弟犯事被逐）
       if (expelled.partyLeaderId) {
         var pLead = LS.State.findActor(expelled.partyLeaderId);
         if (pLead && pLead.alive && pLead.factionId === oldFac.id) {
@@ -72,7 +68,6 @@
         }
       }
 
-      // 情况 B：被逐者是队长，队中有仍在原派任职的队员/学徒
       if (expelled.partyMembers && expelled.partyMembers.length > 0) {
         var mems = LS.State.getPartyMembers(expelled, false).slice();
         mems.forEach(function (m) {
@@ -136,6 +131,7 @@
           actor.rankLv = -1;
           actor.rank = "被黜叛徒";
           actor.bounty = Math.min(200, (actor.bounty || 0) + 25);
+          if (this.markHeatSpot) this.markHeatSpot(actor, fac.x, fac.y, fac.z, 26, 2);
           this.resolveExpelledPartySplit(actor, fac);
           actor.x = LS.State.clamp(fac.x + (fac.x >= 0 ? -1 : 1), -6, 6);
           actor.y = LS.State.clamp(fac.y + (fac.y >= 0 ? -1 : 1), -6, 6);
@@ -151,7 +147,6 @@
 
       if (expel) {
         var crippledNote = "";
-        // 欺师灭祖大逆重罪（弑杀同门、盗取镇派绝学叛逃）：若掌门或堂主长老在驻地/同格，当场施以「废去本门武功」家法
         if (sev >= 3) {
           var s = LS.State.current;
           var eldersHere = s ? ([s.player].concat(s.npcs || [])).filter(function (e) {
@@ -179,10 +174,10 @@
         if (fac.line === "court" || sev >= 3) {
           actor.bounty = Math.min(200, (actor.bounty || 0) + (sev >= 3 ? 20 : 12));
         }
+        if (this.markHeatSpot) this.markHeatSpot(actor, fac.x, fac.y, fac.z, 24, 2);
         var leader = LS.State.findActor(fac.leaderId);
         if (leader && leader.alive) LS.State.adjustRel(leader, actor, { hatred: 55, favor: -60 }, "叛徒");
         this.resolveExpelledPartySplit(actor, fac);
-        // 强制驱离本派驻地坐标，彻底封死 4 天重回原派旋转门
         if (actor.x === fac.x && actor.y === fac.y) {
           actor.x = LS.State.clamp(fac.x + (fac.x >= 0 ? -1 : 1), -6, 6);
           actor.y = LS.State.clamp(fac.y + (fac.y >= 0 ? -1 : 1), -6, 6);
@@ -200,7 +195,7 @@
     },
 
     // =========================================================================
-    // 月度双轨结算：江湖门派停发银两死工资（走贡献度），洛州镇守府保留30日备荒后发铜钱军饷
+    // 月度双轨结算
     // =========================================================================
     runMonthlyEconomy: function () {
       var s = LS.State.current;
@@ -215,7 +210,6 @@
 
       allActors.forEach(function (a) {
         if (!a || !a.alive) return;
-        // v2.1.1 清理过期人际衰减记录 + 非血仇普通仇恨月度自然淡化（受敏感度 emoMult 调节）
         if (a.socialCd && typeof a.socialCd === "object") {
           Object.keys(a.socialCd).forEach(function (ck) {
             if (s.tick - (a.socialCd[ck] || 0) > 45) delete a.socialCd[ck];
@@ -240,7 +234,6 @@
           return;
         }
 
-        // v2.1.2 正道宗门与官府月度风纪巡检：补齐【黥面罪徒】、高海捕悬赏、入狱前科与连月旷差（贪官治下小概率塞钱消灾）
         var dutyDonePre = a.monthDutyDays || 0;
         var quotaPre = LS.State.getDutyQuota(a);
         if (a.factionId && quotaPre > 0) {
@@ -335,7 +328,6 @@
               a.merit = (a.merit || 0) + 10;
             }
           } else if (fac && fac.line === "jianghu" && a.rankLv >= 1) {
-            // 粘合补丁①：宗门中高层「下山盘缠」月度津贴（120~600文/月，从充盈公库核发，保执事长老下山体面）
             var stipendMap = { 1: 120, 2: 220, 3: 360, 4: 480, 5: 600 };
             var stipendWen = stipendMap[LS.State.clamp(a.rankLv, 1, 5)] || 120;
             var jReserve = (facCounts[fac.id] || 12) * 12 * 30;
@@ -376,9 +368,6 @@
       });
     },
 
-    // =========================================================================
-    // 乱世势力演进（篡位夺权、欠饷兵变、招安入朝、失势落草、天灾轮转）
-    // =========================================================================
     electFactionLeader: function (fac, reasonStr) {
       var s = LS.State.current;
       var members = [];
@@ -388,24 +377,27 @@
       });
 
       if (members.length === 0) {
-        var freshLeader = LS.State.createActor("npc_" + (++s.npcSeq), LS.State.randInt(30, 50), false, "elder");
+        var forcedG = fac.maleOnly ? "男" : null;
+        var freshLeader = LS.State.createActor("npc_" + (++s.npcSeq), LS.State.randInt(30, 50), false, fac.id === "sect_shaolin" ? "monk" : "elder", forcedG);
         freshLeader.factionId = fac.id;
         freshLeader.x = fac.x; freshLeader.y = fac.y; freshLeader.z = fac.z;
+        LS.State.calibrateRighteousHidden(freshLeader, fac);
+        LS.State.grantInitialFactionManuals(freshLeader, fac);
         s.npcs.push(freshLeader);
         members.push(freshLeader);
       }
 
-      members.sort(function (a, b) {
-        var scoreA = LS.Combat.calcPower(a) + a.skills.tongyu.lv * 0.8 + a.merit * 0.25;
-        var scoreB = LS.Combat.calcPower(b) + b.skills.tongyu.lv * 0.8 + b.merit * 0.25;
-        return scoreB - scoreA;
+      var elecPool = members.map(function (m) {
+        var sc = Math.max(5, LS.Combat.calcPower(m) + m.skills.tongyu.lv * 0.8 + (m.merit || 0) * 0.25 + Math.max(0, m.rankLv || 0) * 28);
+        return { member: m, w: Math.pow(sc / 30, 2.2) };
       });
-
-      var winner = members[0];
+      var picked = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(elecPool) : elecPool[0];
+      var winner = picked ? picked.member : members[0];
       var topLv = fac.isHQ ? 5 : (fac.maxRankLv || 3);
       fac.leaderId = winner.id;
       winner.rankLv = topLv;
       winner.rank = LS.Data.getRankTitle(fac, topLv);
+      if (LS.State.deriveOccupationId) winner.occupationId = LS.State.deriveOccupationId(winner);
       LS.State.recordLife(winner, "接掌【" + fac.name + "】成为" + winner.rank, { discipline: 4, social: 5 }, true);
       LS.State.addLog("world", "【势力更迭】" + reasonStr + "，【" + winner.name + "】凭实力与威望接掌【" + fac.name + "】，位登" + winner.rank + "！");
     },
@@ -424,11 +416,13 @@
       return { cap: cap, holders: holders };
     },
 
+    // v2.1.3 巡察长老生成校准：过滤违和出身、校准心性、补齐本门高阶武艺造诣与对口名兵轻甲
     spawnBranchInspector: function (fac) {
       var s = LS.State.current;
       if (!s || !fac || fac.isHQ) return;
       s.npcSeq = (s.npcSeq || 400) + 1;
-      var ins = LS.State.createActor("npc_" + s.npcSeq, LS.State.randInt(42, 62), false, "inspector");
+      var forcedG = fac.maleOnly ? "男" : null;
+      var ins = LS.State.createActor("npc_" + s.npcSeq, LS.State.randInt(42, 62), false, "inspector", forcedG);
       ins.factionId = fac.id;
       ins.rankLv = 4;
       ins.rank = fac.name.split("·")[0] + "·总坛巡察长老";
@@ -436,10 +430,36 @@
       ins.isInspector = true;
       ins.leaveTick = s.tick + 15;
       ins.x = fac.x; ins.y = fac.y; ins.z = fac.z;
+
+      LS.State.calibrateRighteousHidden(ins, fac);
+      LS.State.grantInitialFactionManuals(ins, fac);
+
       var highManuals = LS.Data.MANUALS.filter(function (m) { return m.factionId === fac.id && m.grade <= 3 && m.grade >= 2; });
       highManuals.forEach(function (hm) {
-        LS.State.acquireManual(ins, hm, { initPct: LS.State.randInt(80, 100) });
+        var gRule = LS.Data.getGradeRule(hm.grade);
+        if (ins.skills[hm.skill]) {
+          ins.skills[hm.skill].apt = Math.max(ins.skills[hm.skill].apt, Math.min(96, gRule.aptReq + LS.State.randInt(4, 14)));
+        }
+        LS.State.acquireManual(ins, hm, { initPct: LS.State.randInt(82, 100) });
+        if (ins.skills[hm.skill]) {
+          var capH = LS.State.getEffectiveSkillCap(ins, hm.skill);
+          ins.skills[hm.skill].lv = Math.max(ins.skills[hm.skill].lv, LS.State.clamp(Math.round(capH * 0.78), 65, capH));
+        }
       });
+      if (Array.isArray(fac.coreSkills)) {
+        fac.coreSkills.forEach(function (cs) {
+          if (ins.skills[cs]) {
+            ins.skills[cs].apt = Math.max(ins.skills[cs].apt, LS.State.randInt(76, 94));
+            LS.State.ensureSkillLvWithAptFloor(ins, cs, Math.max(ins.skills[cs].lv, LS.State.randInt(88, 128)));
+          }
+        });
+      }
+      LS.State.ensureSkillLvWithAptFloor(ins, "neigong", Math.max(ins.skills.neigong.lv, LS.State.randInt(85, 122)));
+      LS.State.equipMatchingStarterWeapon(ins, 2);
+      var preferLight = (fac.id === "sect_wudang" || fac.id === "sect_baihua" || fac.id === "sect_jieqing" || ins.skills.qinggong.lv >= 55);
+      LS.State.equipArmor(ins, preferLight ? "a_soft" : "a_chain");
+      ins.occupationId = LS.State.deriveOccupationId(ins);
+
       fac.inspectorNpcId = ins.id;
       s.npcs.push(ins);
       LS.State.addLog("world", "【总坛巡察】【" + fac.name + "】迎来外州总坛巡察长老【" + ins.name + "】下州视察半月（15日），分舵核心弟子可趁机求教三品以上真传！");
@@ -626,7 +646,7 @@
     },
 
     // =========================================================================
-    // 玩家势力与朝堂/江湖无空气墙晋升（含少林禁女眷、金字塔定员编制、看家本领与夺席）
+    // 玩家与 NPC 拜入势力（v2.1.3 自动辞去私人铺面受聘挂职、清空旧外州游侠头衔，保留东家红契）
     // =========================================================================
     joinFaction: function (actor, factionId) {
       var fac = LS.State.getFaction(factionId);
@@ -638,7 +658,6 @@
         return false;
       }
 
-      // 叛门黑名单与掌门死仇审查（全体势力拒绝曾被本派革逐的叛徒）
       if (Array.isArray(actor.expelledFactions) && actor.expelledFactions.indexOf(fac.id) !== -1) {
         if (actor.isPlayer) LS.State.addLog("combat", "【刑堂轰离】你曾被【" + fac.name + "】革籍逐出山门，名列叛徒黑册，守山弟子横刃将你喝退！");
         return false;
@@ -652,7 +671,6 @@
         }
       }
 
-      // 正道宗门与官府严格身家审查（拒收黥面罪徒、海捕通缉犯与恶名昭彰者）
       if (fac.righteous || fac.line === "court") {
         if (Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1) {
           if (actor.isPlayer) LS.State.addLog("combat", "【黥面拒录】你面上刺有官府【黥面罪徒】黑印，【" + fac.name + "】岂肯收留戴罪刺配之人（唯赴城底暗渠寻邪医刮骨易容可洗除）！");
@@ -680,6 +698,18 @@
         }
       }
 
+      // v2.1.3 入派/入仕自动辞去私人铺面受聘挂职（个人名下 estates 东家红契产权保留），并清理外州游侠旧头衔
+      if (actor.jobSlotId && LS.Industry && LS.Industry.resignStaff) {
+        LS.Industry.resignStaff(actor, true);
+      }
+      var oldOutside = actor.outsideSect || "";
+      if (oldOutside) {
+        actor.outsideSect = "";
+      }
+      if (/游侠$/.test(actor.roleTag || "")) {
+        actor.roleTag = "";
+      }
+
       actor.factionId = fac.id;
       actor.rankLv = 0;
       actor.rank = LS.Data.getRankTitle(fac, 0);
@@ -687,7 +717,8 @@
       actor.contrib = 0;
       actor.monthDutyDays = 0;
       if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
-      LS.State.recordLife(actor, "投效【" + fac.name + "】，任" + actor.rank, { social: 4, discipline: 3 }, true);
+      var joinLifeStr = (oldOutside ? ("别过旧门【" + oldOutside + "】改投【") : "投效【") + fac.name + "】，任" + actor.rank;
+      LS.State.recordLife(actor, joinLifeStr, { social: 4, discipline: 3 }, true);
       if (actor.isPlayer) {
         LS.State.addLog("important", "【投效势力】你正式拜入【" + fac.name + "】（" + fac.tag + "），当前身份：「" + actor.rank + "」。");
       }
@@ -713,7 +744,6 @@
       var s = LS.State.current;
       var slot = this.getRankSlotInfo(fac, nextLv);
       if (slot.holders.length >= slot.cap) {
-        // v2.1.2 一个萝卜一个坑：上位满编时平时老实候补等空缺，仅邪派或极高野心狠人保留极低概率挑战抢位
         if (!actor.isPlayer) {
           var pProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(actor) : { evilBias: 0.5, expBias: 0.5, chaosBias: 0.5 };
           var isOrthodox = !!(fac.righteous || fac.line === "court");
@@ -736,8 +766,12 @@
           if (actor.isPlayer) LS.State.addLog("normal", "【席位保护】当前在位同门刚历经考校未满三十日，暂不受理夺席较艺。");
           return false;
         }
-        eligibleHolders.sort(function (a, b) { return LS.Combat.calcPower(a) - LS.Combat.calcPower(b); });
-        var weakest = eligibleHolders[0];
+        var weakPool = eligibleHolders.map(function (h) {
+          var hp = Math.max(10, LS.Combat.calcPower(h));
+          return { holder: h, w: 1000 / (hp * hp) };
+        });
+        var wPicked = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(weakPool) : weakPool[0];
+        var weakest = wPicked ? wPicked.holder : eligibleHolders[0];
         var reqBeatPow = Math.ceil(LS.Combat.calcPower(weakest) * 1.12);
         if (curPow < reqBeatPow) {
           if (actor.isPlayer) {
@@ -746,7 +780,6 @@
           return false;
         }
         actor.promoteCdTick = s.tick + 60;
-        // 同门内部晋升考校一律点到为止（lethal = false），杜绝邪派考校砍死自家舵主
         var res = LS.Combat.resolveDuel(actor, weakest, false, !actor.isPlayer && !weakest.isPlayer, { skipDefenderCheck: true });
         if (!res.win) {
           if (actor.isPlayer) LS.State.addLog("normal", "【夺席未果】【" + fac.name + "】「" + LS.Data.getRankTitle(fac, nextLv) + "」定员已满（" + slot.cap + "席），你较艺挑战【" + weakest.name + "】失利，六十日后再议。");
@@ -797,6 +830,11 @@
 
       var res = LS.Combat.resolveDuel(actor, leader, !fac.righteous);
       if (res.win) {
+        if (actor.jobSlotId && LS.Industry && LS.Industry.resignStaff) {
+          LS.Industry.resignStaff(actor, true);
+        }
+        actor.outsideSect = "";
+        if (/游侠$/.test(actor.roleTag || "")) actor.roleTag = "";
         actor.factionId = fac.id;
         var topLv = fac.isHQ ? 5 : (fac.maxRankLv || 3);
         var demoteLv = Math.max(1, topLv - 2);
@@ -811,6 +849,7 @@
         actor.rankLv = topLv;
         actor.rank = LS.Data.getRankTitle(fac, topLv);
         actor.fame += 65;
+        if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
         LS.State.recordLife(actor, "击败【" + leader.name + "】，夺取【" + fac.name + "】掌权大位", { explore: 4, kindness: -4 }, true);
         if (actor.isPlayer) {
           LS.State.addLog("important", "【执掌大权】你击败【" + leader.name + "】，正式执掌【" + fac.name + "】，登临「" + actor.rank + "」！");
@@ -818,10 +857,14 @@
       } else {
         LS.State.adjustRel(leader, actor, { hatred: 55 });
         if (isSame) {
+          if (!Array.isArray(actor.expelledFactions)) actor.expelledFactions = [];
+          if (actor.expelledFactions.indexOf(fac.id) === -1) actor.expelledFactions.push(fac.id);
           actor.factionId = null;
           actor.rankLv = -1;
           actor.rank = "叛逃弃徒";
           actor.bounty = Math.min(200, (actor.bounty || 0) + 15);
+          if (this.markHeatSpot) this.markHeatSpot(actor, fac.x, fac.y, fac.z, 24, 2);
+          if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
           if (actor.isPlayer) {
             LS.State.addLog("combat", "逼宫败北！你被逐出【" + fac.name + "】并遭 15 两悬赏通缉！");
           }
@@ -838,6 +881,12 @@
         return false;
       }
 
+      if (actor.jobSlotId && LS.Industry && LS.Industry.resignStaff) {
+        LS.Industry.resignStaff(actor, true);
+      }
+      actor.outsideSect = "";
+      if (/游侠$/.test(actor.roleTag || "")) actor.roleTag = "";
+
       var fac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
       var isLeader = fac && fac.leaderId === actor.id;
 
@@ -849,6 +898,10 @@
           name: fName,
           line: line,
           tag: asEmperor ? "自立皇朝" : "自立宗门",
+          isHQ: true,
+          maxRankLv: 5,
+          righteous: false,
+          coreSkills: [LS.Combat.getBestCombatSkill(actor).id, "neigong"],
           x: actor.x,
           y: actor.y,
           z: actor.z,

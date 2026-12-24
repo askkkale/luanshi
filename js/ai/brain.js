@@ -4,7 +4,7 @@
   LS.Events = LS.Events || {};
 
   LS.extend(LS.Events, {
-    // v2.1.2 NPC动态志向流转（全因素大五五维联动抽签 + 专职/外派身份保护 + 挂职坐班权重）
+    // NPC动态志向流转（全因素大五五维联动抽签 + 专职/外派身份保护 + 挂职坐班权重）
     updateNpcDynamicIntent: function (npc) {
       if (!npc || !npc.alive || npc.isPlayer) return;
       var s = LS.State.current;
@@ -18,7 +18,6 @@
         npc.jobId = "auto_merchant";
         return;
       }
-      // 短期念头惯性：未到 goalUntilTick 时大概率保持当前志向
       if ((npc.goalUntilTick || 0) > tick && Math.random() < 0.82) return;
       if ((npc.goalUntilTick || 0) <= tick || Math.random() < 0.20) {
         var pwr = LS.Combat.calcPower(npc);
@@ -30,7 +29,6 @@
         var inertiaM = function (id) { return (inInertia && curIntent === id) ? 3.0 : 1.0; };
         var isCraft = (npc.roleTag === "坐堂名医" || npc.roleTag === "铸兵名匠" || npc.roleTag === "隐世术士" || (npc.skills && npc.skills.shangjia && npc.skills.shangjia.lv >= 40));
         var isPoor = LS.State.getTotalWen(npc) < 1200;
-        // 已有外州师承的九派游侠与城内名医/名匠/术士：极强软抑制本地“考公”投靠，保留独立江湖层次
         var hasIndepIdentity = !npc.factionId && (!!npc.outsideSect || npc.roleTag === "坐堂名医" || npc.roleTag === "铸兵名匠" || npc.roleTag === "隐世术士");
         var powerJoinDamp = hasIndepIdentity ? (isPoor ? 0.12 : 0.025) : 1.0;
         var staffWanderDamp = npc.jobSlotId ? 0.20 : 1.0;
@@ -71,7 +69,6 @@
       return false;
     },
 
-    // v2.1.0 郁毒 >= 15 或全身总毒 >= 25 纳入第二层调养，切断郁毒锁死内伤自愈的死区
     needsPoisonRecovery: function (actor) {
       if (!actor || !actor.poisons) return false;
       return (actor.poisons.stagnant || 0) >= 15 || LS.State.totalPoisons(actor) >= 25;
@@ -84,6 +81,77 @@
         if ((actor.poisons[LS.Data.POISONS[i].id] || 0) >= 40) return true;
       }
       return false;
+    },
+
+    // v2.1.3 全图通用局部「躲风声」撤离本能（覆盖 heatSpot 败露热度与洛州通缉犯避祸，玩家挂机与 NPC 同权）
+    tryEvadeLocalHeat: function (actor) {
+      if (!actor || !actor.alive || actor.prison || actor.cangue || (actor.cangueDays || 0) > 0 || actor.partyLeaderId) return false;
+      if (actor.isPlayer && actor.autoDest) return false;
+      if ((actor.stamina || 0) < 12) return false;
+
+      var x = actor.x, y = actor.y, z = actor.z;
+      var heatLv = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, x, y, z) : 0;
+      var wantedInLuozhou = ((actor.bounty || 0) >= 10 && actor.factionId !== "gov_luozhou" && x === 0 && y === 0 && z === 0);
+      if (heatLv <= 0 && !wantedInLuozhou) return false;
+
+      var effLv = Math.max(heatLv, wantedInLuozhou ? 2 : 1);
+      var threatPow = 65;
+      if (x === 0 && y === 0 && z === 0) {
+        var govF = LS.State.getFaction("gov_luozhou");
+        threatPow = govF ? Math.max(85, Math.round(govF.power * 0.45)) : 115;
+      } else {
+        var hereFac = LS.World.getFactionAt(x, y, z);
+        if (hereFac) {
+          threatPow = Math.max(80, Math.round(hereFac.power * 0.42));
+        } else if (z === 0 && LS.Industry && LS.Industry.getActiveShopDefendersAt) {
+          var defs = LS.Industry.getActiveShopDefendersAt(x, y, 0);
+          if (defs.length > 0) {
+            var maxDef = 60;
+            defs.forEach(function (d) {
+              var dp = LS.Combat.calcPower(d);
+              if (dp > maxDef) maxDef = dp;
+            });
+            threatPow = maxDef;
+          }
+        }
+      }
+
+      var myPow = LS.Combat.calcPower(actor);
+      if (myPow >= threatPow * (effLv >= 2 ? 1.25 : 1.10)) return false;
+
+      var prof = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { sensBias: 1, calmBias: 1, chaosBias: 1 };
+      var cautionM = 0.72 + 0.25 * (prof.sensBias || 1) + 0.18 * (prof.calmBias || 1);
+      var evadeProb = LS.State.clamp((0.46 + 0.20 * effLv) * cautionM, 0.25, 0.92);
+      if (Math.random() >= evadeProb) return false;
+
+      // 在洛州孤城地面：可潜入 (0,0,-1) 暗渠鬼市或混出四门
+      if (x === 0 && y === 0 && z === 0 && Math.random() < 0.58) {
+        var darkNd = LS.World.getSparseNode(0, 0, -1, true);
+        darkNd.unlockedZ = true;
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", "【暂避风声】洛州街面风声紧迫，你悄然掀开暗巷石板潜入 (0,0,-1) 城底暗渠避祸。");
+        }
+        return LS.World.moveActor(actor, 0, 0, -1, false);
+      }
+
+      if (z !== 0) {
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", "【暂避风声】此处耳目惊动不宜久留，你先行撤返地表转移落脚处。");
+        }
+        return LS.World.moveActor(actor, 0, 0, z > 0 ? -1 : 1, false);
+      }
+
+      var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(function (d) {
+        var nx = LS.State.clamp(x + d[0], -6, 6);
+        var ny = LS.State.clamp(y + d[1], -6, 6);
+        return (nx !== x || ny !== y);
+      });
+      if (!dirs.length) return false;
+      var pickDir = LS.State.pick(dirs);
+      if (actor.isPlayer) {
+        LS.State.addLog("normal", "【暂避风声】本地风声正紧，你压低斗笠悄然离开此地暂避锋芒。");
+      }
+      return LS.World.moveActor(actor, pickDir[0], pickDir[1], 0, false);
     },
 
     runEmergencyLayer: function (actor, t, stepMult) {
@@ -130,14 +198,13 @@
       }
 
       if (!LS.State.isChild(actor) && !this.isAtFundedSectHQ(actor)) {
-        var inMktTown = t.hasMarket && actor.z === 0;
-        var oneCampMeal = LS.World.calcLodgingCost("camp", actor.x, actor.y, inMktTown);
+        var hasShelter = (t.hasMarket || t.hasPostStation) && actor.z === 0;
+        var oneCampMeal = LS.World.calcLodgingCost("camp", actor.x, actor.y, hasShelter);
         if ((actor.starveDays || 0) >= 3 || LS.State.getTotalWen(actor) < oneCampMeal) {
           return false;
         }
       }
 
-      // v2.1.1 急救运功按 stepMult 步长守恒缩放，并与动态高危排毒打通（治好后台毒师4日步长压不住血毒）
       var extRec = 5 * mult;
       var intRec = 4 * mult;
       LS.Data.BODY_PARTS.forEach(function (bp) {
@@ -167,7 +234,6 @@
       var inMarket = t.hasMarket && actor.z === 0;
       var prefix = customPrefix || "【迫于生计】";
 
-      // 0. 若总资产（现钱+银票）已达退出线且无饥饿，直接解除迫于生计状态
       var exitTarget = LS.World.getSurvivalExitWen(actor.x, actor.y, actor);
       if ((actor.starveDays || 0) === 0 && LS.State.getTotalWen(actor) >= exitTarget) {
         if (inMarket && actor.wen < 120 && (actor.bankWen || 0) >= 200) {
@@ -181,7 +247,6 @@
       }
 
       if (inMarket && LS.State.getCargoUsed(actor) > 0) {
-        // 四方行商与专职跑商在途护货锁：未陷入二阶深饥时绝不在半途市集亏税贱卖整车商货
         var isProtectedMerchant = (actor.roleTag === "四方行商" || actor.jobId === "auto_merchant" || actor.jobId === "merchant_run") && (actor.starveDays || 0) < 6;
         if (isProtectedMerchant) {
           if (this.Commerce.runAutoTradeStep(actor)) return;
@@ -208,7 +273,6 @@
         return;
       }
 
-      // 玩家若手动锁定了具体合法营生（非 auto），尊重玩家选择直接干该活计
       if (actor.isPlayer && actor.jobId && actor.jobId !== "auto") {
         if (t.hasMarket || t.id === "water") {
           this.runWealthWork(actor, hereNpcs, prefix, false, mult);
@@ -216,12 +280,13 @@
         }
       }
 
-      // v2.1.2 真穷求生全因素概率分流（玩家挂机与 NPC 100% 同权：打工/挂职 vs 出城打猎 vs 潜入暗渠黑活 vs 铤而走险偷抢）
       var sProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : {
         goodBias: 1, evilBias: 0.6, orderBias: 1, chaosBias: 0.8, socBias: 1, loneBias: 1, expBias: 1, emoMult: 1
       };
       var myFacS = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
       var sectResist = (myFacS && (myFacS.righteous || myFacS.line === "court")) ? 0.14 : 1.0;
+      var heatHere = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, actor.x, actor.y, actor.z) : 0;
+      var heatDamp = heatHere >= 2 ? 0.15 : (heatHere === 1 ? 0.35 : 1.0);
       var adultTargets = (hereNpcs || []).filter(function (o) {
         if (!o || !o.alive || LS.State.isChild(o) || o.prison || o.partyLeaderId === actor.id || actor.partyLeaderId === o.id) return false;
         if (actor.factionId && o.factionId === actor.factionId) return false;
@@ -241,7 +306,6 @@
         var bestCraft = Math.max(actor.skills.yishu.lv || 0, actor.skills.duanzao.lv || 0, actor.skills.zaxue.lv || 0);
 
         var survPool = [];
-        // 选项 1：应聘同城老字号空余挂职（稳拿日例56~72文）
         if (!actor.jobSlotId && !actor.factionId && LS.Industry && LS.Industry.getIndustriesAt) {
           var canStaff = LS.Industry.getIndustriesAt(actor.x, actor.y).some(function (ind) {
             return LS.Industry.checkStaffEligibility(actor, ind).ok;
@@ -250,14 +314,12 @@
             survPool.push({ act: "apply_staff", w: 28 * sProf.orderBias * (0.65 + 0.45 * sProf.goodBias) });
           }
         }
-        // 选项 2：留城卖力/靠手艺挣钱
         if (wantedB < 35) {
           survPool.push({
             act: "legal_work",
             w: 24 * sProf.orderBias * (0.65 + 0.45 * sProf.goodBias) * (1 + bestCraft / 60) * (wantedB >= 3 ? 0.45 : 1.0)
           });
         }
-        // 选项 3：出城进山野打猎/河边打鱼（高探索/高采猎/高粮价或有通缉在身时权重显著拉高）
         if (actor.stamina >= 14) {
           var huntDirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(function (d) {
             var wx = LS.State.clamp(actor.x + d[0], -6, 6);
@@ -269,23 +331,21 @@
             survPool.push({
               act: "go_hunt",
               dirs: huntDirs,
-              w: 14 * sProf.expBias * (0.65 + 0.45 * (sProf.loneBias || 1)) * (1 + (actor.skills.cailie.lv || 0) / 36) * grainPush * (wantedB >= 8 ? 2.0 : 1.0)
+              w: 14 * sProf.expBias * (0.65 + 0.45 * (sProf.loneBias || 1)) * (1 + (actor.skills.cailie.lv || 0) / 36) * grainPush * ((wantedB >= 8 || heatHere > 0) ? 2.2 : 1.0)
             });
           }
         }
-        // 选项 4：潜入城下暗渠鬼市干黑活/打黑拳
         if (zAllow.min <= -1 && actor.stamina >= 15 && !dis) {
           survPool.push({
             act: "go_underworld",
-            w: 15 * sProf.chaosBias * sProf.evilBias * (0.6 + 0.5 * sProf.expBias) * (wantedB >= 3 ? 2.8 : 1.0)
+            w: 15 * sProf.chaosBias * sProf.evilBias * (0.6 + 0.5 * sProf.expBias) * ((wantedB >= 3 || heatHere > 0) ? 2.8 : 1.0)
           });
         }
-        // 选项 5：铤而走险在城中顺手牵羊摸包
         if (adultTargets.length > 0) {
-          var stealSkillM = 0.65 + Math.min(1.2, ((actor.skills.qiaogong.lv || 0) + (actor.skills.qinggong.lv || 0)) / 90);
+          var stealSkillM = 0.65 + Math.min(1.2, ((actor.skills.qinggong.lv || 0) + (actor.skills.zaxue.lv || 0)) / 90);
           survPool.push({
             act: "crime",
-            w: 11 * sProf.evilBias * sProf.chaosBias * sProf.emoMult * starvePush * secDamp * sectResist * stealSkillM
+            w: 10 * sProf.evilBias * sProf.chaosBias * sProf.emoMult * starvePush * secDamp * sectResist * stealSkillM * heatDamp
           });
         }
 
@@ -317,10 +377,9 @@
         return;
       }
 
-      // 城下暗渠或江河水面：走对应黑活/渔船/水鬼谋生（允许按大五概率偷抢同格目标）
       if ((t.hasMarket && actor.z < 0) || t.id === "water") {
         if (adultTargets.length > 0) {
-          var uwCrimeP = LS.State.clamp(0.08 * sProf.evilBias * sProf.chaosBias * sectResist * (0.7 + (actor.starveDays || 0) * 0.3), 0.005, 0.48);
+          var uwCrimeP = LS.State.clamp(0.08 * sProf.evilBias * sProf.chaosBias * sectResist * heatDamp * (0.7 + (actor.starveDays || 0) * 0.3), 0.005, 0.48);
           if (Math.random() < uwCrimeP) {
             var uwVic = LS.State.pick(adultTargets);
             if (LS.Combat.canInitiateCombat(actor) && LS.Combat.calcPower(actor) >= LS.Combat.calcPower(uwVic) && Math.random() < 0.45) {
@@ -338,10 +397,9 @@
         return;
       }
 
-      // 荒野/山地：按大五概率拦路劫道，或执行步长守恒的山野打猎攒皮毛药材变现
       if (adultTargets.length > 0) {
         var wildStarvePush = 0.65 + Math.min(2.2, (actor.starveDays || 0) * 0.35);
-        var wildCrimeProb = LS.State.clamp(0.09 * sProf.evilBias * sProf.chaosBias * sectResist * wildStarvePush, 0.004, 0.52);
+        var wildCrimeProb = LS.State.clamp(0.09 * sProf.evilBias * sProf.chaosBias * sectResist * heatDamp * wildStarvePush, 0.004, 0.52);
         if (Math.random() < wildCrimeProb) {
           var victim = LS.State.pick(adultTargets);
           var robProb = LS.State.clamp(0.32 * sProf.evilBias, 0.06, 0.82);
@@ -376,24 +434,24 @@
         }
       }
 
-      // 攒够至少 3 担山货（或货担已满 / 带重伤）再返城商行变现，形成真实的「进山打猎攒货 → 回城卖货」猎户涌现循环
       var cargoNow = LS.State.getCargoUsed(actor);
       var cargoCap = LS.State.getCargoMax(actor);
       var readyToSell = cargoNow >= Math.min(3, cargoCap) || this.hasCriticalWoundOrPoison(actor);
       var movedStep = false;
       var nearMkt = null;
       if (readyToSell) {
+        var hubs = LS.World.getMarketHubCoords ? LS.World.getMarketHubCoords() : [];
         var bestMDist = 999;
-        for (var mx = -6; mx <= 6; mx++) {
-          for (var my = -6; my <= 6; my++) {
-            if (!LS.World.getTerrainAt(mx, my, 0).hasMarket) continue;
-            var md = Math.abs(mx - actor.x) + Math.abs(my - actor.y);
-            if (md < bestMDist) {
-              bestMDist = md;
-              nearMkt = { x: mx, y: my };
-            }
+        for (var hi = 0; hi < hubs.length; hi++) {
+          var h = hubs[hi];
+          var hHeat = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, h.x, h.y, 0) : 0;
+          var md = Math.abs(h.x - actor.x) + Math.abs(h.y - actor.y) + (hHeat > 0 ? 6 : 0);
+          if (md < bestMDist) {
+            bestMDist = md;
+            nearMkt = { x: h.x, y: h.y };
           }
         }
+        if (!nearMkt) nearMkt = LS.World.findNearestMarket(actor.x, actor.y);
         if (nearMkt && actor.stamina >= 16 && (nearMkt.x !== actor.x || nearMkt.y !== actor.y)) {
           movedStep = LS.World.moveToward(actor, nearMkt.x, nearMkt.y, 0);
         }
@@ -402,17 +460,20 @@
         LS.State.addLog(
           "normal",
           prefix + "你在山野设套猎兽采药果腹（当日野味充饥，饥饿缓解）" + extraLootMsg +
-          (movedStep ? ("，货担渐满遂向市集 (" + nearMkt.x + "," + nearMkt.y + ") 返程准备变现。") : "。"),
+          (movedStep ? ("，货担渐满遂向商埠 (" + nearMkt.x + "," + nearMkt.y + ") 返程准备变现。") : "。"),
           fChk.tag
         );
       }
     },
 
+    // v2.1.3 挂机选主修同时纳入「已有造诣等级 × 0.65 + 本门看家武学 + 手持良兵神兵加权」
     pickSpecializedMartialPool: function (actor) {
       var wMeta = LS.Data.getWeaponMeta(actor.weaponId);
-      var wSkill = wMeta ? wMeta.skill : "";
+      var wBonus = Math.max(actor.weaponBonus || 0, wMeta ? (wMeta.power || 0) : 0);
+      var fac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
       var scored = LS.Data.COMBAT_SKILLS.map(function (sid) {
         var apt = LS.State.getTotalAptitude(actor, sid);
+        var curLv = (actor.skills[sid] && actor.skills[sid].lv) || 0;
         var bookPot = 0;
         if (actor.bookProgress) {
           Object.keys(actor.bookProgress).forEach(function (bid) {
@@ -423,7 +484,10 @@
             }
           });
         }
-        var score = apt + bookPot * 0.6 + (sid === wSkill ? 12 : 0);
+        var sectAdd = (fac && Array.isArray(fac.coreSkills) && fac.coreSkills.indexOf(sid) !== -1) ? 14 : 0;
+        var wMatch = LS.Data.getWeaponSkillMatchRatio ? LS.Data.getWeaponSkillMatchRatio(wMeta, sid) : ((wMeta && wMeta.skill === sid) ? 1 : 0);
+        var wAdd = (wMatch >= 0.99 && actor.weaponId !== "w_dagger") ? (8 + Math.round(wBonus * 0.65)) : 0;
+        var score = apt + curLv * 0.65 + bookPot * 0.60 + sectAdd + wAdd;
         return { id: sid, score: score };
       });
       scored.sort(function (a, b) { return b.score - a.score; });
@@ -507,7 +571,6 @@
       return true;
     },
 
-    // v2.1.2 后台门派 NPC 与挂机主角自动赴本门藏经阁按主修方向请书（受身份品级+五品以上长老审批双层门禁约束）
     tryAutoRedeemVaultManual: function (actor) {
       if (!actor || !actor.alive || LS.State.isChild(actor) || !actor.factionId || actor.prison) return false;
       var curC = actor.contrib !== undefined ? actor.contrib : (actor.merit || 0);
@@ -540,6 +603,7 @@
       return LS.Combat.redeemFactionManual(actor, cands[0].id);
     },
 
+    // v2.1.3 两段式购置兵刃（900文先配对口九~八品入门粗器，宽裕后再换当地匠师解锁的七~六品良兵）
     tryWealthyUpgrade: function (actor) {
       if (!actor || !actor.alive || LS.State.isChild(actor) || actor.seekingLivelihood) return;
       var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
@@ -547,7 +611,6 @@
       var totalW = LS.State.getTotalWen(actor);
       var isCaravan = (actor.roleTag === "四方行商" || actor.jobId === "auto_merchant");
 
-      // v2.1.2 四方行商差旅固定住大车店通铺，绝不升上房把路费算炸
       if (isCaravan) {
         actor.lodging = "inn";
       } else if (totalW >= 25000 && actor.lodging !== "deluxe") {
@@ -557,7 +620,6 @@
         actor.lodging = "inn";
       }
 
-      // 富豪 NPC 按概率认购当地官牙闲置红契（保留每城与全局空铺余地）
       if (!actor.isPlayer && !isCaravan && totalW >= 45000 && LS.Industry && LS.Industry.tryNpcBuyVacantDeed) {
         var uProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { orderBias: 1, socBias: 1 };
         if (Math.random() < LS.State.clamp(0.18 * uProf.orderBias * (0.6 + 0.45 * uProf.socBias), 0.04, 0.36)) {
@@ -565,7 +627,6 @@
         }
       }
 
-      // 无业低资产散人（及未锁具体职业的挂机主角）在城中顺道应聘老字号空余挂职
       if ((!actor.isPlayer || actor.jobId === "auto") && !actor.factionId && !actor.jobSlotId &&
           !(actor.estates && actor.estates.length) && !isCaravan && totalW < 6500 && LS.Industry && LS.Industry.tryAutoApplyLocalStaff) {
         var sProfU = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { orderBias: 1 };
@@ -575,13 +636,34 @@
       }
 
       var pool = this.pickSpecializedMartialPool(actor);
-      // 0 秘籍散人/挂机主角攒够 1800文 后可在坊市书肆购入第一册九品基础秘籍引路破瓶颈
-      if ((!actor.bookProgress || Object.keys(actor.bookProgress).length === 0) && totalW >= 1800 && !isCaravan) {
+      var curWMeta = LS.Data.getWeaponMeta(actor.weaponId || "w_dagger");
+      var hasMainMatchWeapon = !!(curWMeta && actor.weaponId !== "w_dagger" && LS.Data.getWeaponSkillMatchRatio(curWMeta, pool.main) >= 0.99);
+      var smithCtx = (this.Economy && this.Economy.getLocalSmithContext) ? this.Economy.getLocalSmithContext(actor) : { shelfDuanzao: 25 };
+
+      // 第一段：手里还没有对口兵器时，攒满 900 文即优先在铁匠铺配一把百文级九~八品对口入门兵刃（白蜡棍/粗铁剑/护腕/短弓等）
+      if (!hasMainMatchWeapon && !isCaravan && totalW >= 900) {
+        var starterCands = LS.Data.WEAPONS.filter(function (w) {
+          if (w.smithySold === false || w.id === "w_dagger" || (w.reqDuanzao || 0) > smithCtx.shelfDuanzao) return false;
+          if (LS.Data.getWeaponSkillMatchRatio(w, pool.main) < 0.99) return false;
+          if (actor.factionId === "sect_shaolin" && w.style === "sharp" && pool.main !== "daofa") return false;
+          return totalW >= w.price + 400;
+        });
+        if (starterCands.length > 0) {
+          starterCands.sort(function (a, b) {
+            return LS.State.calcWeaponFitScore(actor, b, b.power) - LS.State.calcWeaponFitScore(actor, a, a.power);
+          });
+          if (this.Economy.buyGear(actor, starterCands[0].id, false)) return;
+        }
+      }
+
+      // 0 秘籍散人/挂机主角攒够 1500文 后可在坊市书摊购入第一册九品基础秘籍引路（含新补《行伍枪棒术》）
+      if ((!actor.bookProgress || Object.keys(actor.bookProgress).length === 0) && totalW >= 1500 && !isCaravan) {
         var basicBooks = LS.Data.MANUALS.filter(function (m) {
           return !m.factionId && m.grade === 9 && (m.skill === pool.main || m.skill === "neigong");
         });
         if (basicBooks.length > 0) {
-          var bPick = LS.State.pick(basicBooks);
+          var mainBooks = basicBooks.filter(function (m) { return m.skill === pool.main; });
+          var bPick = mainBooks.length > 0 ? LS.State.pick(mainBooks) : LS.State.pick(basicBooks);
           var bPrice = (LS.Data.getGradeRule(9).price || 600);
           if (LS.State.payWen(actor, bPrice, true)) {
             var blr = LS.State.acquireManual(actor, bPick, { initPct: 0 });
@@ -593,22 +675,35 @@
         }
       }
 
-      if (totalW < 5500) return;
-
-      var curFit = LS.State.calcWeaponFitScore(actor, actor.weaponId || "w_dagger", actor.weaponBonus || 0);
-      var betterW = LS.Data.WEAPONS.filter(function (w) {
-        var skMatch = (w.skill === pool.main) || (w.skill === pool.sub && actor.skills[pool.sub] && actor.skills[pool.sub].lv >= 25) ||
-          ((pool.main === "zhizhua" || pool.main === "tuijiao") && w.id === "w_gloves");
-        if (!skMatch || totalW < w.price * 2.4) return false;
-        return w.power > (actor.weaponBonus || 0) && LS.State.calcWeaponFitScore(actor, w, w.power) > curFit + 4;
-      });
-      if (betterW.length > 0) {
-        betterW.sort(function (a, b) {
-          return LS.State.calcWeaponFitScore(actor, b, b.power) - LS.State.calcWeaponFitScore(actor, a, a.power);
+      // 第二段：已有入门家伙后，总资达 max(3200, 价×1.8) 再升阶七~六品制式良兵
+      if (totalW >= 3200 && !isCaravan) {
+        var curFit = LS.State.calcWeaponFitScore(actor, actor.weaponId || "w_dagger", actor.weaponBonus || 0);
+        var betterW = LS.Data.WEAPONS.filter(function (w) {
+          if (w.smithySold === false || (w.reqDuanzao || 0) > smithCtx.shelfDuanzao) return false;
+          var skMatch = (LS.Data.getWeaponSkillMatchRatio(w, pool.main) >= 0.99) ||
+            (LS.Data.getWeaponSkillMatchRatio(w, pool.sub) >= 0.99 && actor.skills[pool.sub] && actor.skills[pool.sub].lv >= 25);
+          if (!skMatch || totalW < Math.max(3200, Math.round(w.price * 1.8))) return false;
+          return w.power > (actor.weaponBonus || 0) && LS.State.calcWeaponFitScore(actor, w, w.power) > curFit + 3;
         });
-        this.Economy.buyGear(actor, betterW[0].id, false);
-        return;
+        if (betterW.length > 0) {
+          betterW.sort(function (a, b) {
+            return LS.State.calcWeaponFitScore(actor, b, b.power) - LS.State.calcWeaponFitScore(actor, a, a.power);
+          });
+          if (this.Economy.buyGear(actor, betterW[0].id, false)) return;
+        }
       }
+
+      // 后台高资产武人或匠师携矿回城时，小概率委托/亲手开炉深锻随身良兵
+      if (!actor.isPlayer && !isCaravan && actor.weaponId !== "w_dagger" && totalW >= 6500 && Math.random() < 0.22) {
+        var curWB = actor.weaponBonus || 0;
+        var canForgeMat = curWB < 15 || (curWB < 24 && ((actor.cargo && actor.cargo.g_iron && actor.cargo.g_iron.qty > 0) || (actor.bag && actor.bag.ore > 0))) || ((actor.bag && actor.bag.ore > 0));
+        if (canForgeMat && curWB < 30) {
+          var fMode = (actor.skills.duanzao && actor.skills.duanzao.lv >= 48) ? (smithCtx.ownBigFurnace ? "own" : "rent") : "master";
+          if (this.Economy.forgeGear(actor, false, fMode)) return;
+        }
+      }
+
+      if (totalW < 4200) return;
 
       var preferLight = (actor.factionId === "sect_shaolin" || actor.factionId === "sect_wudang" ||
         actor.factionId === "sect_baihua" || actor.factionId === "sect_jieqing" ||
@@ -617,7 +712,8 @@
       var curArmorMeta = LS.Data.getArmorMeta(actor.armorId || "a_cloth");
       var curArmorScore = (actor.armorBonus || 0) - (curArmorMeta ? (curArmorMeta.agiPen || 0) * (preferLight ? 1.8 : 0.4) : 0);
       var betterA = LS.Data.ARMORS.filter(function (a) {
-        if (a.agiPen > maxPen || totalW < a.price * 2.6) return false;
+        if (a.smithySold === false || (a.reqDuanzao || 0) > smithCtx.shelfDuanzao) return false;
+        if (a.agiPen > maxPen || totalW < a.price * 2.2) return false;
         var sc = a.def - (a.agiPen || 0) * (preferLight ? 1.8 : 0.4);
         return sc > curArmorScore + 2;
       });
@@ -632,9 +728,9 @@
       }
 
       if ((actor.bag.salve || 0) < 1 && totalW >= 2000) {
-        this.Economy.buyItem(actor, "salve");
+        this.Economy.buyItem(actor, "salve", !actor.isPlayer);
       } else if (LS.State.getLiteracyPct(actor) < 20 && (actor.bag.primer || 0) < 1 && totalW >= 1500) {
-        this.Economy.buyItem(actor, "primer");
+        this.Economy.buyItem(actor, "primer", !actor.isPlayer);
       }
     },
 
@@ -695,7 +791,6 @@
       var sCur = LS.State.current;
       if (sCur && (actor.busyUntilTick || actor.busyTick || 0) >= sCur.tick) return;
 
-      // 0A. 州狱服刑与枷号示众态自决分支（后台囚犯已由 tickPunishmentsDaily 每日推进，防轮询日重跑）
       if (actor.prison) {
         actor.activeOverrideTag = actor.prison.executionDays ? ("死牢候斩 余" + actor.prison.executionDays + "日") : ("身陷囹圄 余" + actor.prison.daysLeft + "日");
         if (actor.isPlayer || actor._ranPrisonAiTick !== (sCur ? sCur.tick : -1)) {
@@ -727,7 +822,6 @@
         var pLead = LS.State.findActor(actor.partyLeaderId);
         if (pLead && pLead.alive) {
           if (pLead.prison) {
-            // 五人同道「候监」不散队：暂留洛州孤城地面，重情义同道自主推演代赎或劫狱
             actor.awaitingJailedLeader = true;
             actor.x = 0; actor.y = 0; actor.z = 0;
             t = LS.World.getTerrainAt(0, 0, 0);
@@ -746,16 +840,24 @@
         }
       }
 
-      // 名医与名匠已享有九品常业/老字号分红托底，仅在偏离城镇时自动返城坐镇，平时自由修习医锻武艺与交际
+      // 名医与名匠常驻五大商埠坐镇；宗师名匠（duanzao>=85）周期性触发「神兵出世」
       if (!actor.isPlayer && (actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠")) {
         if (!t.hasMarket || actor.z !== 0) {
           var nearM = LS.World.findNearestMarket(actor.x, actor.y);
           LS.World.moveToward(actor, nearM.x, nearM.y, 0);
           return;
         }
+        if (actor.roleTag === "铸兵名匠" && this.Economy && this.Economy.tryMasterForgeDivineWeapon) {
+          if (this.Economy.tryMasterForgeDivineWeapon(actor)) return;
+        }
         if (Math.random() < 0.55) {
           LS.State.gainSkill(actor, actor.roleTag === "坐堂名医" ? "yishu" : "duanzao", 2);
           intent = Math.random() < 0.6 ? "martial" : "social";
+        }
+      } else if (!actor.isPlayer && actor.skills && actor.skills.duanzao && actor.skills.duanzao.lv >= 85 &&
+                 ((t.hasMarket && actor.z === 0) || (actor.x === -4 && actor.y === 4 && actor.z === 0))) {
+        if (this.Economy && this.Economy.tryMasterForgeDivineWeapon && this.Economy.tryMasterForgeDivineWeapon(actor)) {
+          return;
         }
       }
 
@@ -766,31 +868,12 @@
         intent = "wealth";
       }
 
-      // v2.1.2 州城通缉犯自主“避风头”本能：在 (0,0,0) 洛州地面且战力未碾压镇守府时，大概率潜入暗渠或撤出城门
-      if ((!actor.isPlayer || !actor.autoDest) && !actor.partyLeaderId && (actor.bounty || 0) >= 10 &&
-          actor.factionId !== "gov_luozhou" && actor.x === 0 && actor.y === 0 && actor.z === 0) {
-        var govFacChk = LS.State.getFaction("gov_luozhou");
-        var govThreatPow = govFacChk ? Math.max(85, Math.round(govFacChk.power * 0.45)) : 115;
-        if (LS.Combat.calcPower(actor) < govThreatPow * 1.15) {
-          var evProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { chaosBias: 1, calmBias: 1 };
-          var evadeProb = LS.State.clamp(0.74 * (0.75 + 0.35 * (evProf.calmBias || 1)), 0.42, 0.90);
-          if (Math.random() < evadeProb && actor.stamina >= 14) {
-            if (Math.random() < 0.60) {
-              var darkNode0 = LS.World.getSparseNode(0, 0, -1, true);
-              darkNode0.unlockedZ = true;
-              if (actor.isPlayer) LS.State.addLog("normal", "【暂避风头】洛州城内海捕风声鹤唳，你悄然掀开石板潜入 (0,0,-1) 城底暗渠避祸。");
-              LS.World.moveActor(actor, 0, 0, -1, false);
-            } else {
-              var outDir = LS.State.pick([[1, 0], [-1, 0], [0, 1], [0, -1]]);
-              if (actor.isPlayer) LS.State.addLog("normal", "【暂避风头】洛州衙门捕快四处盘查，你压低斗笠混出城门暂避锋芒。");
-              LS.World.moveActor(actor, outDir[0], outDir[1], 0, false);
-            }
-            return;
-          }
-        }
+      // v2.1.3 全图通用局部「躲风声」与洛州通缉避祸
+      if (this.tryEvadeLocalHeat(actor)) {
+        return;
       }
 
-      // v2.1.2 已受聘挂职的 NPC 日常优先留守受聘城镇坐班（防止乱跑逾18日被按旷工集中开除）
+      // 已受聘挂职的 NPC 日常优先留守受聘商埠坐班
       if (!actor.isPlayer && actor.jobSlotId && !actor.partyLeaderId && LS.Industry && LS.Industry.getIndustryById) {
         var myIndSlot = LS.Industry.getIndustryById(actor.jobSlotId);
         if (myIndSlot && (actor.x !== myIndSlot.x || actor.y !== myIndSlot.y || actor.z !== 0)) {
@@ -799,7 +882,6 @@
         }
       }
 
-      // v2.1.2 身家充裕的后台【黥面罪徒】按概率赴 (0,0,-1) 洛州暗渠寻鬼手邪医刮骨销印
       if (!actor.isPlayer && !actor.partyLeaderId && Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1 &&
           LS.State.getTotalWen(actor) >= 9800 && (actor.stamina || 0) >= 24 && LS.State.totalWounds(actor).sum < 40 && Math.random() < 0.35) {
         if (actor.x === 0 && actor.y === 0 && actor.z === -1) {
@@ -812,7 +894,8 @@
         }
       }
 
-      if (Math.random() < 0.22) {
+      var needStarterWeapon = (actor.weaponId === "w_dagger" && LS.State.getTotalWen(actor) >= 900);
+      if (Math.random() < (needStarterWeapon ? 0.65 : 0.25)) {
         this.tryWealthyUpgrade(actor);
       }
 
@@ -875,7 +958,6 @@
         return;
       }
 
-      // v2.1.2 解除挂机主角不主动寻仇的特殊限制：玩家未设手动赶路目标且未绑死铺面坐班时，与 NPC 同按大五追索死仇
       if ((!actor.isPlayer || !actor.autoDest) && !LS.State.isChild(actor) && !actor.jobSlotId && LS.Combat.canInitiateCombat(actor)) {
         var chaseProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { evilBias: 1, emoMult: 1, expBias: 1 };
         var chaseChance = LS.State.clamp(0.08 * (0.55 * chaseProf.evilBias + 0.45 * chaseProf.expBias) * chaseProf.emoMult, 0.02, 0.28);
@@ -886,6 +968,8 @@
             if (relObj && relObj.hatred >= 68) {
               var nem = LS.State.findActor(relKeys[rk]);
               if (nem && nem.alive && !nem.prison && (nem.x !== actor.x || nem.y !== actor.y || nem.z !== actor.z)) {
+                var nemHeat = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, nem.x, nem.y, nem.z) : 0;
+                if (nemHeat >= 2 && Math.random() < 0.75) continue;
                 if (actor.isPlayer) {
                   LS.State.addLog("combat", "【寻仇追索】探得血仇宿敌【" + nem.name + "】在 (" + nem.x + "," + nem.y + "," + nem.z + ") 一带出没，你按刃动身追索！");
                 }
@@ -913,7 +997,6 @@
           }
         }
 
-        // 门派少年日常分流（早课启蒙识字 / 山门洒扫杂役 / 演武习艺），不再 100% 闷头纯刷武功
         if (!actor.isPlayer && LS.State.isChild(actor) && actor.factionId) {
           var kidRoll = Math.random();
           if (kidRoll < 0.34 && LS.State.getLiteracyPct(actor) < 48 && this.studyLiteracy(actor, mult)) {
@@ -927,7 +1010,6 @@
           }
         }
 
-        // 门派成员（含挂机主角）贡献充裕时按主修方向自动赴本门藏经阁请书
         if (actor.factionId && (actor.contrib || 0) >= 15 && Math.random() < (actor.isPlayer ? 0.35 : 0.48)) {
           if (this.tryAutoRedeemVaultManual(actor)) return;
         }
@@ -1016,10 +1098,9 @@
           return;
         }
 
-        // v2.1.2 演武改「概率 × 数值」：不禁止少年天才，按悟性、资质、有无秘籍引路与当前境界算练出心得概率，再算熟练度
         var trainId = focusId && uncapped.indexOf(focusId) !== -1
           ? focusId
-          : (uncapped.indexOf(spec.main) !== -1 && Math.random() < 0.45 ? spec.main : LS.State.pick(uncapped));
+          : (uncapped.indexOf(spec.main) !== -1 && Math.random() < 0.62 ? spec.main : LS.State.pick(uncapped));
         var totalApt = LS.State.getTotalAptitude(actor, trainId);
         var innateApt = (actor.skills[trainId] && actor.skills[trainId].apt) || 30;
         var curLv = (actor.skills[trainId] && actor.skills[trainId].lv) || 0;
@@ -1046,7 +1127,6 @@
           var smoothSpan = 28 + bookBonus * 1.45;
           realmDamp = curLv <= smoothSpan ? 0.96 : (1 / (1 + (curLv - smoothSpan) / 42));
         } else {
-          // 无秘籍纯空练：22级后出心得概率随等级陡降，凡人易卡瓶颈，绝顶天才仍能凭高概率与顿悟突围
           realmDamp = curLv <= 22 ? 0.92 : (1 / (1 + Math.pow((curLv - 22) / 13, 1.90)));
         }
         var insightProb = LS.State.clamp(talentProb * realmDamp * hMult, 0.025, 0.95);
@@ -1121,16 +1201,20 @@
             }
           }
         } else {
-          var dx = actor.x > 0 ? -1 : (actor.x < 0 ? 1 : LS.State.pick([-1, 1]));
-          var dy = actor.y > 0 ? -1 : (actor.y < 0 ? 1 : 0);
-          LS.World.moveActor(actor, dx, dy, actor.z !== 0 ? -actor.z : 0, false);
+          var nearHubS = LS.World.findNearestMarket(actor.x, actor.y);
+          if (nearHubS && (nearHubS.x !== actor.x || nearHubS.y !== actor.y)) {
+            LS.World.moveToward(actor, nearHubS.x, nearHubS.y, 0);
+          } else {
+            var dx = actor.x > 0 ? -1 : (actor.x < 0 ? 1 : LS.State.pick([-1, 1]));
+            var dy = actor.y > 0 ? -1 : (actor.y < 0 ? 1 : 0);
+            LS.World.moveActor(actor, dx, dy, actor.z !== 0 ? -actor.z : 0, false);
+          }
         }
         return;
       }
 
       if (intent === "power") {
         if (!actor.factionId) {
-          // 独立名医/名匠/术士与外州过境游侠非到穷途极少放弃本行去本地考公入派
           var indepRole = !actor.isPlayer && (!!actor.outsideSect || actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠" || actor.roleTag === "隐世术士");
           if (indepRole && Math.random() < 0.94) {
             actor.intent = actor.outsideSect ? "wander" : "wealth";
@@ -1201,7 +1285,8 @@
       }
       if (!actor.isPlayer && actor.factionId) {
         var homeFac = LS.State.getFaction(actor.factionId);
-        if (homeFac && (actor.x !== homeFac.x || actor.y !== homeFac.y || actor.z !== homeFac.z) && Math.random() < 0.42) {
+        var homeHeat = (homeFac && LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, homeFac.x, homeFac.y, homeFac.z) : 0;
+        if (homeFac && homeHeat === 0 && (actor.x !== homeFac.x || actor.y !== homeFac.y || actor.z !== homeFac.z) && Math.random() < 0.42) {
           LS.World.moveToward(actor, homeFac.x, homeFac.y, homeFac.z);
           return;
         }
@@ -1215,7 +1300,6 @@
         return;
       }
       var dz = 0;
-      // v2.1.1 开放高探索后台 NPC 同步进行立体 Z 轴上下探秘（万物同权）
       var zExploreProb = LS.State.clamp(0.10 * expProf.expBias * (actor.isPlayer ? 1.2 : 0.85), 0.02, 0.28);
       if (Math.random() < zExploreProb) {
         var zRange = LS.World.getAllowedZRange(actor.x, actor.y);
@@ -1226,14 +1310,47 @@
         LS.World.moveActor(actor, 0, 0, actor.z > 0 ? -1 : 1, false);
         return;
       }
+      // 漫游选方向时避开尚在躲风声期内的 heatSpot 格子
+      if (dz === 0) {
+        var wanderSteps = [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+        var wPool = [];
+        wanderSteps.forEach(function (st) {
+          var nx = LS.State.clamp(actor.x + st[0], -6, 6);
+          var ny = LS.State.clamp(actor.y + st[1], -6, 6);
+          if (nx === actor.x && ny === actor.y) return;
+          var hLv = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, nx, ny, actor.z) : 0;
+          var w = hLv >= 2 ? 0.05 : (hLv === 1 ? 0.20 : 1.0);
+          wPool.push({ dx: st[0], dy: st[1], w: w });
+        });
+        if (wPool.length > 0 && this.weightedPick) {
+          var wp = this.weightedPick(wPool);
+          LS.World.moveActor(actor, wp.dx, wp.dy, 0, false);
+          return;
+        }
+      }
       var rdx = dz === 0 ? LS.State.pick([-1, 0, 1]) : 0;
       var rdy = (dz === 0 && rdx === 0) ? LS.State.pick([-1, 1]) : (dz === 0 ? LS.State.pick([-1, 0, 1]) : 0);
       LS.World.moveActor(actor, rdx, rdy, dz, false);
     },
 
     // =========================================================================
-    // 每日世界事件主入口（玩家 + 后台320+具名NPC真正同权同视野演进）
+    // 每日世界事件主入口（v2.1.3 前置重置瞬时状态标签，根治 51 名 NPC 跨日焊死旧当差标签）
     // =========================================================================
+    clearTransientStatusTag: function (actor) {
+      if (!actor) return;
+      if (!actor.alive) {
+        actor.activeOverrideTag = "";
+        actor.seekingLivelihood = false;
+        return;
+      }
+      if (!actor.prison && !actor.cangue && (actor.cangueDays || 0) <= 0) {
+        actor.activeOverrideTag = "";
+      }
+      if (actor.heatSpot && LS.State.current && LS.State.current.tick > (actor.heatSpot.untilTick || 0)) {
+        actor.heatSpot = null;
+      }
+    },
+
     runDailyTick: function (skipPlayerIntent) {
       var s = LS.State.current;
       var p = s.player;
@@ -1253,9 +1370,11 @@
       }
 
       this.tickUrgentExpirations();
+      if (!p.alive) return;
 
       LS.Combat.tickDailyPhysiology(p);
       if (!p.alive) return;
+      this.clearTransientStatusTag(p);
       this.refreshResultTraits(p);
 
       var hereNpcs = s.npcs.filter(function (n) {
@@ -1263,14 +1382,17 @@
       });
 
       var pPassive = (LS.Industry && LS.Industry.getExpectedDailyPassiveWen) ? LS.Industry.getExpectedDailyPassiveWen(p) : 0;
-      var urgentOverride = !!p.prison || !!p.cangue || (p.cangueDays || 0) > 0 ||
-        this.hasCriticalWoundOrPoison(p) || p.seekingLivelihood ||
+      var playerInSurvivalEmergency =
+        !!p.prison || !!p.cangue || (p.cangueDays || 0) > 0 ||
+        this.hasCriticalWoundOrPoison(p) ||
+        p.seekingLivelihood ||
         (!this.isAtFundedSectHQ(p) && ((p.starveDays || 0) >= 1 || (LS.State.getTotalWen(p) + pPassive) < LS.World.calcLodgingCost("inn", p.x, p.y, true)));
+
       var triggered = false;
-      if (!urgentOverride) {
-        if (Math.random() < 0.32) triggered = this.runInternalTrigger(p, hereNpcs);
-        if (!triggered && p.alive && !p.prison && Math.random() < 0.34) triggered = this.runEnvironmentTrigger(p);
-        if (!triggered && p.alive && !p.prison && hereNpcs.length > 0 && Math.random() < 0.38) triggered = this.runSocialTrigger(p, hereNpcs);
+      if (!skipPlayerIntent && p.alive && !playerInSurvivalEmergency) {
+        triggered = this.runInternalTrigger(p, hereNpcs);
+        if (!triggered && p.alive && Math.random() < 0.30) triggered = this.runSocialTrigger(p, hereNpcs);
+        if (!triggered && p.alive && !p.prison) triggered = this.runEnvironmentTrigger(p);
       }
       if (!skipPlayerIntent && p.alive && !triggered) {
         this.runIntentBrain(p, hereNpcs);
@@ -1284,6 +1406,12 @@
         if (!npc.alive) continue;
 
         if ((i + s.tick) % 4 === 0) {
+          // v2.1.3 在进入社交/环境触发器之前先行清空上一轮遗留的瞬时当差/调养标签
+          this.clearTransientStatusTag(npc);
+          if (npc.seekingLivelihood && (npc.starveDays || 0) === 0 &&
+              LS.State.getTotalWen(npc) >= LS.World.getSurvivalExitWen(npc.x, npc.y, npc)) {
+            npc.seekingLivelihood = false;
+          }
           this.refreshResultTraits(npc);
           this.updateNpcDynamicIntent(npc);
           var peers = s.npcs.filter(function (o) {

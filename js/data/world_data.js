@@ -14,11 +14,14 @@
   LS.Data = LS.Data || {};
 
   LS.extend(LS.Data, {
-    VERSION: "EA v2.1.2",
-    SAVE_KEY: "luanshi_ea_v2_1_2_save",
+    VERSION: "EA v2.1.3",
+    SAVE_KEY: "luanshi_ea_v2_1_3_save",
     LEGACY_SAVE_KEYS: [],
     SEASONS: ["春", "夏", "秋", "冬"],
     STANCES: ["刚正", "仁厚", "中庸", "叛逆", "唯我"],
+
+    // v2.1.3 全州唯一真实拥有完整六货大宗商行、钱庄、铁铺开炉与定额铺面的五大商埠坐标
+    MARKET_HUBS: ["0,0", "4,3", "3,-3", "-4,4", "2,0"],
 
     INTENTS: [
       { id: "martial", name: "练武", desc: "苦修武艺、寻人切磋或伺机偷师" },
@@ -29,42 +32,42 @@
       { id: "survive", name: "苟活", desc: "低调休养、求医拔毒、避开战祸" }
     ],
 
-    // 垂直剖面地貌（含默认合法 Z 轴范围 zMin/zMax，防止平地凌空与穿山）
+    // 垂直剖面地貌（v2.1.3 普通官道/边塞收拢为极简驿站 hasPostStation，大宗坊市严格限五大商埠地标）
     TERRAINS: [
       {
-        id: "town", name: "州城重镇", danger: 12, foodCost: 8, hasMarket: true, zMin: 0, zMax: 0,
+        id: "town", name: "州城重镇", danger: 12, foodCost: 8, hasMarket: true, hasPostStation: false, zMin: 0, zMax: 0,
         zNames: { "-2": "前朝皇陵暗道", "-1": "城下黑市暗渠", "0": "州城街市茶馆", "1": "钟鼓飞檐高塔", "2": "镇城烽火绝顶" }
       },
       {
-        id: "road", name: "驿路官道", danger: 20, foodCost: 6, hasMarket: true, zMin: 0, zMax: 0,
-        zNames: { "-2": "地下溶洞暗河", "-1": "废弃驿站地窖", "0": "官道茶寮", "1": "峭壁栈道", "2": "鹰愁崖巅" }
+        id: "road", name: "驿路官道", danger: 20, foodCost: 6, hasMarket: false, hasPostStation: true, zMin: 0, zMax: 0,
+        zNames: { "-2": "地下溶洞暗河", "-1": "废弃驿站地窖", "0": "官道驿站茶寮", "1": "峭壁栈道", "2": "鹰愁崖巅" }
       },
       {
-        id: "wild", name: "荒原乱林", danger: 32, foodCost: 5, hasMarket: false, zMin: 0, zMax: 0,
+        id: "wild", name: "荒原乱林", danger: 32, foodCost: 5, hasMarket: false, hasPostStation: false, zMin: 0, zMax: 0,
         zNames: { "-2": "幽深古墓地宫", "-1": "荒野蛇虫矿洞", "0": "荒草乱木林", "1": "古木悬崖洞", "2": "孤峰绝壁" }
       },
       {
-        id: "mountain", name: "崇山峻岭", danger: 45, foodCost: 6, hasMarket: false, zMin: 0, zMax: 2,
+        id: "mountain", name: "崇山峻岭", danger: 45, foodCost: 6, hasMarket: false, hasPostStation: false, zMin: 0, zMax: 2,
         zNames: { "-2": "地脉寒玉深窟", "-1": "深山采药废弃坑", "0": "苍莽山麓", "1": "云海绝壁栈", "2": "万仞雪山巅" }
       },
       {
-        id: "water", name: "大泽江河", danger: 36, foodCost: 5, hasMarket: false, zMin: -1, zMax: 0,
+        id: "water", name: "大泽江河", danger: 36, foodCost: 5, hasMarket: false, hasPostStation: false, zMin: -1, zMax: 0,
         zNames: { "-2": "江心水下沉船", "-1": "暗流漩涡水窟", "0": "江河渡口芦荡", "1": "跨江铁索悬桥", "2": "临江望江危崖" }
       },
       {
-        id: "border", name: "边塞苦寒", danger: 48, foodCost: 8, hasMarket: true, zMin: 0, zMax: 1,
-        zNames: { "-2": "流沙掩埋古城", "-1": "边军藏兵地道", "0": "黄沙关城军镇", "1": "塞外狼烟箭楼", "2": "黑风天险断崖" }
+        id: "border", name: "边塞苦寒", danger: 48, foodCost: 8, hasMarket: false, hasPostStation: true, zMin: 0, zMax: 1,
+        zNames: { "-2": "流沙掩埋古城", "-1": "边军藏兵地道", "0": "塞外军驿戍堡", "1": "塞外狼烟箭楼", "2": "黑风天险断崖" }
       }
     ],
 
-    // 首张单图「洛州界」特殊聚落地标（含基础编户民户数 baseHouseholds 与治安 security）
+    // 首张单图「洛州界」特殊聚落地标（isMarketHub=true 的五大商埠开启完整坊市）
     LANDMARKS: {
-      "0,0": { name: "洛州孤城", terrainId: "town", isMajorConsumer: true, baseHouseholds: 1000, desc: "河洛残州治所，洛州镇守府衙署所在，城下暗渠潜藏界青门分堂" },
-      "1,2": { name: "嵩山古刹", terrainId: "mountain", isMajorConsumer: false, baseHouseholds: 220, desc: "河洛腹地禅武圣地，少林派嵩山总坛所在，香火僧田绵延山麓" },
-      "-4,4": { name: "朔风边集", terrainId: "border", isMajorConsumer: false, baseHouseholds: 340, desc: "北境边贸与富铁矿镇，铸剑山庄洛州剑炉设于此地" },
-      "3,-3": { name: "南津盐渡", terrainId: "town", isMajorConsumer: true, baseHouseholds: 480, desc: "水陆盐漕商埠，百花谷济世药庐设于渡口药谷" },
-      "4,3": { name: "万金商镇", terrainId: "town", isMajorConsumer: true, baseHouseholds: 520, desc: "河洛繁华自由商镇，四方商行、钱庄雅拍昼夜不歇" },
-      "2,0": { name: "赤砂漕渡", terrainId: "road", isMajorConsumer: false, baseHouseholds: 260, desc: "官道漕运渡口，脚夫商旅云集之所" }
+      "0,0": { name: "洛州孤城", terrainId: "town", isMarketHub: true, isMajorConsumer: true, baseHouseholds: 1000, desc: "河洛残州治所，洛州镇守府衙署所在，城下暗渠潜藏界青门分堂" },
+      "1,2": { name: "嵩山古刹", terrainId: "mountain", isMarketHub: false, isMajorConsumer: false, baseHouseholds: 220, desc: "河洛腹地禅武圣地，少林派嵩山总坛所在，香火僧田绵延山麓" },
+      "-4,4": { name: "朔风边集", terrainId: "border", isMarketHub: true, isMajorConsumer: false, baseHouseholds: 340, desc: "北境边贸与富铁矿镇，盛产皮毛生铁，铸剑山庄洛州剑炉设于此地" },
+      "3,-3": { name: "南津盐渡", terrainId: "town", isMarketHub: true, isMajorConsumer: true, baseHouseholds: 480, desc: "水陆盐漕商埠，主产官盐百草，百花谷济世药庐设于渡口药谷" },
+      "4,3": { name: "万金商镇", terrainId: "town", isMarketHub: true, isMajorConsumer: true, baseHouseholds: 520, desc: "河洛繁华自由商镇，佳酿茶酒云集，四方商行、钱庄雅拍昼夜不歇" },
+      "2,0": { name: "赤砂漕渡", terrainId: "road", isMarketHub: true, isMajorConsumer: false, baseHouseholds: 260, desc: "东翼漕运粮仓渡口，河洛陈仓粮米集散之地" }
     },
 
     // 开局7大本土驻地：1 本地官府 + 1 本州唯一总坛(少林) + 5 外州驻洛分驻地(封顶Lv3分舵主)

@@ -8,47 +8,95 @@
   }
 
   LS.extend(LS.UI, {
-    // 铁匠铺实体兵刃与甲胄货架弹窗
+    // v2.1.3 九品铁匠铺货架（禁售三~一品神兵重铠，七~六品按当地匠师造诣解锁）+ 三路耗材检定开炉台
     openSmithyModal: function () {
       var p = LS.State.current.player;
       var dis = LS.World.getDisasterAt(p.x, p.y);
       var mult = dis ? 1.4 : 1;
-      var isBigTown = LS.World.getTerrainAt(p.x, p.y, 0).id === "town" || LS.World.getTerrainAt(p.x, p.y, 0).id === "border";
+      var ctx = LS.Events.Economy.getLocalSmithContext
+        ? LS.Events.Economy.getLocalSmithContext(p)
+        : { masterDuanzao: 18, selfDuanzao: 0, shelfDuanzao: 18, canRentFurnace: true, ownBigFurnace: false, hasAnvilKit: false };
+
+      var ironQty = (p.cargo && p.cargo.g_iron && p.cargo.g_iron.qty) ? p.cargo.g_iron.qty : 0;
+      var oreQty = (p.bag && p.bag.ore) ? p.bag.ore : 0;
+      var curWGrade = LS.Data.getGearGradeNameByBonus(p.weaponBonus || 4, false);
+      var curAGrade = LS.Data.getGearGradeNameByBonus(p.armorBonus || 2, true);
+      var wBaseFee = Math.max(380, 420 + (p.weaponBonus || 0) * 185);
+      var wRentFee = Math.max(160, Math.round(wBaseFee * 0.36));
+
+      var smithHeader =
+        "<div class='card' style='border-color:var(--gold)'>" +
+        "<div class='card-title'><span>三路炉火精锻台（九品制）</span>" +
+        "<span class='tag tag-gold'>当地匠艺 " + ctx.masterDuanzao + " 级 ｜ 自身锻造 " + ctx.selfDuanzao + " 级</span></div>" +
+        "<div class='muted' style='font-size:11.5px;margin-bottom:5px'>可用钱钞：<span class='gold'>" + LS.State.fmtWen(LS.State.getTotalWen(p)) + "</span>" +
+        " ｜ 货担【生铁矿炭】：<span class='" + (ironQty > 0 ? "green" : "muted") + "'>" + ironQty + "担</span>" +
+        " ｜ 行囊【玄铁矿石】：<span class='" + (oreQty > 0 ? "gold" : "muted") + "'>" + oreQty + "块</span><br/>" +
+        "规则：≤+14 初锻仅需铜钱；+15~+23（六~四品百炼）需耗 1担生铁矿炭 或 1块玄铁；≥+24（三~一品神兵重铸）必耗【玄铁矿石×1】。" +
+        (ctx.bestSmithNpc ? ("当前坐镇名匠：【" + esc(ctx.bestSmithNpc.name) + "】。") : "当前城内无具名匠师坐镇，仅凡铁匠徒看炉。") +
+        (ctx.ownBigFurnace ? (" <span class='green'>已享" + esc(ctx.furnaceTitle) + "免租炉加成！</span>") : "") + "</div>" +
+        "<div style='font-size:12px;margin-bottom:5px'>当前随身：【" + curWGrade + "】" + esc(p.weaponName) + "(+" + (p.weaponBonus || 0) + ") ／ 【" + curAGrade + "】" + esc(p.armorName) + "(+" + (p.armorBonus || 0) + ")</div>" +
+        "<div class='btn-grid'>" +
+        "<button class='btn btn-sm btn-gold' " + (!ctx.canRentFurnace ? "disabled" : "") + " onclick='LS.UI.forgeInModal(false,\"master\")'>委托匠师锻兵 (" + LS.State.fmtWen(wBaseFee) + ")</button>" +
+        "<button class='btn btn-sm' " + (!ctx.canRentFurnace ? "disabled" : "") + " onclick='LS.UI.forgeInModal(false,\"rent\")'>借炉自锻兵刃 (" + LS.State.fmtWen(wRentFee) + "·练锻造)</button>" +
+        ((ctx.ownBigFurnace || ctx.hasAnvilKit)
+          ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.forgeInModal(false,\"own\")'>" + (ctx.ownBigFurnace ? "自家大炉精锻兵刃 (140文)" : "行军小砧初锻 (80文·上限+10)") + "</button>")
+          : "") +
+        "<button class='btn btn-sm' " + (!ctx.canRentFurnace ? "disabled" : "") + " onclick='LS.UI.forgeInModal(true,\"master\")'>委托精锻护甲</button>" +
+        "<button class='btn btn-sm' " + (!ctx.canRentFurnace ? "disabled" : "") + " onclick='LS.UI.forgeInModal(true,\"rent\")'>借炉自锻护甲</button>" +
+        "</div></div>";
 
       var wRows = LS.Data.WEAPONS.filter(function (w) {
-        return isBigTown || w.tier <= 2;
+        return w.smithySold !== false;
       }).map(function (w) {
         var pr = Math.round(w.price * mult);
         var equipped = p.weaponId === w.id;
+        var reqLv = w.reqDuanzao || 0;
+        var locked = ctx.shelfDuanzao < reqLv;
+        var gradeName = LS.Data.getGradeRule(w.grade || 9).name;
+        var compatLabel = Array.isArray(w.compatSkills)
+          ? w.compatSkills.map(function (cs) { return LS.Data.getSkillName(cs); }).join("/")
+          : LS.Data.getSkillName(w.skill);
+        var btnText = equipped ? "已佩" : (locked ? ("需匠艺≥" + reqLv) : (LS.State.fmtWen(pr) + " 换购"));
         return "<div class='list-row'>" +
-          "<div><span class='gold'>" + esc(w.name) + "</span> <span class='tag'>+" + w.power + " · " + LS.Data.getSkillName(w.skill) + "</span> " +
+          "<div><span class='gold'>【" + gradeName + "】" + esc(w.name) + "</span> <span class='tag'>+" + w.power + " · " + esc(compatLabel) + "</span> " +
           "<span class='muted' style='font-size:11px'>(" + (w.style === "blunt" ? "重钝伤内" : "锋锐伤外") + ")</span>" +
           "<div class='muted' style='font-size:11px'>" + esc(w.desc) + "</div></div>" +
-          "<button class='btn btn-sm " + (equipped ? "" : "btn-gold") + "' " + (equipped ? "disabled" : "") +
-          " onclick='LS.UI.buySmithyGear(\"" + w.id + "\", false)'>" + (equipped ? "已佩" : (LS.State.fmtWen(pr) + " 换购")) + "</button></div>";
+          "<button class='btn btn-sm " + (equipped || locked ? "" : "btn-gold") + "' " + (equipped || locked ? "disabled" : "") +
+          " onclick='LS.UI.buySmithyGear(\"" + w.id + "\", false)'>" + btnText + "</button></div>";
       }).join("");
 
       var aRows = LS.Data.ARMORS.filter(function (a) {
-        return isBigTown || a.tier <= 2;
+        return a.smithySold !== false;
       }).map(function (a) {
         var pr = Math.round(a.price * mult);
         var equipped = p.armorId === a.id;
+        var reqLv = a.reqDuanzao || 0;
+        var locked = ctx.shelfDuanzao < reqLv;
+        var gradeName = LS.Data.getGradeRule(a.grade || 9).name;
+        var btnText = equipped ? "已穿" : (locked ? ("需匠艺≥" + reqLv) : (LS.State.fmtWen(pr) + " 换购"));
         return "<div class='list-row'>" +
-          "<div><span class='blue'>" + esc(a.name) + "</span> <span class='tag'>防护+" + a.def + (a.agiPen ? (" · 身法-" + a.agiPen) : "") + "</span>" +
+          "<div><span class='blue'>【" + gradeName + "】" + esc(a.name) + "</span> <span class='tag'>防护+" + a.def + (a.agiPen ? (" · 身法-" + a.agiPen) : "") + "</span>" +
           "<div class='muted' style='font-size:11px'>" + esc(a.desc) + "</div></div>" +
-          "<button class='btn btn-sm " + (equipped ? "" : "btn-gold") + "' " + (equipped ? "disabled" : "") +
-          " onclick='LS.UI.buySmithyGear(\"" + a.id + "\", true)'>" + (equipped ? "已穿" : (LS.State.fmtWen(pr) + " 换购")) + "</button></div>";
+          "<button class='btn btn-sm " + (equipped || locked ? "" : "btn-gold") + "' " + (equipped || locked ? "disabled" : "") +
+          " onclick='LS.UI.buySmithyGear(\"" + a.id + "\", true)'>" + btnText + "</button></div>";
       }).join("");
 
       var html =
-        "<div class='muted' style='font-size:11.5px;margin-bottom:8px'>可用钱钞（现钱+银票）：<span class='gold'>" + LS.State.fmtWen(LS.State.getTotalWen(p)) + "</span>（换购新兵甲时，旧兵甲将按成色折价抵扣；携有【玄铁矿石】可在外侧点「炉火精锻」突破凡铁上限）。</div>" +
-        "<div class='card'><div class='card-title'><span>兵刃陈列架</span></div>" + wRows + "</div>" +
+        smithHeader +
+        "<div class='card'><div class='card-title'><span>铁铺现货兵刃架（三～一品传世神兵唯名匠出炉雅拍或玄铁重铸可得）</span></div>" + wRows + "</div>" +
         "<div class='card'><div class='card-title'><span>甲胄衣架</span></div>" + aRows + "</div>";
-      this.openModal("铁匠铺 · 兵刃甲胄选购", html);
+      this.openModal("铁匠铺 · 九品兵甲与三路开炉", html);
     },
 
     buySmithyGear: function (gearId, isArmor) {
       LS.Events.Economy.buyGear(LS.State.current.player, gearId, isArmor);
+      LS.State.save();
+      this.renderAll();
+      this.openSmithyModal();
+    },
+
+    forgeInModal: function (isArmor, mode) {
+      LS.Events.Economy.forgeGear(LS.State.current.player, isArmor, mode);
       LS.State.save();
       this.renderAll();
       this.openSmithyModal();
@@ -140,6 +188,8 @@
         return "<span class='tag " + cls + "'>" + esc(r.name) + "·" + esc(tagText) + "</span>";
       }).join("");
 
+      var nWGrade = LS.Data.getGearGradeNameByBonus(n.weaponBonus || 4, false);
+
       var html =
         "<div class='card'>" +
         "<div class='card-title'><span>" + esc(n.name) + " (" + esc(n.gender || "男") + " · " + esc(n.orientation || "异性恋") + ") · " + n.age + "岁 (" + (n.alive ? "在世" : "已故") + ")</span>" +
@@ -149,7 +199,7 @@
         "<div>归属：" + esc(fac ? (fac.name + " · " + n.rank) : n.rank) + "</div>" +
         "<div>成名武艺：" + esc(best.name) + " (" + best.lv + ")</div>" +
         "<div>明面战力：<span class='gold'>" + LS.Combat.calcPower(n) + "</span></div>" +
-        "<div>随身兵甲：" + esc(n.weaponName || "短刃") + " / " + esc(n.armorName || "布衣") + "</div>" +
+        "<div>随身兵甲：【" + nWGrade + "】" + esc(n.weaponName || "短刃") + "(+" + (n.weaponBonus || 0) + ") / " + esc(n.armorName || "布衣") + "</div>" +
         "<div>身怀秘籍：" + Object.keys(n.bookProgress || {}).length + " 册 ｜ 盘缠约 " + LS.State.fmtWen(LS.State.getWen(n)) + "</div>" +
         (estateNames ? ("<div style='grid-column:1/-1'>名下恒产：<span class='gold'>" + esc(estateNames) + "</span></div>") : "") +
         (n.prison ? ("<div class='red' style='grid-column:1/-1'>洛州州狱在押：" + esc(n.prison.crime) + (n.prison.executionDays ? ("（死牢余" + n.prison.executionDays + "日）") : ("（余刑" + n.prison.daysLeft + "日）")) + "</div>") : "") +
@@ -236,7 +286,7 @@
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"steal\")'>妙手暗窃财物</button>" +
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"poison\")'>暗中投毒</button>" +
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"torture\")'>酷刑逼供秘籍</button>" +
-            "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"force_intimate\")'>强行春宵</button>" +
+            "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"force_intimate\")'>采花强逼</button>" +
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"assassin\")'>暗市买凶刺杀 (15两)</button>" +
             "</div></div>";
         }
@@ -428,11 +478,10 @@
       this.renderAll();
     },
 
-    // 弹窗1：急报箱（非阻塞高权重抉择）
     openUrgentModal: function () {
       var s = LS.State.current;
       if (!s.urgentBox.length) {
-        this.openModal("江湖急报箱", "<div class='muted'>当前急报箱空空如也。日常行止皆入日志；遇宿敌截路、同格邀约或生死抉择时方暂存于此。</div>");
+        this.openModal("江湖急报箱", "<div class='muted'>当前急报箱空空如也。未开启急报自动暂停时，当面截杀与奇遇将结合你的大五心性、战力差与伤势当场直决并载入江湖日志；慢书信（招揽/结义/入狱）方暂存于此。</div>");
         return;
       }
       var html = s.urgentBox.map(function (u) {
@@ -441,7 +490,7 @@
           return "<button class='btn btn-gold' onclick='LS.UI.pickUrgent(\"" + u.id + "\"," + idx + ")'>" + esc(optText) + "</button>";
         }).join("");
         return "<div class='card' style='border-color:var(--gold)'>" +
-          "<div class='card-title'><span>" + esc(u.title) + "</span><span class='muted'>" + leftDays + "日后按心性自决</span></div>" +
+          "<div class='card-title'><span>" + esc(u.title) + "</span><span class='muted'>" + (u.isT0 ? "当面对峙·推进时间即决" : (leftDays + "日后按心性自决")) + "</span></div>" +
           "<div style='margin-bottom:8px;font-size:12.5px'>" + esc(u.desc) + "</div>" +
           "<div class='btn-grid'>" + btns + "</div></div>";
       }).join("");
@@ -457,7 +506,6 @@
       }
     },
 
-    // 弹窗2：《本纪》墓志铭与有后传承 / 转世轮回
     showBiographyModalById: function (graveId, showReincarnate) {
       var s = LS.State.current;
       var g = s.graves.filter(function (x) { return x.id === graveId; })[0];
@@ -476,7 +524,7 @@
         "<div class='card'><div class='card-title'><span>遗冢封存遗产 · 坐标 (" + grave.x + ", " + grave.y + ", " + grave.z + ")</span></div>" +
         "<div class='muted' style='font-size:12px'>钱钞：" + LS.State.fmtWen(gw) + " ｜ 秘籍：" +
         (grave.manuals && grave.manuals.length ? esc(grave.manuals.join("、")) : "无") +
-        (grave.weaponBonus ? (" ｜ 遗兵：" + esc(grave.weaponName) + "(+" + grave.weaponBonus + ")") : "") +
+        (grave.weaponBonus > 4 && grave.weaponName ? (" ｜ 遗兵：" + esc(grave.weaponName) + "(+" + grave.weaponBonus + ")") : "") +
         " ｜ 状态：" + (grave.looted ? ("已被" + esc(grave.lootedBy) + "发掘") : "静待后人发掘") + "</div></div>";
 
       var actionHtml = "";
@@ -504,7 +552,6 @@
       LS.State.reincarnatePlayer(heirId);
     },
 
-    // 弹窗3：系统设置、明文 .json 存档下载/导入 + 世界数据简报 + Base64 兼容备份
     openSaveModal: function () {
       var s = LS.State.current;
       var b64 = LS.State.exportSaveBase64();
@@ -515,7 +562,7 @@
         "<div class='card-title'><span>挂机偏好设置</span></div>" +
         "<label style='display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px'>" +
         "<input type='checkbox' " + autoChecked + " onchange='LS.UI.toggleAutoPauseUrgent(this.checked)' />" +
-        "<span>收到【江湖急报】时自动暂停世界时钟</span></label>" +
+        "<span>遇到当面危机/【江湖急报】时自动暂停让我拍板（未勾选时当面危机将按心性与战力伤势当场直决）</span></label>" +
         "</div>" +
         "<div class='card'>" +
         "<div class='card-title'><span>明文 .json 存档文件 (推荐联调复盘使用)</span></div>" +
@@ -548,7 +595,7 @@
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;
-      a.download = "luanshi_v2.1.2_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
+      a.download = "luanshi_v2.1.3_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

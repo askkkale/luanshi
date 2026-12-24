@@ -29,7 +29,7 @@
         if (j.mode === "trade") {
           var canTrade = inMarket || LS.State.getCargoUsed(actor) > 0;
           if (canTrade) {
-            list.push({ meta: j, enabled: stam >= (j.minStam || 0), reason: stam < (j.minStam || 0) ? "体力不足" : (inMarket ? "" : "押货赶赴市集中") });
+            list.push({ meta: j, enabled: stam >= (j.minStam || 0), reason: stam < (j.minStam || 0) ? "体力不足" : (inMarket ? "" : "押货赶赴商埠中") });
           }
           return;
         }
@@ -76,7 +76,6 @@
           this.Commerce.hasProfitableTrade(actor)) {
         return "merchant_run";
       }
-      // v2.1.2 解除 actor.isPlayer 正道硬锁：挂机自动寻活与 NPC 100% 同权，按大五五维与手艺特长加权抽签
       var prof = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : {
         goodBias: 1, evilBias: 1, orderBias: 1, chaosBias: 1, socBias: 1, expBias: 1
       };
@@ -223,7 +222,9 @@
           var dBase = isMasterSm ? LS.State.randInt(110, 205) : LS.State.randInt(45, 82);
           var dPay = Math.round(dBase * warMult);
           LS.State.addWen(actor, dPay);
-          if (actor.isPlayer) LS.State.addLog("normal", style + "你在铁匠铺" + (isMasterSm ? "掌锤精锻百炼兵甲" : "拉风箱挥锤司炉") + "一日，领工钱 " + LS.State.fmtWen(dPay) + "。", dChk.tag);
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", style + "你在铁匠铺" + (isMasterSm ? "掌锤精锻百炼兵甲" : "拉风箱挥锤司炉") + "一日，领工钱 " + LS.State.fmtWen(dPay) + "。", dChk.tag);
+          }
         } else {
           var baseD = dChk.fumble ? 0 : (isMasterSm ? 42 : 18);
           LS.State.addWen(actor, baseD);
@@ -357,7 +358,7 @@
         return;
       }
 
-      // 荒野猎兽采药 / 荒岭刨矿伐薪（v2.1.2 后台 NPC 4日步长守恒）
+      // 荒野猎兽采药 / 荒岭刨矿伐薪（4日步长守恒）
       var isMine = chosenId === "wild_mine";
       var wSk = isMine ? "kance" : "cailie";
       actor.stamina = Math.max(0, actor.stamina - (isMine ? 15 : 12));
@@ -390,7 +391,7 @@
           if (added > 0) {
             LS.State.addLog("normal", style + "荒野无人发薪，你苦干一日" + (!isMine ? "猎得野味果腹并" : "") + "收获实物【" + gMeta.name + " ×" + added + "担】入货担" + bonusRare + "。", wildChk.tag);
           } else {
-            LS.State.addLog("normal", style + (!isMine ? "你猎得野味填饱肚子，但" : "") + "货担已满（" + LS.State.getCargoUsed(actor) + "/" + LS.State.getCargoMax(actor) + "担），请回城镇商行变现！" + bonusRare, wildChk.tag);
+            LS.State.addLog("normal", style + (!isMine ? "你猎得野味填饱肚子，但" : "") + "货担已满（" + LS.State.getCargoUsed(actor) + "/" + LS.State.getCargoMax(actor) + "担），请回五大商埠商行变现！" + bonusRare, wildChk.tag);
           }
         }
       } else {
@@ -401,7 +402,7 @@
       }
     },
 
-    // 第二层：门派本分履职（为本派公库真实创收 55~160 文/日，获功绩 +2~4，按 stepMult 配平月度考勤）
+    // 第二层：门派本分履职（为本派公库真实创收，按擅长权重抽签，拒绝死选第一）
     runFactionDutyStep: function (actor, fac, quota, stepMult) {
       var mult = stepMult || 1;
       var prevDuty = actor.monthDutyDays || 0;
@@ -409,15 +410,14 @@
       actor.stamina = Math.max(0, actor.stamina - 12);
       var bestC = LS.Combat.getBestCombatSkill(actor);
       var specialties = [
-        { id: bestC.id, val: bestC.lv, label: "山门巡防督武" },
-        { id: "cailie", val: actor.skills.cailie.lv, label: "采办粮秣山货" },
-        { id: "duanzao", val: actor.skills.duanzao.lv, label: "武库锻修兵械" },
-        { id: "yishu", val: actor.skills.yishu.lv, label: "药堂炮制丹散" },
-        { id: "shangjia", val: actor.skills.shangjia.lv, label: "堂口核算商账" },
-        { id: "yingzao", val: actor.skills.yingzao.lv, label: "修缮寨墙殿宇" }
+        { id: bestC.id, val: bestC.lv, label: "山门巡防督武", w: Math.pow(Math.max(8, bestC.lv), 1.6) },
+        { id: "cailie", val: actor.skills.cailie.lv, label: "采办粮秣山货", w: Math.pow(Math.max(6, actor.skills.cailie.lv), 1.5) },
+        { id: "duanzao", val: actor.skills.duanzao.lv, label: "武库锻修兵械", w: Math.pow(Math.max(6, actor.skills.duanzao.lv), 1.5) },
+        { id: "yishu", val: actor.skills.yishu.lv, label: "药堂炮制丹散", w: Math.pow(Math.max(6, actor.skills.yishu.lv), 1.5) },
+        { id: "shangjia", val: actor.skills.shangjia.lv, label: "堂口核算商账", w: Math.pow(Math.max(6, actor.skills.shangjia.lv), 1.5) },
+        { id: "yingzao", val: actor.skills.yingzao.lv, label: "修缮寨墙殿宇", w: Math.pow(Math.max(6, actor.skills.yingzao.lv), 1.5) }
       ];
-      specialties.sort(function (a, b) { return b.val - a.val; });
-      var pickSp = specialties[0];
+      var pickSp = this.weightedPick ? this.weightedPick(specialties) : specialties[0];
 
       var dChk = this.rollCheck(actor, pickSp.val + Math.round(actor.attrs.con * 0.35), 46, pickSp.label, 0, { hungerPen: true });
       var rawRev = dChk.ok

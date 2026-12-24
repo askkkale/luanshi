@@ -5,16 +5,16 @@
 
   LS.extend(LS.World, {
     // =========================================================================
-    // 每日食宿、粮价联动、门派公厨扣库与三阶饥饿生理结算
+    // 每日食宿、粮价联动、商埠/官道驿站分层、门派公厨扣库与三阶饥饿生理结算
     // =========================================================================
     getMaxStarveDays: function (actor) {
       var con = (actor && actor.attrs && actor.attrs.con) ? actor.attrs.con : 20;
       return 12 + Math.floor(con / 5);
     },
 
-    calcLodgingCost: function (lodId, x, y, inMarketTown) {
+    calcLodgingCost: function (lodId, x, y, hasInnShelter) {
       var mg = this.getLocalGrainMult(x, y);
-      if (!inMarketTown) {
+      if (!hasInnShelter) {
         return Math.max(6, Math.round(16 * mg));
       }
       var meta = LS.Data.getLodgingMeta(lodId || "inn");
@@ -63,7 +63,6 @@
       var season = this.getSeason();
       var isExtremeWeather = season === "冬" || season === "夏";
 
-      // 0. 日落先统一结算全图 23 处定额实体铺面的东家分红、商税与挂职日例
       if (LS.Industry && LS.Industry.settleDailyIndustries) {
         LS.Industry.settleDailyIndustries();
       }
@@ -77,7 +76,6 @@
           if (!pld || !pld.alive) {
             a.partyLeaderId = null;
           } else if (!pld.prison) {
-            // v2.1.2 修复同队队员“零收入蹭饭”：随队成年队员照常结算个人九品常业收入并留存银票，避免长期吃垮队长
             if (!a.isPlayer && !LS.State.isChild(a) && !a.prison && LS.Industry && LS.Industry.calcNpcDailyOccupationWen) {
               var mateOccWen = LS.Industry.calcNpcDailyOccupationWen(a);
               if (mateOccWen > 0) LS.State.addWen(a, mateOccWen);
@@ -107,12 +105,14 @@
 
         var prevStarve = a.starveDays || 0;
         var t = self.getTerrainAt(a.x, a.y, a.z);
-        var inMarketTown = t.hasMarket && a.z === 0;
+        var inMarketTown = !!(t.hasMarket && a.z === 0);
+        var inPostStation = !!(!inMarketTown && t.hasPostStation && a.z === 0);
+        var hasShelter = inMarketTown || inPostStation;
         var mg = self.getLocalGrainMult(a.x, a.y);
         var cartMeta = LS.Data.getCartMeta(a.cartId || "cart_none");
         var cartWen = cartMeta ? cartMeta.upkeepWen : 0;
 
-        // 0A. 洛州州狱服刑保底：每日官发一碗霉米牢饭（免铜钱、饥饿不恶化，阴湿水牢偶渗寒毒）
+        // 0A. 洛州州狱服刑保底
         if (a.prison) {
           var cleanCell = !!a.prison.bribedEntry;
           a.starveDays = cleanCell ? Math.max(0, prevStarve - 2) : prevStarve;
@@ -127,7 +127,7 @@
           return;
         }
 
-        // 0B. 后台具名 NPC 九品常业身份日收原子结算（解放 4 Tick 行动轮，杜绝行商与名医异常破产）
+        // 0B. 后台具名 NPC 九品常业身份日收原子结算
         if (!a.isPlayer && LS.Industry && LS.Industry.calcNpcDailyOccupationWen) {
           var occWen = LS.Industry.calcNpcDailyOccupationWen(a);
           if (occWen > 0) {
@@ -142,7 +142,7 @@
           }
         }
 
-        // 0C. 量入为出：四方行商差旅固定住通铺防算亏罢工；总资产跌破 10 日客栈上房开销时自动退房降回通铺
+        // 0C. 量入为出
         if (!a.isPlayer && a.roleTag === "四方行商") {
           a.lodging = "inn";
         } else if (a.lodging === "deluxe") {
@@ -176,7 +176,7 @@
           return;
         }
 
-        // 2. 荒野山野采猎果腹（v2.1.2 后台4日轮询步长守恒：覆盖至 wildForagedUntilTick）
+        // 2. 荒野山野采猎果腹
         if ((a.wildForagedUntilTick || a.wildForagedTick || 0) >= s.tick) {
           if (cartWen > 0) LS.State.payWen(a, cartWen, true);
           a.starveDays = Math.max(0, prevStarve - 1);
@@ -191,7 +191,7 @@
           return;
         }
 
-        // 3. 门派驻地公厨管饭（实扣本派公库 12文 × 当地粮价倍率）
+        // 3. 门派驻地公厨管饭
         if (a.factionId) {
           var fac = LS.State.getFaction(a.factionId);
           if (fac && a.x === fac.x && a.y === fac.y) {
@@ -211,20 +211,23 @@
           }
         }
 
-        // 4. 个人（及同道全队共锅）结算食宿（v2.1.2 优先扣随身铜钱，不足时自动划扣钱庄银票，消灭揣银票荒野蠢死）
+        // 4. 个人（及同道全队共锅）结算食宿（商埠支持上房/通铺/破庙，官道驿站支持通铺歇脚/露宿，荒野仅干粮露宿）
         var followers = LS.State.getPartyMembers(a, false);
         var adultFollowers = followers.filter(function (f) { return !LS.State.isChild(f); });
         var childFollowers = followers.filter(function (f) { return LS.State.isChild(f); });
         var partyMult = 1 + adultFollowers.length + childFollowers.length * 0.5;
 
         var tierOrder = ["camp"];
-        if (inMarketTown && !a.seekingLivelihood) {
-          if (a.lodging === "deluxe") tierOrder = ["deluxe", "inn", "camp"];
-          else if (a.lodging === "inn") tierOrder = ["inn", "camp"];
+        if (!a.seekingLivelihood) {
+          if (inMarketTown) {
+            if (a.lodging === "deluxe") tierOrder = ["deluxe", "inn", "camp"];
+            else if (a.lodging === "inn") tierOrder = ["inn", "camp"];
+          } else if (inPostStation) {
+            if (a.lodging === "deluxe" || a.lodging === "inn") tierOrder = ["inn", "camp"];
+          }
         }
 
-        // 队长手头紧时，非雇佣成年同道自动掏份子钱共担伙食
-        var singleCampShare = self.calcLodgingCost("camp", a.x, a.y, inMarketTown);
+        var singleCampShare = self.calcLodgingCost("camp", a.x, a.y, hasShelter);
         if (adultFollowers.length > 0 && LS.State.getTotalWen(a) < singleCampShare * partyMult * 3) {
           adultFollowers.forEach(function (fm) {
             if ((fm.partyWageWen || 0) <= 0 && LS.State.getTotalWen(fm) >= singleCampShare * 2) {
@@ -240,7 +243,7 @@
         var totalAssetsNow = LS.State.getTotalWen(a);
         for (var ti = 0; ti < tierOrder.length; ti++) {
           var tid = tierOrder[ti];
-          var fc = Math.round(self.calcLodgingCost(tid, a.x, a.y, inMarketTown) * partyMult);
+          var fc = Math.round(self.calcLodgingCost(tid, a.x, a.y, hasShelter) * partyMult);
           var needTotal = tid === "camp" ? fc : (fc + cartWen);
           if (totalAssetsNow >= needTotal) {
             chosenTier = tid;
@@ -276,7 +279,7 @@
           });
 
           if (a.isPlayer) {
-            var tierLabel = !inMarketTown ? "行旅干粮折耗" : usedMeta.name;
+            var tierLabel = !hasShelter ? "行旅干粮折耗" : (inPostStation && chosenTier === "inn" ? "官驿通铺歇脚" : usedMeta.name);
             if (inMarketTown && chosenTier !== a.lodging) {
               tierLabel += a.seekingLivelihood ? "(谋生节流)" : "(余钱降级)";
             }
@@ -286,7 +289,7 @@
               " (粮价" + mg.toFixed(2) + "x" + (a.starveDays > 0 ? ("·余饥" + a.starveDays + "日") : "") + ")" + passiveSuffix;
           }
 
-          if ((chosenTier === "camp" || !inMarketTown) && (isExtremeWeather || t.id === "water") && Math.random() < 0.09) {
+          if ((chosenTier === "camp" || !hasShelter) && (isExtremeWeather || t.id === "water") && Math.random() < 0.09) {
             a.poisons.cold = LS.State.clamp((a.poisons.cold || 0) + 2, 0, 100);
             if (a.isPlayer && Math.random() < 0.4) {
               LS.State.addLog("normal", "夜宿破庙荒野寒暑侵衣，骨节隐隐发凉（寒毒 +2）。");
@@ -299,8 +302,7 @@
             });
           }
         } else {
-          // 5. 真穷光蛋（现钱+银票均买不起全额糙食）：检查是否够买「半份杂糠饼」吊命缓冲
-          var minFoodPrice = self.calcLodgingCost("camp", a.x, a.y, inMarketTown);
+          var minFoodPrice = self.calcLodgingCost("camp", a.x, a.y, hasShelter);
           var needCampCost = Math.round(minFoodPrice * partyMult);
           var halfCost = Math.max(10, Math.ceil(needCampCost * 0.5));
           var curCash = LS.State.getTotalWen(a);

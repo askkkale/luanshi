@@ -4,40 +4,40 @@
   LS.World = LS.World || {};
   LS.Events = LS.Events || {};
 
-  // 1. 商行物理库存供需与弹性价格引擎（挂载于 LS.World）
+  // 1. v2.1.3 五大商埠物理库存供需与「民户规模 + 四季波动」弹性价格引擎（彻底消灭 80 野市集与常数锁死）
   LS.extend(LS.World, {
+    getMarketHubCoords: function () {
+      var list = [];
+      var keys = LS.Data.MARKET_HUBS || ["0,0", "4,3", "3,-3", "-4,4", "2,0"];
+      for (var i = 0; i < keys.length; i++) {
+        var parts = keys[i].split(",");
+        list.push({ x: Number(parts[0]), y: Number(parts[1]), key: keys[i] });
+      }
+      return list;
+    },
+
     isGoodOriginAt: function (x, y, gMeta) {
       if (!gMeta) return false;
       var coordKey = x + "," + y;
-      if (gMeta.originCoords && gMeta.originCoords.indexOf(coordKey) !== -1) return true;
-      var t = this.getTerrainAt(x, y, 0);
-      if (gMeta.originTerrains && gMeta.originTerrains.indexOf(t.id) !== -1) return true;
+      return !!(gMeta.originCoords && gMeta.originCoords.indexOf(coordKey) !== -1);
+    },
 
-      var nearWater = false, nearMountain = false, nearWild = false;
-      for (var dx = -1; dx <= 1; dx++) {
-        for (var dy = -1; dy <= 1; dy++) {
-          if (x + dx < -6 || x + dx > 6 || y + dy < -6 || y + dy > 6) continue;
-          var nt = this.getTerrainAt(x + dx, y + dy, 0).id;
-          if (nt === "water") nearWater = true;
-          if (nt === "mountain") nearMountain = true;
-          if (nt === "wild") nearWild = true;
-        }
-      }
-      if (gMeta.id === "g_salt" && nearWater) return true;
-      if (gMeta.id === "g_iron" && nearMountain && t.id !== "border") return true;
-      if (gMeta.id === "g_herb" && nearMountain && t.id !== "town") return true;
-      if (gMeta.id === "g_fur" && nearWild && t.id === "road") return true;
-      return false;
+    getCityPopScale: function (x, y) {
+      var key = x + "," + y;
+      var lm = LS.Data.LANDMARKS && LS.Data.LANDMARKS[key];
+      var baseH = (lm && lm.baseHouseholds) ? lm.baseHouseholds : 320;
+      var nd = this.getSparseNode(x, y, 0, false);
+      var curH = (nd && nd.households !== undefined) ? nd.households : baseH;
+      return LS.State.clamp(curH / 420, 0.52, 2.35);
     },
 
     getTargetStock: function (x, y, goodId) {
       var gMeta = LS.Data.getGoodMeta(goodId);
-      if (this.isGoodOriginAt(x, y, gMeta)) return 80;
-      var lm = LS.Data.LANDMARKS && LS.Data.LANDMARKS[x + "," + y];
-      var t = this.getTerrainAt(x, y, 0);
-      // v2.1.2 扩容消费大城目标仓容，减缓单车倾销滑点跳水，恢复跨城商队运粮利润
-      if ((lm && lm.isMajorConsumer) || t.id === "town") return 52;
-      return 44;
+      var popScale = this.getCityPopScale(x, y);
+      if (this.isGoodOriginAt(x, y, gMeta)) {
+        return Math.round(58 + 26 * popScale);
+      }
+      return Math.round(30 + 28 * popScale);
     },
 
     calcGoodMultiplier: function (stock, targetStock) {
@@ -59,6 +59,11 @@
 
     ensureMarketNode: function (x, y) {
       var self = this;
+      if (!this.isMarketHubAt(x, y)) {
+        var near = this.findNearestMarket(x, y);
+        x = near.x;
+        y = near.y;
+      }
       var node = this.getSparseNode(x, y, 0, true);
       if (node.stockMonth !== undefined) delete node.stockMonth;
       var dis = this.getDisasterAt(x, y);
@@ -69,8 +74,8 @@
         if (node.marketStock[g.id] === undefined || node.marketStock[g.id] === null) {
           var target = self.getTargetStock(x, y, g.id);
           var isOrig = self.isGoodOriginAt(x, y, g);
-          var ratio = (dis && g.spikeDis.indexOf(dis.id) !== -1) ? 0.25 : (isOrig ? 1.15 : 0.95);
-          var jitter = (self.coordHash(x + g.baseWen, y, 13) % 7) - 3;
+          var ratio = (dis && g.spikeDis.indexOf(dis.id) !== -1) ? 0.28 : (isOrig ? 1.28 : 0.78);
+          var jitter = (self.coordHash(x + g.baseWen, y, 13) % 9) - 4;
           node.marketStock[g.id] = LS.State.clamp(Math.round(target * ratio + jitter), 2, Math.round(target * 2.2));
         }
       });
@@ -78,17 +83,16 @@
     },
 
     findNearestMarket: function (x, y) {
-      if (this.getTerrainAt(x, y, 0).hasMarket) {
+      if (this.isMarketHubAt(x, y)) {
         return { x: x, y: y, dist: 0 };
       }
+      var hubs = this.getMarketHubCoords();
       var best = { x: 0, y: 0, dist: 999 };
-      for (var cx = -6; cx <= 6; cx++) {
-        for (var cy = -6; cy <= 6; cy++) {
-          if (!this.getTerrainAt(cx, cy, 0).hasMarket) continue;
-          var d = Math.abs(cx - x) + Math.abs(cy - y);
-          if (d < best.dist) {
-            best = { x: cx, y: cy, dist: d };
-          }
+      for (var i = 0; i < hubs.length; i++) {
+        var h = hubs[i];
+        var d = Math.abs(h.x - x) + Math.abs(h.y - y);
+        if (d < best.dist) {
+          best = { x: h.x, y: h.y, dist: d };
         }
       }
       return best;
@@ -109,47 +113,67 @@
 
     tickMarketStocksDaily: function () {
       var self = this;
-      for (var cx = -6; cx <= 6; cx++) {
-        for (var cy = -6; cy <= 6; cy++) {
-          if (!this.getTerrainAt(cx, cy, 0).hasMarket) continue;
-          var nd = this.ensureMarketNode(cx, cy);
-          var dis = this.getDisasterAt(cx, cy);
-          LS.Data.GOODS.forEach(function (g) {
-            var target = Math.max(1, self.getTargetStock(cx, cy, g.id));
-            var cur = Number(nd.marketStock[g.id]);
-            if (isNaN(cur)) cur = target;
-            var R = cur / target;
-            var isOrig = self.isGoodOriginAt(cx, cy, g);
-            var prod, cons;
+      var hubs = this.getMarketHubCoords();
+      var season = this.getSeason();
 
-            if (isOrig) {
-              prod = 2.2 - LS.State.clamp((R - 1.18) * 4.2, 0, 1.65);
-              cons = 0.55;
-            } else {
-              var lmCur = LS.Data.LANDMARKS && LS.Data.LANDMARKS[cx + "," + cy];
-              var isMajor = !!(lmCur && lmCur.isMajorConsumer);
-              var ruralSupply = LS.State.clamp((0.95 - R) * 1.32 + (R < 0.72 ? (0.72 - R) * 2.2 : 0), 0, 1.05);
-              prod = (isMajor ? 0.50 : 0.58) + ruralSupply;
-              cons = isMajor ? 1.46 : 1.28;
+      for (var hi = 0; hi < hubs.length; hi++) {
+        var cx = hubs[hi].x;
+        var cy = hubs[hi].y;
+        var nd = this.ensureMarketNode(cx, cy);
+        var dis = this.getDisasterAt(cx, cy);
+        var popScale = this.getCityPopScale(cx, cy);
+
+        LS.Data.GOODS.forEach(function (g) {
+          var target = Math.max(1, self.getTargetStock(cx, cy, g.id));
+          var cur = Number(nd.marketStock[g.id]);
+          if (isNaN(cur)) cur = target;
+          var R = cur / target;
+          var isOrig = self.isGoodOriginAt(cx, cy, g);
+          var prod, cons;
+
+          var seasonProdM = 1.0;
+          var seasonConsM = 1.0;
+          if (g.id === "g_grain") {
+            if (season === "秋") seasonProdM = 1.32;
+            else if (season === "冬") { seasonProdM = 0.82; seasonConsM = 1.12; }
+          } else if (g.id === "g_fur" || g.id === "g_liquor") {
+            if (season === "冬") seasonConsM = 1.34;
+            else if (season === "夏" && g.id === "g_fur") seasonConsM = 0.78;
+          } else if (g.id === "g_herb") {
+            if (season === "春" || season === "夏") seasonConsM = 1.22;
+            if (season === "夏") seasonProdM = 1.15;
+          } else if (g.id === "g_salt" && season === "冬") {
+            seasonConsM = 1.15;
+          }
+
+          if (isOrig) {
+            prod = (2.45 - LS.State.clamp((R - 1.22) * 3.8, 0, 1.85)) * seasonProdM;
+            cons = (0.38 + 0.32 * popScale) * seasonConsM;
+          } else {
+            var ruralSupply = LS.State.clamp((0.88 - R) * 1.45 + (R < 0.62 ? (0.62 - R) * 2.4 : 0), 0, 1.35);
+            prod = (0.32 + ruralSupply) * seasonProdM;
+            cons = (0.68 + 0.66 * popScale) * seasonConsM;
+          }
+
+          if (dis) {
+            if (dis.id === "famine" && g.id === "g_grain") {
+              prod = 0;
+              cons *= 1.85;
+            } else if (dis.id === "war" && (g.id === "g_iron" || g.id === "g_herb")) {
+              prod *= 0.5;
+              cons *= 1.8;
+            } else if (dis.id === "plague" && g.id === "g_herb") {
+              prod *= 0.5;
+              cons *= 2.0;
+            } else if (dis.id === "blizzard" && (g.id === "g_fur" || g.id === "g_liquor" || g.id === "g_salt")) {
+              prod *= 0.65;
+              cons *= 1.65;
             }
+          }
 
-            if (dis) {
-              if (dis.id === "famine" && g.id === "g_grain") {
-                prod = 0;
-                cons *= 1.8;
-              } else if (dis.id === "war" && (g.id === "g_iron" || g.id === "g_herb")) {
-                prod *= 0.5;
-                cons *= 1.8;
-              } else if (dis.id === "plague" && g.id === "g_herb") {
-                prod *= 0.5;
-                cons *= 2.0;
-              }
-            }
-
-            var next = LS.State.clamp(cur + prod - cons, 0, target * 2.2);
-            nd.marketStock[g.id] = Math.round(next * 100) / 100;
-          });
-        }
+          var next = LS.State.clamp(cur + prod - cons, 0, target * 2.2);
+          nd.marketStock[g.id] = Math.round(next * 100) / 100;
+        });
       }
     },
 
@@ -175,11 +199,11 @@
         } else if (mult >= 1.18) {
           tag = "存货紧俏";
           tagCls = "tag-gold";
-        } else if (mult <= 0.72) {
-          tag = isOrig ? "产地积压" : "货满价平";
+        } else if (mult <= 0.78) {
+          tag = isOrig ? "产地丰盈" : "货满价平";
           tagCls = "tag-green";
         } else if (isOrig) {
-          tag = "本地特产";
+          tag = "本埠特产";
           tagCls = "tag-green";
         }
 
@@ -201,7 +225,7 @@
     }
   });
 
-  // 2. 四方商行逐件滑点买卖、车马钱庄银票与防亏跑商 AI（挂载于 LS.Events.Commerce）
+  // 2. 四方商行逐件滑点买卖、车马钱庄银票与五大商埠跑商 AI
   LS.Events.Commerce = LS.Events.Commerce || {};
   LS.extend(LS.Events.Commerce, {
     simulateBuy: function (x, y, goodId, maxQty, maxBudgetWen) {
@@ -248,7 +272,7 @@
     buyGood: function (actor, goodId, qty, silent) {
       var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
       if (!t.hasMarket || actor.z < 0) {
-        if (actor.isPlayer && !silent) LS.State.addLog("normal", "此处并非地表坊市商行，无法进购大宗货殖。");
+        if (actor.isPlayer && !silent) LS.State.addLog("normal", "此处并非五大商埠大宗商行，无法进购货殖。");
         return false;
       }
       var gMeta = LS.Data.getGoodMeta(goodId);
@@ -303,7 +327,7 @@
     sellGood: function (actor, goodId, qty, silent) {
       var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
       if (!t.hasMarket || actor.z < 0) {
-        if (actor.isPlayer && !silent) LS.State.addLog("normal", "须返回有坊市商行的城镇驿道方可抛售大宗货物。");
+        if (actor.isPlayer && !silent) LS.State.addLog("normal", "须前往五大商埠（洛州/万金/南津/朔风/赤砂）商行方可抛售大宗货物。");
         return false;
       }
       var entry = actor.cargo && actor.cargo[goodId];
@@ -421,32 +445,32 @@
       if (spendable < 80) return null;
 
       var self = this;
+      var hubs = LS.World.getMarketHubCoords();
       var bestPlan = null;
 
       LS.Data.GOODS.forEach(function (g) {
         var buySim = self.simulateBuy(actor.x, actor.y, g.id, freeCap, spendable);
         if (buySim.qty <= 0) return;
 
-        for (var cx = -6; cx <= 6; cx++) {
-          for (var cy = -6; cy <= 6; cy++) {
-            if (cx === actor.x && cy === actor.y) continue;
-            if (!LS.World.getTerrainAt(cx, cy, 0).hasMarket) continue;
-            var dist = Math.max(Math.abs(cx - actor.x), Math.abs(cy - actor.y));
-            var sellSim = self.simulateSell(cx, cy, g.id, buySim.qty);
-            var tollEst = (cx === 0 && cy === 0 && actor.factionId !== "gov_luozhou") ? (15 + buySim.qty * 8) : 0;
-            var tripExpense = Math.ceil(dist * 1.2) * dailyTravelCost + tollEst;
-            var netProfit = sellSim.totalRev - buySim.totalCost - tripExpense;
-            var minWorth = Math.max(25, buySim.qty * 6);
+        for (var hi = 0; hi < hubs.length; hi++) {
+          var cx = hubs[hi].x;
+          var cy = hubs[hi].y;
+          if (cx === actor.x && cy === actor.y) continue;
+          var dist = Math.max(Math.abs(cx - actor.x), Math.abs(cy - actor.y));
+          var sellSim = self.simulateSell(cx, cy, g.id, buySim.qty);
+          var tollEst = (cx === 0 && cy === 0 && actor.factionId !== "gov_luozhou") ? (15 + buySim.qty * 8) : 0;
+          var tripExpense = Math.ceil(dist * 1.15) * dailyTravelCost + tollEst;
+          var netProfit = sellSim.totalRev - buySim.totalCost - tripExpense;
+          var minWorth = Math.max(22, buySim.qty * 5);
 
-            if (netProfit >= minWorth && (!bestPlan || netProfit > bestPlan.netProfit)) {
-              bestPlan = {
-                goodId: g.id,
-                qty: buySim.qty,
-                destX: cx,
-                destY: cy,
-                netProfit: netProfit
-              };
-            }
+          if (netProfit >= minWorth && (!bestPlan || netProfit > bestPlan.netProfit)) {
+            bestPlan = {
+              goodId: g.id,
+              qty: buySim.qty,
+              destX: cx,
+              destY: cy,
+              netProfit: netProfit
+            };
           }
         }
       });
@@ -467,33 +491,33 @@
       if (spendable < 120) return null;
 
       var self = this;
+      var hubs = LS.World.getMarketHubCoords();
       var bestSrc = null;
-      for (var sx = -6; sx <= 6; sx++) {
-        for (var sy = -6; sy <= 6; sy++) {
-          if (sx === actor.x && sy === actor.y && actor.z === 0) continue;
-          if (!LS.World.getTerrainAt(sx, sy, 0).hasMarket) continue;
-          var distToSrc = Math.max(Math.abs(sx - actor.x), Math.abs(sy - actor.y));
-          LS.Data.GOODS.forEach(function (g) {
-            var buySim = self.simulateBuy(sx, sy, g.id, freeCap, spendable);
-            if (buySim.qty <= 0) return;
-            for (var dx = -6; dx <= 6; dx++) {
-              for (var dy = -6; dy <= 6; dy++) {
-                if (dx === sx && dy === sy) continue;
-                if (!LS.World.getTerrainAt(dx, dy, 0).hasMarket) continue;
-                var distSell = Math.max(Math.abs(dx - sx), Math.abs(dy - sy));
-                var sellSim = self.simulateSell(dx, dy, g.id, buySim.qty);
-                var tollEst = (dx === 0 && dy === 0 && actor.factionId !== "gov_luozhou") ? (15 + buySim.qty * 8) : 0;
-                var totalTripCost = Math.ceil((distToSrc + distSell) * 1.15) * dailyTravelCost + tollEst;
-                var netProfit = sellSim.totalRev - buySim.totalCost - totalTripCost;
-                var grainBonus = (g.id === "g_grain" && LS.World.getLocalGrainMult(dx, dy) >= 1.32) ? 65 : 0;
-                var score = netProfit + grainBonus;
-                if (netProfit >= Math.max(22, buySim.qty * 5) && (!bestSrc || score > bestSrc.score)) {
-                  bestSrc = { sx: sx, sy: sy, goodId: g.id, destX: dx, destY: dy, netProfit: netProfit, score: score };
-                }
-              }
+
+      for (var si = 0; si < hubs.length; si++) {
+        var sx = hubs[si].x;
+        var sy = hubs[si].y;
+        if (sx === actor.x && sy === actor.y && actor.z === 0) continue;
+        var distToSrc = Math.max(Math.abs(sx - actor.x), Math.abs(sy - actor.y));
+        LS.Data.GOODS.forEach(function (g) {
+          var buySim = self.simulateBuy(sx, sy, g.id, freeCap, spendable);
+          if (buySim.qty <= 0) return;
+          for (var di = 0; di < hubs.length; di++) {
+            var dx = hubs[di].x;
+            var dy = hubs[di].y;
+            if (dx === sx && dy === sy) continue;
+            var distSell = Math.max(Math.abs(dx - sx), Math.abs(dy - sy));
+            var sellSim = self.simulateSell(dx, dy, g.id, buySim.qty);
+            var tollEst = (dx === 0 && dy === 0 && actor.factionId !== "gov_luozhou") ? (15 + buySim.qty * 8) : 0;
+            var totalTripCost = Math.ceil((distToSrc + distSell) * 1.12) * dailyTravelCost + tollEst;
+            var netProfit = sellSim.totalRev - buySim.totalCost - totalTripCost;
+            var grainBonus = (g.id === "g_grain" && LS.World.getLocalGrainMult(dx, dy) >= 1.32) ? 65 : 0;
+            var score = netProfit + grainBonus;
+            if (netProfit >= Math.max(20, buySim.qty * 5) && (!bestSrc || score > bestSrc.score)) {
+              bestSrc = { sx: sx, sy: sy, goodId: g.id, destX: dx, destY: dy, netProfit: netProfit, score: score };
             }
-          });
-        }
+          }
+        });
       }
       return bestSrc;
     },
@@ -520,6 +544,7 @@
       if (!actor.isPlayer && isCaravan) actor.lodging = "inn";
       var cartMeta = LS.Data.getCartMeta(actor.cartId || "cart_none");
       var dailyTravelCost = LS.World.calcLodgingCost(isCaravan ? "inn" : (actor.lodging || "inn"), actor.x, actor.y, true) + (cartMeta ? cartMeta.upkeepWen : 0);
+      var hubs = LS.World.getMarketHubCoords();
 
       if (LS.State.getCargoUsed(actor) > 0) {
         var cargoIds = Object.keys(actor.cargo);
@@ -527,16 +552,15 @@
         var entry = actor.cargo[mainGid];
 
         var bestDest = null;
-        for (var cx = -6; cx <= 6; cx++) {
-          for (var cy = -6; cy <= 6; cy++) {
-            if (!LS.World.getTerrainAt(cx, cy, 0).hasMarket) continue;
-            var dist = Math.max(Math.abs(cx - actor.x), Math.abs(cy - actor.y));
-            var simS = self.simulateSell(cx, cy, mainGid, entry.qty);
-            var toll = (dist > 0 && cx === 0 && cy === 0 && actor.factionId !== "gov_luozhou") ? (15 + entry.qty * 8) : 0;
-            var netVal = simS.totalRev - dist * dailyTravelCost - toll;
-            if (!bestDest || netVal > bestDest.netVal) {
-              bestDest = { x: cx, y: cy, dist: dist, netVal: netVal, rawRev: simS.totalRev };
-            }
+        for (var hi = 0; hi < hubs.length; hi++) {
+          var cx = hubs[hi].x;
+          var cy = hubs[hi].y;
+          var dist = Math.max(Math.abs(cx - actor.x), Math.abs(cy - actor.y));
+          var simS = self.simulateSell(cx, cy, mainGid, entry.qty);
+          var toll = (dist > 0 && cx === 0 && cy === 0 && actor.factionId !== "gov_luozhou") ? (15 + entry.qty * 8) : 0;
+          var netVal = simS.totalRev - dist * dailyTravelCost - toll;
+          if (!bestDest || netVal > bestDest.netVal) {
+            bestDest = { x: cx, y: cy, dist: dist, netVal: netVal, rawRev: simS.totalRev };
           }
         }
 
@@ -581,12 +605,11 @@
       }
 
       if (inMarket && actor.isPlayer && (actor.jobId === "merchant_run" || actor.jobId === "auto_merchant") && LS.State.current.tick % 4 === 0) {
-        LS.State.addLog("normal", "【商路平抑】眼下四方市集货殖库存充裕，差价不足抵扣车马食宿与商税，今日暂歇跑商改做本地活计。");
+        LS.State.addLog("normal", "【商路平抑】眼下五大商埠货殖库存充裕，差价不足抵扣车马食宿与商税，今日暂歇跑商改做本地活计。");
       }
       return false;
     },
 
-    // v2.1.0 四方行商每日步进 1 格（修复旧版 4 日挪 1 格导致的 60 天天价路费断链）
     stepMerchantDailyTravel: function (npc) {
       if (!npc || !npc.alive || npc.isPlayer || npc.prison || npc.cangue || (npc.cangueDays || 0) > 0) return false;
       if ((npc.stamina || 0) < 12) return false;
@@ -595,6 +618,10 @@
         return this.runAutoTradeStep(npc);
       }
       if (npc.merchantTargetSrc) {
+        if (!LS.World.isMarketHubAt(npc.merchantTargetSrc.x, npc.merchantTargetSrc.y)) {
+          npc.merchantTargetSrc = null;
+          return this.runAutoTradeStep(npc);
+        }
         if (npc.x === npc.merchantTargetSrc.x && npc.y === npc.merchantTargetSrc.y && npc.z === 0) {
           npc.merchantTargetSrc = null;
           return this.runAutoTradeStep(npc);

@@ -2,12 +2,11 @@
   "use strict";
 
   // ===========================================================================
-  // v2.1.0 双轨身份常业账本 & 城镇定额实体产业系统（受聘挂职 / 置契收租 / 继承与罚没入拍）
+  // 双轨身份常业账本 & 五大商埠 23 处定额实体产业系统
   // ===========================================================================
   LS.Industry = LS.Industry || {};
 
   LS.extend(LS.Industry, {
-    // 1. 推导后台具名 NPC 的九品常业身份（玩家不走固定常业补贴，走主动零工/受聘挂职/置契东家）
     deriveNpcOccupation: function (actor) {
       if (!actor || actor.isPlayer) return "vagabond";
       if (LS.State.isChild(actor)) return "child";
@@ -50,7 +49,6 @@
       return "laborer";
     },
 
-    // 2. 计算指定坐标所属城池的民户景气系数 (0.42 ~ 1.40)
     getCityProsperityMult: function (x, y) {
       var mkt = (LS.World && LS.World.findNearestMarket) ? LS.World.findNearestMarket(x, y) : { x: 0, y: 0 };
       var key = mkt.x + "," + mkt.y;
@@ -65,7 +63,7 @@
       return Math.round(LS.State.clamp(popRatio * secRatio, 0.42, 1.40) * 100) / 100;
     },
 
-    // 3. 计算后台普通 NPC 每日日落常业收入（与食宿原子配平）
+    // v2.1.3 修复外州九派过境游侠（无本土 factionId 但有 outsideSect）日收乘 0 导致断粮挨饿的问题
     calcNpcDailyOccupationWen: function (npc) {
       if (!npc || !npc.alive || npc.isPlayer || LS.State.isChild(npc)) return 0;
       npc.occupationId = this.deriveNpcOccupation(npc);
@@ -77,7 +75,6 @@
 
       var base = occ.baseWen;
       if (Array.isArray(npc.estates) && npc.estates.length > 0 && occ.id === "master_artisan") {
-        // 已持有实体老字号铺面分红的名家，仅保留 38% 个人挂号润笔费，避免与铺面净利重复叠算
         base = Math.round(base * 0.38);
       }
 
@@ -88,21 +85,17 @@
 
       var dutyMult = 1.0;
       if (occ.industryKind === "trade") {
-        // 四方行商沿途捎带民间书信零货保底脚力钱，在途不折减
         dutyMult = 1.0;
       } else if (occ.industryKind === "sect") {
         var fac = LS.State.getFaction(npc.factionId);
         if (!fac) {
-          dutyMult = 0;
+          dutyMult = npc.outsideSect ? (inMarket ? 0.85 : 0.60) : 0;
         } else if (npc.x === fac.x && npc.y === fac.y) {
-          // 在驻地已有公厨免费管饱，仅发微薄日常香火/营伍零用
           dutyMult = 0.28;
         } else {
-          // 奉命在外游历巡查，按阶层支用常例应对客栈开销
           dutyMult = 0.78;
         }
       } else {
-        // 市井苦力、匠师、名医：在城镇坊市正常坐馆拿全额，流落荒野地底仅余两成五挂名份子钱
         dutyMult = inMarket ? 1.0 : 0.25;
       }
 
@@ -126,15 +119,12 @@
       return Math.max(0, Math.round(base * prosperity * disMult * dutyMult));
     },
 
-    // 4. 初始化或修复全图 23 处城镇定额实体产业槽位（60% 老字号 NPC 绑定 / 40% 官牙挂牌）
     initWorldIndustries: function (worldState) {
       var s = worldState || LS.State.current;
       if (!s) return;
       if (!Array.isArray(s.industries)) s.industries = [];
       if (!Array.isArray(s.rumors)) s.rumors = [];
-      if (!s.stats) {
-        s.stats = { flogCount: 0, cangueCount: 0, arrestCount: 0, embezzlementCount: 0, breakoutCount: 0, raidCount: 0, killCount: 0 };
-      }
+      if (s.stats !== undefined) delete s.stats;
 
       var existingMap = {};
       s.industries.forEach(function (ind) {
@@ -183,7 +173,6 @@
 
       if (isFresh && Array.isArray(s.npcs)) {
         this._bindInitialOldBrandOwners(s);
-        // 为部分营业中的老字号配 1 名驻店护院/伙计（至少留 1 个空席供玩家受聘挂职）
         var usedStaff = {};
         s.industries.forEach(function (ind) {
           if (!ind.ownerId || ind.staffIds.length >= 1) return;
@@ -279,10 +268,11 @@
           ind.ownerName = ind.inAuction ? "官府罚没待拍" : "官府牙行";
         }
 
+        // v2.1.3 现役门派/官府人员（!st.factionId 除外）不得兼职私人铺面雇工（个人东家红契保留）
         var cleanStaff = [];
         (ind.staffIds || []).forEach(function (sid) {
           var st = actorMap[sid];
-          if (st && st.alive && st.id !== ind.ownerId && cleanStaff.indexOf(sid) === -1 && !validStaffSlot[sid]) {
+          if (st && st.alive && !st.factionId && st.id !== ind.ownerId && cleanStaff.indexOf(sid) === -1 && !validStaffSlot[sid]) {
             cleanStaff.push(sid);
             validStaffSlot[sid] = ind.id;
             st.jobSlotId = ind.id;
@@ -318,7 +308,6 @@
       });
     },
 
-    // 找同城铺面在场的护院武师与东家（供第二批属地自保抓贼调用）
     getActiveShopDefendersAt: function (x, y, z) {
       if (z !== 0) return [];
       var inds = this.getIndustriesAt(x, y);
@@ -339,7 +328,6 @@
       return guards;
     },
 
-    // 5. 核算单间实体铺面当日经营净利与官府商税
     calcEstateDailyNetWen: function (ind) {
       var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
       var prosperity = this.getCityProsperityMult(ind.x, ind.y);
@@ -401,7 +389,6 @@
       return Math.round((base + bonus) * disMult);
     },
 
-    // 预估角色今日日落可稳拿的挂职/地契/常业进项（防挂机练武误坠谋生层）
     getExpectedDailyPassiveWen: function (actor) {
       if (!actor || !actor.alive || actor.prison || (actor.cangueDays || 0) > 0) return 0;
       var sum = 0;
@@ -426,7 +413,6 @@
       return sum;
     },
 
-    // 判断角色今日是否处于「受聘挂职在岗当值」状态（挂机练武读书效率按 0.78x 结算）
     isWorkingRetainerToday: function (actor) {
       if (!actor || !actor.alive || !actor.jobSlotId || actor.prison || (actor.cangueDays || 0) > 0 || actor.travel) return false;
       var ind = this.getIndustryById(actor.jobSlotId);
@@ -434,7 +420,6 @@
       return actor.x === ind.x && actor.y === ind.y && actor.z === 0;
     },
 
-    // 6. 每日日落结算全图 23 处铺面东家分红、官府商税与挂职日例
     settleDailyIndustries: function () {
       var self = this;
       var s = LS.State.current;
@@ -451,7 +436,6 @@
       var gov = LS.State.getFaction("gov_luozhou");
 
       s.industries.forEach(function (ind) {
-        // 结算东家分红
         if (ind.ownerId) {
           var owner = LS.State.findActor(ind.ownerId);
           if (!owner || !owner.alive) {
@@ -469,7 +453,6 @@
             }
             owner._todayEstateWen = (owner._todayEstateWen || 0) + res.netWen;
 
-            // 铁坊东家免费养护随身兵甲微损；酒肆东家每旬获坊间耳目风声
             if (ind.type === "smithy" && !owner.prison) {
               owner.weaponDur = Math.min(100, (owner.weaponDur || 100) + 2);
               owner.armorDur = Math.min(100, (owner.armorDur || 100) + 2);
@@ -479,12 +462,14 @@
           }
         }
 
-        // 结算受聘挂职日例
         var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
         var keptStaff = [];
         (ind.staffIds || []).forEach(function (sid) {
           var st = LS.State.findActor(sid);
-          if (!st || !st.alive || st.id === ind.ownerId) return;
+          if (!st || !st.alive || st.id === ind.ownerId || st.factionId) {
+            if (st && st.jobSlotId === ind.id) st.jobSlotId = null;
+            return;
+          }
           if (st.prison || (st.bounty || 0) >= 12) {
             st.jobSlotId = null;
             if (st.isPlayer) {
@@ -519,9 +504,9 @@
       });
     },
 
-    // 7. 玩家/NPC 受聘挂职、辞职、置契认购与生死继承/充公入拍
     checkStaffEligibility: function (actor, ind) {
       if (!actor || !actor.alive || !ind) return { ok: false, reason: "铺面不存在" };
+      if (actor.factionId) return { ok: false, reason: "已有宗门或官职在身，不便受雇私人字号" };
       if (actor.prison || (actor.cangueDays || 0) > 0) return { ok: false, reason: "戴罪受刑之身" };
       if ((actor.bounty || 0) >= 3) return { ok: false, reason: "海捕通缉在身，铺面不敢收留" };
       if (Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1) return { ok: false, reason: "面上刺有罪印，正经字号拒聘" };
@@ -637,7 +622,8 @@
         LS.State.addLog(
           "important",
           "【置契当东家】你斥资 " + LS.State.fmtWen(costWen) + " 自官牙盘下" + ind.cityName + "【" + ind.name +
-          "】地契！今后无论闭关苦修或游历四方皆享 100% 满效率，铺面每晚自动汇入净利（当前行情约 " + LS.State.fmtWen(estNet) + "/日），百年后更可由子嗣传人直接继承！"
+          "】地契！今后无论闭关苦修或游历四方皆享 100% 满效率，铺面每晚自动汇入净利（当前行情约 " + LS.State.fmtWen(estNet) + "/日）" +
+          (ind.type === "smithy" ? "，且可在自家铁坊免租炉费亲手锻打高品兵甲" : "") + "！"
         );
       }
       return true;
@@ -649,7 +635,6 @@
       var allAlive = ([s.player].concat(s.npcs || [])).filter(function (x) {
         return x && x.alive && x.id !== deadActor.id;
       });
-      // 第一顺位：亲生子嗣或膝下收养义子（不限是否在同道队中）
       var directChildren = allAlive.filter(function (x) {
         if (x.birthParentId === deadActor.id || x.adoptedById === deadActor.id) return true;
         var r = deadActor.relLedger && deadActor.relLedger[x.id];
@@ -741,7 +726,6 @@
       }
     },
 
-    // v2.1.2 接通后台散人/挂机主角自动应聘同城老字号挂职，以及高资产富豪认购官牙闲置红契（保留玩家买铺余地）
     tryAutoApplyLocalStaff: function (actor) {
       if (!actor || !actor.alive || LS.State.isChild(actor) || actor.prison || actor.cangue || (actor.cangueDays || 0) > 0) return false;
       if (actor.jobSlotId || (actor.estates && actor.estates.length > 0) || actor.factionId || actor.partyLeaderId) return false;
@@ -774,7 +758,6 @@
 
       var allInds = s.industries || [];
       var allVacant = allInds.filter(function (ind) { return !ind.ownerId && !ind.inAuction; });
-      // 全图至少保留 5 处官牙空铺供流转与玩家认购
       if (allVacant.length <= 5) return false;
 
       var cityInds = this.getIndustriesAt(actor.x, actor.y);
@@ -810,4 +793,3 @@
     getActiveStaffTrainMult: function (actor) { return this.isWorkingRetainerToday(actor) ? 0.78 : 1.0; }
   });
 })(window.LS = window.LS || {});
-

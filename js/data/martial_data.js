@@ -71,6 +71,7 @@
     ],
 
     COMBAT_SKILLS: ["quanzhang", "zhizhua", "tuijiao", "daofa", "jianfa", "changbing", "zhongbing", "anqi", "gongnu"],
+    MELEE_BLADE_SKILLS: ["daofa", "jianfa", "changbing", "zhongbing"],
     MARTIAL_ALL_SKILLS: ["neigong", "qinggong", "huti", "quanzhang", "zhizhua", "tuijiao", "daofa", "jianfa", "changbing", "zhongbing", "anqi", "gongnu"],
 
     // 识字文理四阶分段表（累计熟练度 -> 0.0% ~ 100.0%）
@@ -114,33 +115,53 @@
       { id: "illusion", name: "幻毒", desc: "狂拉情绪敏感度，易发疯误杀或走火入魔" }
     ],
 
-    // 实体兵刃库（price 统一按“文”计价，1000文 = 1两纹银）
+    // v2.1.3 九品实体兵刃库（tier 0: 九~八品市井粗器；tier 1~2: 七~六品制式良兵需匠师造诣解锁；tier 3: 三~二品传世神兵从铁铺彻底下架）
     WEAPONS: [
-      { id: "w_dagger", name: "粗铁短刃", skill: "daofa", power: 4, price: 240, tier: 1, style: "sharp", desc: "市井防身铁刃，轻便但易卷口" },
-      { id: "w_iron_sword", name: "青锋铁剑", skill: "jianfa", power: 10, price: 1800, tier: 1, style: "sharp", desc: "江湖剑客常用佩剑，剑身轻灵" },
-      { id: "w_steel_blade", name: "百炼雁翎刀", skill: "daofa", power: 12, price: 2400, tier: 1, style: "sharp", desc: "刀背厚重、劈砍凌厉，最易造成外伤" },
-      { id: "w_spear", name: "红缨长枪", skill: "changbing", power: 13, price: 2600, tier: 1, style: "sharp", desc: "行伍制式长枪，一寸长一寸强" },
-      { id: "w_hammer", name: "镔铁八楞锤", skill: "zhongbing", power: 15, price: 3600, tier: 2, style: "blunt", desc: "沉重无比，击中极易震伤脏腑内脉" },
-      { id: "w_darts", name: "透骨飞蝗针", skill: "anqi", power: 11, price: 2100, tier: 1, style: "sharp", desc: "细如牛毛，极便淬毒暗算" },
-      { id: "w_bow", name: "角筋猎弓", skill: "gongnu", power: 13, price: 2800, tier: 1, style: "sharp", desc: "百步穿杨之利器，山野与临阵皆宜" },
-      { id: "w_gloves", name: "精钢指虎", skill: "quanzhang", power: 11, price: 2000, tier: 1, style: "blunt", desc: "护指增劲，拳掌与指爪门人皆可用" },
-      { id: "w_xuantie_sword", name: "玄铁寒锋剑", skill: "jianfa", power: 24, price: 22000, tier: 3, style: "sharp", desc: "掺入天外玄铁百炼而成，削铁如泥" },
-      { id: "w_xuantie_blade", name: "断魂玄铁刀", skill: "daofa", power: 26, price: 25000, tier: 3, style: "sharp", desc: "刀身乌沉，势大力沉，江湖名匠手笔" },
-      { id: "w_xuantie_spear", name: "破阵龙胆枪", skill: "changbing", power: 25, price: 24000, tier: 3, style: "sharp", desc: "边军猛将秘制长枪，贯甲透骨" }
+      // --- 九～八品（市井凡铁粗器，无锻造门槛，穷侠客起步配齐对口家伙） ---
+      { id: "w_dagger", name: "粗铁短刃", skill: "daofa", power: 4, price: 240, grade: 9, tier: 0, reqDuanzao: 0, smithySold: true, style: "sharp", desc: "九品凡铁·市井防身铁刃，轻便但易卷口" },
+      { id: "w_coarse_sword", name: "粗铁佩剑", skill: "jianfa", power: 6, price: 450, grade: 9, tier: 0, reqDuanzao: 0, smithySold: true, style: "sharp", desc: "九品凡铁·寒门剑客起步佩剑，胜在对路趁手" },
+      { id: "w_wax_staff", name: "白蜡齐眉棍", skill: "changbing", power: 7, price: 460, grade: 8, tier: 0, reqDuanzao: 0, smithySold: true, style: "blunt", desc: "八品木铁·坚韧白蜡长棍，武僧与枪棒散人起步良器" },
+      { id: "w_iron_mace", name: "熟铁骨朵", skill: "zhongbing", power: 7, price: 550, grade: 8, tier: 0, reqDuanzao: 0, smithySold: true, style: "blunt", desc: "八品凡铁·蒜头铁骨朵，沉实破甲，重兵初学趁手家伙" },
+      { id: "w_wood_bow", name: "桑木短弓", skill: "gongnu", power: 7, price: 520, grade: 8, tier: 0, reqDuanzao: 0, smithySold: true, style: "sharp", desc: "八品竹木·山民猎手常备短弓，轻巧易开" },
+      { id: "w_caltrops", name: "铁蒺藜囊", skill: "anqi", power: 6, price: 440, grade: 9, tier: 0, reqDuanzao: 0, smithySold: true, style: "sharp", desc: "九品凡铁·生铁棱角暗器囊，市井防身暗算" },
+      { id: "w_wraps", name: "牛皮护腕", skill: "quanzhang", compatSkills: ["quanzhang", "zhizhua", "tuijiao"], power: 6, price: 420, grade: 9, tier: 0, reqDuanzao: 0, smithySold: true, style: "blunt", desc: "九品革铁·嵌铁铆牛皮护腕，拳掌指爪腿脚皆可护手增劲" },
+
+      // --- 七～六品（江湖制式良兵，需当地铁铺在场匠师锻造 ≥ 25~35 解锁） ---
+      { id: "w_iron_sword", name: "青锋铁剑", skill: "jianfa", power: 11, price: 1800, grade: 7, tier: 1, reqDuanzao: 25, smithySold: true, style: "sharp", desc: "七品良兵·江湖剑客常用佩剑，剑身轻灵" },
+      { id: "w_steel_blade", name: "百炼雁翎刀", skill: "daofa", power: 12, price: 2400, grade: 7, tier: 1, reqDuanzao: 25, smithySold: true, style: "sharp", desc: "七品良兵·刀背厚重、劈砍凌厉，最易造成外伤" },
+      { id: "w_spear", name: "红缨长枪", skill: "changbing", power: 13, price: 2600, grade: 7, tier: 1, reqDuanzao: 25, smithySold: true, style: "sharp", desc: "七品良兵·行伍制式长枪，一寸长一寸强" },
+      { id: "w_brass_staff", name: "熟铜齐眉杖", skill: "changbing", power: 13, price: 2500, grade: 7, tier: 1, reqDuanzao: 25, smithySold: true, style: "blunt", desc: "七品良兵·沉实熟铜棍杖，佛门护法重钝伤内" },
+      { id: "w_hammer", name: "镔铁八楞锤", skill: "zhongbing", power: 15, price: 3600, grade: 6, tier: 2, reqDuanzao: 35, smithySold: true, style: "blunt", desc: "六品精兵·沉重无比，击中极易震伤脏腑内脉" },
+      { id: "w_darts", name: "透骨飞蝗针", skill: "anqi", power: 11, price: 2100, grade: 7, tier: 1, reqDuanzao: 25, smithySold: true, style: "sharp", desc: "七品良兵·细如牛毛，极便淬毒暗算" },
+      { id: "w_bow", name: "角筋猎弓", skill: "gongnu", power: 13, price: 2800, grade: 7, tier: 1, reqDuanzao: 25, smithySold: true, style: "sharp", desc: "七品良兵·百步穿杨之利器，山野与临阵皆宜" },
+      { id: "w_gloves", name: "精钢指虎", skill: "quanzhang", compatSkills: ["quanzhang", "zhizhua", "tuijiao"], power: 11, price: 2000, grade: 7, tier: 1, reqDuanzao: 25, smithySold: true, style: "blunt", desc: "七品良兵·护指增劲，拳掌指爪腿脚门人皆可用" },
+
+      // --- 三品（传世玄铁神兵：铁匠铺货架绝不直售，唯名匠神兵出世竞拍、玄铁重铸或名宿传承可得） ---
+      { id: "w_xuantie_sword", name: "玄铁寒锋剑", skill: "jianfa", power: 25, price: 22000, grade: 3, tier: 3, reqDuanzao: 85, smithySold: false, style: "sharp", desc: "三品神兵·掺入天外玄铁百炼而成，削铁如泥" },
+      { id: "w_xuantie_blade", name: "断魂玄铁刀", skill: "daofa", power: 26, price: 25000, grade: 3, tier: 3, reqDuanzao: 85, smithySold: false, style: "sharp", desc: "三品神兵·刀身乌沉，势大力沉，江湖名匠手笔" },
+      { id: "w_xuantie_spear", name: "破阵龙胆枪", skill: "changbing", power: 25, price: 24000, grade: 3, tier: 3, reqDuanzao: 85, smithySold: false, style: "sharp", desc: "三品神兵·边军猛将秘制长枪，贯甲透骨" },
+      { id: "w_xuantie_staff", name: "降魔金刚禅杖", skill: "changbing", power: 25, price: 24000, grade: 3, tier: 3, reqDuanzao: 85, smithySold: false, style: "blunt", desc: "三品神兵·玄铁混铜精铸佛门重杖，一击震脉" },
+      { id: "w_xuantie_hammer", name: "震岳玄铁重锤", skill: "zhongbing", power: 27, price: 26000, grade: 3, tier: 3, reqDuanzao: 85, smithySold: false, style: "blunt", desc: "三品神兵·重逾六十斤，触之筋骨俱裂" },
+      { id: "w_xuantie_gloves", name: "乌金龙鳞护手", skill: "quanzhang", compatSkills: ["quanzhang", "zhizhua", "tuijiao"], power: 24, price: 21000, grade: 3, tier: 3, reqDuanzao: 85, smithySold: false, style: "blunt", desc: "三品神兵·天外乌金丝织就，空手搏刃不伤分毫" },
+      { id: "w_xuantie_bow", name: "惊鸿铁胎宝弓", skill: "gongnu", power: 25, price: 23500, grade: 3, tier: 3, reqDuanzao: 85, smithySold: false, style: "sharp", desc: "三品神兵·铁胎蛟筋强弓，箭出如流星贯日" },
+      { id: "w_xuantie_darts", name: "幽冥子母梭", skill: "anqi", power: 24, price: 21500, grade: 3, tier: 3, reqDuanzao: 85, smithySold: false, style: "sharp", desc: "三品神兵·机巧玄铁暗刃，破罡透甲" }
     ],
 
-    // 实体护甲库（price 按“文”计价；重甲防护高但拖累轻功与移动）
+    // 神兵出世冠名词头库
+    DIVINE_PREFIXES: ["赤霄", "龙渊", "太阿", "湛卢", "寒星", "裂云", "惊雷", "破军", "无相", "听雪", "断水", "吞山"],
+
+    // 实体护甲库（九品化，重铠神甲不直售）
     ARMORS: [
-      { id: "a_cloth", name: "粗布短打", def: 2, agiPen: 0, price: 120, tier: 1, desc: "寻常百姓衣衫，轻便无阻" },
-      { id: "a_leather", name: "熟牛皮甲", def: 9, agiPen: 2, price: 1600, tier: 1, desc: "猎户与镖师常备，可挡寻常刀锋" },
-      { id: "a_chain", name: "百炼锁子甲", def: 22, agiPen: 8, price: 9500, tier: 2, desc: "防护甚佳，但穿戴沉重略损身法" },
-      { id: "a_soft", name: "金丝软甲", def: 18, agiPen: 1, price: 18500, tier: 2, desc: "贴身轻软而不妨碍轻功，价值不菲" },
-      { id: "a_heavy", name: "玄铁明光重铠", def: 32, agiPen: 16, price: 28000, tier: 3, desc: "军中重甲，刀枪难入，然极度拖累轻功攀爬" }
+      { id: "a_cloth", name: "粗布短打", def: 2, agiPen: 0, price: 120, grade: 9, tier: 0, reqDuanzao: 0, smithySold: true, desc: "九品布衣·寻常百姓衣衫，轻便无阻" },
+      { id: "a_leather", name: "熟牛皮甲", def: 9, agiPen: 2, price: 1600, grade: 7, tier: 1, reqDuanzao: 20, smithySold: true, desc: "七品皮甲·猎户与镖师常备，可挡寻常刀锋" },
+      { id: "a_chain", name: "百炼锁子甲", def: 22, agiPen: 8, price: 9500, grade: 5, tier: 2, reqDuanzao: 48, smithySold: true, desc: "五品精甲·防护甚佳，需良匠开炉，略损身法" },
+      { id: "a_soft", name: "金丝软甲", def: 18, agiPen: 1, price: 18500, grade: 4, tier: 2, reqDuanzao: 68, smithySold: true, desc: "四品宝甲·名匠精织贴身轻软不碍轻功，价值不菲" },
+      { id: "a_heavy", name: "玄铁明光重铠", def: 32, agiPen: 16, price: 28000, grade: 3, tier: 3, reqDuanzao: 85, smithySold: false, desc: "三品神铠·刀枪难入，铁铺不直售，极度拖累轻功攀爬" }
     ],
 
     // 太吾九品武学秘籍库（grade: 9最浅 ~ 1绝顶；factionId 为 null 表示江湖通传/散人孤本）
     MANUALS: [
-      // --- 九品（江湖基础把式 / 各派入门） ---
+      // --- 九品（江湖基础把式 / 各派入门，v2.1.3 补齐通传长兵谱《行伍枪棒术》） ---
       { id: "m_peiran", name: "沛然诀", skill: "neigong", grade: 9, factionId: null, power: 8, poison: null, evil: false },
       { id: "m_zongyue", name: "纵跃功", skill: "qinggong", grade: 9, factionId: null, power: 8, poison: null, evil: false },
       { id: "m_henglian", name: "粗浅横练", skill: "huti", grade: 9, factionId: null, power: 8, poison: null, evil: false },
@@ -149,6 +170,7 @@
       { id: "m_tantu_9", name: "十二路潭腿", skill: "tuijiao", grade: 9, factionId: null, power: 9, poison: null, evil: false },
       { id: "m_chaidao_9", name: "柴山十八路", skill: "daofa", grade: 9, factionId: null, power: 9, poison: null, evil: false },
       { id: "m_sanxian_9", name: "松风基础剑", skill: "jianfa", grade: 9, factionId: null, power: 9, poison: null, evil: false },
+      { id: "m_qiangbang_9", name: "行伍枪棒术", skill: "changbing", grade: 9, factionId: null, power: 9, poison: null, evil: false },
       { id: "m_shaohuogun_9", name: "少林烧火棍", skill: "changbing", grade: 9, factionId: "sect_shaolin", power: 9, poison: null, evil: false },
       { id: "m_kaishan_9", name: "开山石杵法", skill: "zhongbing", grade: 9, factionId: null, power: 9, poison: null, evil: false },
       { id: "m_feishi_9", name: "甩手飞石术", skill: "anqi", grade: 9, factionId: null, power: 9, poison: null, evil: false },
@@ -326,6 +348,41 @@
     getGradeRule: function (grade) {
       var g = Math.max(1, Math.min(9, Number(grade) || 9));
       return this.GRADE_RULES[g] || this.GRADE_RULES[9];
+    },
+
+    getGearGradeNameByBonus: function (bonus, isArmor) {
+      var b = Number(bonus) || 0;
+      if (isArmor) {
+        if (b >= 36) return "一品";
+        if (b >= 30) return "二品";
+        if (b >= 25) return "三品";
+        if (b >= 20) return "四品";
+        if (b >= 15) return "五品";
+        if (b >= 11) return "六品";
+        if (b >= 8) return "七品";
+        if (b >= 5) return "八品";
+        return "九品";
+      }
+      if (b >= 35) return "一品";
+      if (b >= 29) return "二品";
+      if (b >= 24) return "三品";
+      if (b >= 20) return "四品";
+      if (b >= 16) return "五品";
+      if (b >= 14) return "六品";
+      if (b >= 10) return "七品";
+      if (b >= 7) return "八品";
+      return "九品";
+    },
+
+    // v2.1.3 计算某兵刃配合指定外功招式时的实战有效锋芒系数（1.0 对口 / 0.40 近战跨系应急 / 0.0 空手或远程不对口）
+    getWeaponSkillMatchRatio: function (wMeta, skillId) {
+      if (!wMeta || !skillId) return 0;
+      if (wMeta.skill === skillId) return 1.0;
+      if (Array.isArray(wMeta.compatSkills) && wMeta.compatSkills.indexOf(skillId) !== -1) return 1.0;
+      if (this.MELEE_BLADE_SKILLS.indexOf(wMeta.skill) !== -1 && this.MELEE_BLADE_SKILLS.indexOf(skillId) !== -1) {
+        return 0.40;
+      }
+      return 0;
     },
 
     getManualMeta: function (manualIdOrName) {

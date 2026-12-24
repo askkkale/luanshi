@@ -3,6 +3,10 @@
 
   LS.World = LS.World || {};
 
+  var NON_TOWN_TERRAINS = ["road", "wild", "mountain", "water", "border"];
+  var HUB_TERRAIN_CACHE = {};
+  var NON_HUB_TERRAIN_CACHE = {};
+
   LS.extend(LS.World, {
     nodeKey: function (x, y, z) {
       return x + "," + y + "," + z;
@@ -21,24 +25,61 @@
       return LS.Data.TERRAINS[0];
     },
 
+    // v2.1.3 严格判定五大真实商埠与普通官道/边塞极简驿站
+    isMarketHubAt: function (x, y) {
+      var lm = LS.Data.LANDMARKS && LS.Data.LANDMARKS[x + "," + y];
+      return !!(lm && lm.isMarketHub);
+    },
+
+    isPostStationAt: function (x, y) {
+      if (this.isMarketHubAt(x, y)) return false;
+      var t = this.getTerrainAt(x, y, 0);
+      return !!(t && t.hasPostStation);
+    },
+
     getTerrainAt: function (x, y, z) {
-      var s = LS.State.current;
       var lm = LS.Data.LANDMARKS && LS.Data.LANDMARKS[x + "," + y];
       if (lm && lm.terrainId) {
-        return this.getTerrainById(lm.terrainId);
-      }
-      // 太华山固定为崇山峻岭
-      if (x === -3 && y === 1) return this.getTerrainById("mountain");
-      if (s && s.factions) {
-        for (var i = 0; i < s.factions.length; i++) {
-          var f = s.factions[i];
-          if (f.x === x && f.y === y && f.line === "court") {
-            return LS.Data.TERRAINS[0];
+        var baseT = this.getTerrainById(lm.terrainId);
+        if (lm.isMarketHub) {
+          if (baseT.hasMarket) return baseT;
+          if (!HUB_TERRAIN_CACHE[baseT.id]) {
+            HUB_TERRAIN_CACHE[baseT.id] = {
+              id: baseT.id,
+              name: baseT.name,
+              danger: baseT.danger,
+              foodCost: baseT.foodCost,
+              hasMarket: true,
+              hasPostStation: false,
+              zMin: baseT.zMin,
+              zMax: baseT.zMax,
+              zNames: baseT.zNames
+            };
           }
+          return HUB_TERRAIN_CACHE[baseT.id];
+        } else {
+          if (!baseT.hasMarket) return baseT;
+          if (!NON_HUB_TERRAIN_CACHE[baseT.id]) {
+            NON_HUB_TERRAIN_CACHE[baseT.id] = {
+              id: baseT.id,
+              name: baseT.name,
+              danger: baseT.danger,
+              foodCost: baseT.foodCost,
+              hasMarket: false,
+              hasPostStation: false,
+              zMin: baseT.zMin,
+              zMax: baseT.zMax,
+              zNames: baseT.zNames
+            };
+          }
+          return NON_HUB_TERRAIN_CACHE[baseT.id];
         }
       }
-      var idx = this.coordHash(x, y, 0) % LS.Data.TERRAINS.length;
-      return LS.Data.TERRAINS[idx];
+      // 太华山（武当洛州行宫）固定为崇山峻岭
+      if (x === -3 && y === 1) return this.getTerrainById("mountain");
+      // v2.1.3 非地标普通格严禁随机刷出无名 town，彻底消灭全图 ~80 个野市集
+      var tid = NON_TOWN_TERRAINS[this.coordHash(x, y, 0) % NON_TOWN_TERRAINS.length];
+      return this.getTerrainById(tid);
     },
 
     getZoneTitle: function (x, y, z) {
@@ -61,7 +102,6 @@
       return null;
     },
 
-    // 读取稀疏节点（仅在有天灾、已勘测资源或特殊痕迹时落盘存储）
     getSparseNode: function (x, y, z, createIfMissing) {
       var s = LS.State.current;
       var key = this.nodeKey(x, y, z);
@@ -71,24 +111,24 @@
       return s.nodes[key] || null;
     },
 
-    // 计算当前坐标潜藏资源（v2.1.2 大幅压低天然古墓密度，整州地底仅留零星真古墓，市集城池正下方不出野古墓）
+    // 计算当前坐标潜藏资源（压低天然古墓密度，五大商埠城池正下方不出野古墓）
     getPotentialResource: function (x, y, z) {
       var h = this.coordHash(x, y, z);
       if (z < 0) {
         var surfT = this.getTerrainAt(x, y, 0);
         var roll = h % 100;
-        if (!surfT.hasMarket && roll < 4) {
+        if (!surfT.hasMarket && roll < 3) {
           return LS.Data.RESOURCES[2];
         }
-        if (roll >= 4 && roll < 22) {
+        if (roll >= 3 && roll < 19) {
           return LS.Data.RESOURCES[0];
         }
         return null;
       }
-      if (z > 0 && h % 100 < 32) {
+      if (z > 0 && h % 100 < 30) {
         return LS.Data.RESOURCES[1];
       }
-      if (z === 0 && h % 100 < 12) {
+      if (z === 0 && !this.isMarketHubAt(x, y) && h % 100 < 10) {
         return LS.Data.RESOURCES[1];
       }
       return null;
@@ -130,7 +170,6 @@
       return Math.round(legSum * 0.45) + coldPen + armorPen;
     },
 
-    // 计算当前 (x, y) 合法可到达的 Z 轴区间（地貌固有 + 势力驻地 + 勘测解锁）
     getAllowedZRange: function (x, y) {
       var t = this.getTerrainAt(x, y, 0);
       var minZ = t.zMin !== undefined ? t.zMin : 0;
@@ -156,7 +195,6 @@
       return { min: minZ, max: maxZ };
     },
 
-    // 判断是否允许在非地表层级 (Z != 0) 直接横向跨格（防止凌空虚渡与穿山）
     canMoveHorizontalAtZ: function (x, y, nx, ny, z) {
       if (z === 0) return true;
       var rangeNext = this.getAllowedZRange(nx, ny);
@@ -170,7 +208,6 @@
         (!!this.getSparseNode(x, y, z, false) && !!this.getSparseNode(nx, ny, z, false));
     },
 
-    // NPC/自动寻路向目标三维坐标移动一步（先返 Z=0 再横移，到达后再攀爬/潜入）
     moveToward: function (actor, tx, ty, tz) {
       if (!actor || !actor.alive) return false;
       if (actor.x === tx && actor.y === ty && actor.z === tz) return false;
@@ -186,7 +223,6 @@
       return this.moveActor(actor, 0, 0, dz, false);
     },
 
-    // (X, Y, Z) 立体移动判定（含合法Z轴校验、垂直封闭规则、腿伤/重甲拖慢与攀爬潜入判定）
     moveActor: function (actor, dx, dy, dz, isManual) {
       if (!actor || !actor.alive) return false;
       if (actor.prison) {
@@ -216,7 +252,6 @@
         return false;
       }
 
-      // 物理规则1：禁止在非地表层级无依托凌空/穿山横移
       if ((dx !== 0 || dy !== 0) && actor.z !== 0) {
         if (!this.canMoveHorizontalAtZ(actor.x, actor.y, nx, ny, actor.z)) {
           if (actor.isPlayer && isManual) {
@@ -232,7 +267,6 @@
         }
       }
 
-      // 物理规则2：目标坐标的 Z 层必须合法存在（地貌固有、势力驻地或已勘测解锁）
       if (nz !== 0) {
         var allowed = this.getAllowedZRange(nx, ny);
         if (nz < allowed.min || nz > allowed.max) {
@@ -253,7 +287,6 @@
       var targetTerrain = this.getTerrainAt(nx, ny, nz);
       var danger = this.getEffectiveDanger(nx, ny, nz);
 
-      // 1. Z 轴向上攀登判定 (Z > actor.z 且 nz > 0)
       if (dz > 0 && nz > 0) {
         var usedHook = false;
         var climbPower = actor.skills.qinggong.lv + actor.attrs.agi * 0.45 - legPen;
@@ -289,7 +322,6 @@
         }
       }
 
-      // 2. Z 轴向下潜入判定 (dz < 0 且 nz < 0)
       if (dz < 0 && nz < 0) {
         var isWater = targetTerrain.id === "water";
         var usedTorch = false;
@@ -337,7 +369,6 @@
         }
       }
 
-      // 3. 平面跨格耗时、官道关卡盘查/过路费与腿伤判定
       var extraDays = 0;
       if ((dx !== 0 || dy !== 0) && (danger >= 42 || legPen >= 18)) {
         var speedScore = actor.skills.qinggong.lv + actor.attrs.agi * 0.5 - legPen;
@@ -358,17 +389,29 @@
           var tollFeeWen = baseToll + cargoTax + tattooExtort;
           if ((actor.bounty || 0) >= 3 && Math.random() < 0.35) {
             var officersAtGate = this.getGovOfficersAt ? this.getGovOfficersAt(nx, ny, 0) : [];
-            var guardOfficer = officersAtGate.length > 0 ? officersAtGate[0] : LS.State.findActor(tollFac.leaderId);
+            var gatePool = officersAtGate.map(function (go) {
+              var rw = go.rankLv <= 1 ? 12 : (go.rankLv === 2 ? 5 : (go.rankLv <= 4 ? 1.0 : 0.08));
+              return { officer: go, w: rw };
+            });
+            var gPicked = (gatePool.length && LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(gatePool) : null;
+            var guardOfficer = gPicked ? gPicked.officer : LS.State.findActor(tollFac.leaderId);
             if (guardOfficer && guardOfficer.alive && LS.Combat.calcPower(guardOfficer) >= LS.Combat.calcPower(actor) * 0.78) {
               if (actor.isPlayer) {
-                LS.State.addLog("combat", "【关卡盘查】行经【" + tollFac.name + "】城门关卡时，守关武官【" + guardOfficer.name + "】认出你的海捕画像，鸣锣围捕！");
+                LS.State.addLog("combat", "【关卡盘查】行经【" + tollFac.name + "】城门关卡时，守关差官【" + guardOfficer.name + "】认出你的海捕画像，鸣锣围捕！");
               }
-              var gRes = LS.Combat.resolveDuel(guardOfficer, actor, false, !actor.isPlayer, { subduingCapture: true, skipDefenderCheck: true });
+              var gRes = LS.Combat.resolveDuel(guardOfficer, actor, false, !actor.isPlayer, {
+                subduingCapture: true,
+                captureLabel: "城门缉捕",
+                skipDefenderCheck: true
+              });
               if (gRes.win && actor.alive && this.arrestActor) {
                 this.arrestActor(actor, 12 + Math.min(36, actor.bounty || 0), "闯越城门关卡被识破海捕通缉落网", {
                   isDeathRow: (actor.bounty || 0) >= 65
                 });
                 return false;
+              }
+              if (actor.alive && this.markHeatSpot) {
+                this.markHeatSpot(actor, nx, ny, 0, 18, 2);
               }
               if (!actor.alive) return false;
             }
@@ -432,7 +475,6 @@
       this.moveActor(p, dx, dy, dz, true);
     },
 
-    // 勘测当前地块隐蔽资源（矿脉、药圃、古墓）
     surveyCurrentNode: function (actor) {
       if (!actor || !actor.alive) return;
       var pot = this.getPotentialResource(actor.x, actor.y, actor.z);
@@ -501,7 +543,6 @@
       }
     },
 
-    // 开采/发掘已显影的节点资源
     harvestNodeResource: function (actor) {
       if (!actor || !actor.alive) return false;
       var node = this.getSparseNode(actor.x, actor.y, actor.z, false);
@@ -530,7 +571,6 @@
 
       res.stock -= 1;
       if (res.item === "manual_or_silver") {
-        // v2.1.2 古墓产出压实：银钱800~3500文，秘籍掉率30%且按品阶分梯队权重（禁白爆1~2品绝世神功）
         var wenGain = LS.State.randInt(800, 3500);
         LS.State.addWen(actor, wenGain);
         var extraMsg = "前朝陪葬金银折合 " + LS.State.fmtWen(wenGain);

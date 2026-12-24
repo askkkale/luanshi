@@ -6,7 +6,7 @@
   LS.Events.Economy = LS.Events.Economy || {};
 
   // =========================================================================
-  // 1. 正邪双轨交互动词（逼供、暗窃、投毒、请教破障、藏经阁请书、支取盘缠、亲密婚育）
+  // 1. 正邪双轨交互动词（v2.1.3 接入犯罪「发现/未发现」两段连续概率模型：暗中得手不泄真名不加定向仇恨）
   // =========================================================================
   LS.extend(LS.Combat, {
     tortureForManual: function (captor, victim, fromDuel) {
@@ -27,7 +27,6 @@
       LS.State.adjustRel(victim, captor, { hatred: 68, fear: 35, favor: -70 }, "死仇");
       this.inflictWound(victim, LS.Data.BODY_PARTS[2], 14, 10, captor);
 
-      // v2.1.1 补齐正道/官府酷刑门规钩子（酷刑同门直接按大逆重罪废功逐出）
       if (captor.factionId && LS.World && LS.World.enforceSectDiscipline) {
         var sameSectTort = !!(victim.factionId && victim.factionId === captor.factionId);
         if (sameSectTort) {
@@ -56,11 +55,32 @@
       return "";
     },
 
+    // 计算暗中作案得手时，是否极低概率被同格第三者（官差或旁观者）偶然撞破
+    checkThirdPartySpotted: function (offender, victim, baseSpotRate) {
+      var s = LS.State.current;
+      if (!s || !offender) return false;
+      var x = offender.x, y = offender.y, z = offender.z;
+      var bystanders = ([s.player].concat(s.npcs || [])).filter(function (w) {
+        return w && w.alive && !w.prison && !LS.State.isChild(w) &&
+          w.id !== offender.id && (!victim || w.id !== victim.id) &&
+          w.partyLeaderId !== offender.id && offender.partyLeaderId !== w.id &&
+          w.x === x && w.y === y && w.z === z;
+      });
+      if (!bystanders.length) return false;
+      var cops = (LS.World && LS.World.getPresentCourtOfficers) ? LS.World.getPresentCourtOfficers(x, y, z) : [];
+      var nd = (LS.World && LS.World.getSparseNode) ? LS.World.getSparseNode(x, y, 0, false) : null;
+      var sec = (nd && nd.security !== undefined) ? nd.security : 75;
+      var stealthDiv = LS.State.clamp(0.85 + (offender.skills.qinggong.lv || 0) * 0.008 + (offender.attrs.agi || 35) * 0.005, 0.85, 2.20);
+      var crowdMult = 0.75 + Math.min(4, bystanders.length) * 0.18 + Math.min(3, cops.length) * 0.32;
+      var prob = LS.State.clamp((baseSpotRate || 0.04) * crowdMult * (0.6 + sec / 160) / stealthDiv, 0.008, 0.18);
+      return Math.random() < prob;
+    },
+
     stealFromNpc: function (thief, target) {
       if (!thief || !target || !thief.alive || !target.alive) return false;
       if (LS.State.isChild(target)) return false;
       thief.stamina = Math.max(0, thief.stamina - 10);
-      var val = Math.round(thief.skills.qinggong.lv * 0.55 + thief.skills.qiaogong.lv * 0.45 + thief.attrs.agi * 0.5);
+      var val = Math.round(thief.skills.qinggong.lv * 0.55 + thief.skills.zaxue.lv * 0.25 + thief.skills.qiaogong.lv * 0.20 + thief.attrs.agi * 0.55);
       var diff = Math.round(target.attrs.wil * 0.55 + target.attrs.agi * 0.45 + 22);
       var chk = LS.Events.rollCheck(thief, val, diff, "妙手暗窃");
 
@@ -70,10 +90,16 @@
         !thief.isPlayer && !target.isPlayer &&
         sCur.player.x === thief.x && sCur.player.y === thief.y && sCur.player.z === thief.z;
 
+      // 第一段通过：成功瞒过苦主摸走财物/秘籍
       if (chk.ok) {
         var got = [];
-        if (target.manuals.length > 0 && chk.diff >= 14 && Math.random() < 0.5) {
-          var mName = LS.State.pick(target.manuals).replace("·残篇", "");
+        var unlearnedManuals = (target.manuals || []).filter(function (mn) {
+          var clean = mn.replace("·残篇", "");
+          var meta = LS.Data.getManualMeta(clean);
+          return meta && !(thief.bookProgress && thief.bookProgress[meta.id]);
+        });
+        if (unlearnedManuals.length > 0 && chk.diff >= 12 && Math.random() < 0.55) {
+          var mName = LS.State.pick(unlearnedManuals).replace("·残篇", "");
           var meta = LS.Data.getManualMeta(mName);
           if (meta) {
             var lr = LS.State.learnManual(thief, meta, false);
@@ -92,37 +118,58 @@
           var stNd = LS.World.getSparseNode(thief.x, thief.y, 0, false);
           if (stNd && stNd.security !== undefined) stNd.security = Math.max(20, stNd.security - 1);
         }
-        LS.State.gainSkill(thief, "qiaogong", 2);
-        LS.State.recordLife(thief, "暗中窃取【" + target.name + "】财物秘籍", { discipline: -3, kindness: -2 }, false);
-        if (thief.isPlayer) {
-          LS.State.addLog("important", "【顺手牵羊】你悄无声息摸走【" + target.name + "】怀中的" + (got.length ? got.join("与") : "几枚铜钱") + "，全身而退。", chk.tag);
-        } else if (target.isPlayer) {
-          LS.State.addLog("combat", "【财露遭窃】人群擦肩而过，你猛然惊觉钱袋一轻，已被【" + thief.name + "】顺走了" + (got.length ? got.join("与") : "些许铜钱") + "！", chk.tag);
-          LS.State.adjustRel(target, thief, { hatred: 28, favor: -30 });
-        } else if (playerWatching && Math.random() < 0.5) {
-          LS.State.addLog("normal", "【同格目击】你眼角瞥见【" + thief.name + "】在人群中贴近【" + target.name + "】，袖口一翻悄然摸走了财物。");
+        LS.State.gainSkill(thief, "qinggong", 1);
+
+        // 极低概率被同格第三者撞破；若无人瞥见则彻底神不知鬼不觉（不泄真名、不加定向仇恨、不挂悬赏）
+        var spottedByThird = this.checkThirdPartySpotted(thief, target, 0.038);
+        if (!spottedByThird) {
+          LS.State.recordLife(thief, "神不知鬼不觉暗窃【" + target.name + "】财物秘籍得手", { discipline: -2, kindness: -2 }, false);
+          if (thief.isPlayer) {
+            LS.State.addLog("important", "【顺手牵羊·无人察觉】你悄无声息摸走【" + target.name + "】怀中的" + (got.length ? got.join("与") : "几枚铜钱") + "，对方浑然未觉！", chk.tag);
+          } else if (target.isPlayer) {
+            LS.State.addLog("combat", "【财物暗失】人影擦肩而过，你良久后摸向腰间方惊觉钱袋一轻，已被不知何方扒手顺走了" + (got.length ? got.join("与") : "些许铜钱") + "（未察觉真凶是谁）！");
+          } else if (playerWatching && ((sCur.player.attrs.int || 35) + (sCur.player.attrs.wil || 35) >= 115) && Math.random() < 0.35) {
+            LS.State.addLog("normal", "【灵目瞥见】你眼角微动，隐约瞥见人群中一道黑影自【" + target.name + "】身侧掠过探囊摸物，旋即没入人海。");
+          }
+          return true;
         }
-        return true;
-      } else {
-        thief.infamy += 6;
-        LS.State.adjustRel(target, thief, { hatred: 32, favor: -35 });
+
+        // 虽瞒过苦主，却倒霉被同格巡街眼线/路人一眼瞥见喝破
+        thief.infamy += 5;
+        LS.State.adjustRel(target, thief, { hatred: 26, favor: -28 });
         if (thief.factionId && LS.World && LS.World.enforceSectDiscipline) {
-          LS.World.enforceSectDiscipline(thief, "当街行窃败露", 1);
+          LS.World.enforceSectDiscipline(thief, "行窃遭旁人撞破", 1);
         }
         if (thief.isPlayer) {
-          LS.State.addLog("combat", "【行窃败露】你伸手探囊时被【" + target.name + "】一把扣住脉门，当场喝破拿贼！", chk.tag);
+          LS.State.addLog("combat", "【得手遭撞破】你刚摸出" + (got.length ? got.join("与") : "铜钱") + "欲退，不料斜刺里竟被旁人一眼瞥见大喝拿贼！", chk.tag);
         } else if (target.isPlayer) {
-          LS.State.addLog("combat", "【捉贼拿赃】【" + thief.name + "】鬼祟探手欲摸你钱袋，被你当场扣住手腕喝破！", chk.tag);
-        } else if (playerWatching) {
-          LS.State.addLog("combat", "【同格目击】【" + thief.name + "】行窃失手被【" + target.name + "】当街揪住拿问！");
+          LS.State.addLog("combat", "【路人喝破扒手】【" + thief.name + "】刚摸走你的" + (got.length ? got.join("与") : "铜钱") + "，恰被街旁眼尖之人一声断喝当场指认！");
         }
         if (LS.World && LS.World.handleCrimeExposed) {
-          LS.World.handleCrimeExposed(thief, target, "theft", "当街行窃失手");
-        } else {
-          this.resolveDuel(target, thief, false, !thief.isPlayer && !target.isPlayer, { subduingCapture: true });
+          LS.World.handleCrimeExposed(thief, target, "theft", "当街行窃遭人撞破", { thirdPartySpotted: true });
         }
-        return false;
+        return true;
       }
+
+      // 第一段失手：被苦主当场扣住手腕识破，进入第二段（是否惊动属地官差/门派，或由苦主/护院私下拿问）
+      thief.infamy += 6;
+      LS.State.adjustRel(target, thief, { hatred: 32, favor: -35 });
+      if (thief.factionId && LS.World && LS.World.enforceSectDiscipline) {
+        LS.World.enforceSectDiscipline(thief, "当街行窃败露", 1);
+      }
+      if (thief.isPlayer) {
+        LS.State.addLog("combat", "【行窃败露】你伸手探囊时被【" + target.name + "】一把扣住脉门，当场喝破！", chk.tag);
+      } else if (target.isPlayer) {
+        LS.State.addLog("combat", "【捉贼拿赃】【" + thief.name + "】鬼祟探手欲摸你钱袋，被你当场扣住手腕识破！", chk.tag);
+      } else if (playerWatching) {
+        LS.State.addLog("combat", "【同格目击】【" + thief.name + "】行窃失手被【" + target.name + "】当街撞破！");
+      }
+      if (LS.World && LS.World.handleCrimeExposed) {
+        LS.World.handleCrimeExposed(thief, target, "theft", "当街行窃失手");
+      } else {
+        this.resolveDuel(target, thief, false, !thief.isPlayer && !target.isPlayer, { subduingCapture: true, captureLabel: "苦主拿贼" });
+      }
+      return false;
     },
 
     poisonNpc: function (actor, target) {
@@ -144,29 +191,50 @@
         var pObj = LS.State.pick(LS.Data.POISONS);
         var dose = LS.State.randInt(18, 36) + Math.round(actor.skills.dushu.lv * 0.25);
         target.poisons[pObj.id] = LS.State.clamp((target.poisons[pObj.id] || 0) + dose, 0, 100);
-        LS.State.recordLife(actor, "暗施奇毒令【" + target.name + "】染上" + pObj.name, { kindness: -6, discipline: -2 }, false);
-        if (actor.isPlayer) {
-          LS.State.addLog("important", "【暗施奇毒】你借茶水风向悄然下毒，【" + target.name + "】浑然不觉间已染【" + pObj.name + " +" + dose + "】！", chk.tag);
+
+        var spottedPoison = this.checkThirdPartySpotted(actor, target, 0.032);
+        if (!spottedPoison) {
+          LS.State.recordLife(actor, "暗施奇毒令【" + target.name + "】浑然不觉染上" + pObj.name, { kindness: -6, discipline: -2 }, false);
+          if (actor.isPlayer) {
+            LS.State.addLog("important", "【暗施奇毒·无人察觉】你借茶水风向悄然弹毒，【" + target.name + "】浑然不觉间已染【" + pObj.name + " +" + dose + "】！", chk.tag);
+          } else if (target.isPlayer) {
+            LS.State.addLog("combat", "【暗算染毒】茶水入喉半晌，你忽觉丹田气血晦涩发冷——不知何时竟已暗染【" + pObj.name + " +" + dose + "】（未察觉何人暗算）！");
+          }
+          return true;
         }
-        return true;
-      } else {
-        actor.infamy += 12;
-        LS.State.adjustRel(target, actor, { hatred: 52, favor: -50 }, "死仇");
+
+        actor.infamy += 10;
+        LS.State.adjustRel(target, actor, { hatred: 48, favor: -48 }, "死仇");
         if (actor.factionId && LS.World && LS.World.enforceSectDiscipline) {
-          LS.World.enforceSectDiscipline(actor, "暗施奇毒害人败露", 2);
+          LS.World.enforceSectDiscipline(actor, "暗施奇毒遭旁人瞥见败露", 2);
         }
         if (actor.isPlayer) {
-          LS.State.addLog("combat", "【下毒败露】【" + target.name + "】嗅出异香当场掀翻茶案，厉声喝破恶行！", chk.tag);
+          LS.State.addLog("combat", "【下毒遭瞥见】毒粉虽入【" + target.name + "】杯中，弹指动作却被邻座眼尖之人当场喝破！", chk.tag);
         } else if (target.isPlayer) {
-          LS.State.addLog("combat", "【识破毒计】【" + actor.name + "】借敬茶暗弹毒粉，被你嗅出端倪当场掀案喝破！", chk.tag);
+          LS.State.addLog("combat", "【旁人示警】茶水已入腹染毒（【" + pObj.name + " +" + dose + "】），邻座忽然惊呼指认方才正是【" + actor.name + "】往你杯中弹粉！");
         }
         if (LS.World && LS.World.handleCrimeExposed) {
-          LS.World.handleCrimeExposed(actor, target, "poison", "暗中投毒害人败露");
-        } else {
-          this.resolveDuel(target, actor, true, !actor.isPlayer && !target.isPlayer);
+          LS.World.handleCrimeExposed(actor, target, "poison", "暗中投毒遭人撞破", { thirdPartySpotted: true });
         }
-        return false;
+        return true;
       }
+
+      actor.infamy += 12;
+      LS.State.adjustRel(target, actor, { hatred: 52, favor: -50 }, "死仇");
+      if (actor.factionId && LS.World && LS.World.enforceSectDiscipline) {
+        LS.World.enforceSectDiscipline(actor, "暗施奇毒害人败露", 2);
+      }
+      if (actor.isPlayer) {
+        LS.State.addLog("combat", "【下毒败露】【" + target.name + "】嗅出异香当场掀翻茶案，厉声喝破恶行！", chk.tag);
+      } else if (target.isPlayer) {
+        LS.State.addLog("combat", "【识破毒计】【" + actor.name + "】借敬茶暗弹毒粉，被你嗅出端倪当场掀案喝破！", chk.tag);
+      }
+      if (LS.World && LS.World.handleCrimeExposed) {
+        LS.World.handleCrimeExposed(actor, target, "poison", "暗中投毒害人败露");
+      } else {
+        this.resolveDuel(target, actor, true, !actor.isPlayer && !target.isPlayer);
+      }
+      return false;
     },
 
     askTeachManual: function (student, master, manualIdOrNull) {
@@ -322,7 +390,6 @@
       }
       var rule = LS.Data.getGradeRule(meta.grade);
       var hasInspector = !!(fac.inspectorNpcId && LS.State.findActor(fac.inspectorNpcId));
-      // 第一层硬门禁：分舵三品以上需巡察长老驻留窗口 + 严格卡身份品级 minRankLv
       if (!fac.isHQ && meta.grade <= 3 && !hasInspector) {
         if (actor.isPlayer) LS.State.addLog("normal", "【分舵权限受限】【" + fac.name + "】仅常驻四品及以下功法，三品以上镇派绝学须待每年总坛巡察长老下州方可请授！");
         return false;
@@ -343,7 +410,6 @@
         return false;
       }
 
-      // 第二层软门禁：五品及以上上乘与镇派功法（非本派一把手）须过长老/掌门批准概率（资历+识字天赋+风评+掌门信任好感）
       if (meta.grade <= 5 && fac.leaderId !== actor.id) {
         var baseMap = { 5: 0.52, 4: 0.40, 3: 0.30, 2: 0.24, 1: 0.18 };
         var baseProb = baseMap[meta.grade] || 0.40;
@@ -434,12 +500,12 @@
 
         [actor, target].forEach(function (ac) {
           if (ac.factionId === "sect_shaolin" && Math.random() < 0.35 && LS.World && LS.World.enforceSectDiscipline) {
-            LS.World.enforceSectDiscipline(ac, "犯淫戒破色戒", 2);
+            LS.World.enforceSectDiscipline(ac, "破色戒私会红颜", 2);
           }
         });
 
         var msg = isLoveHate
-          ? ("【孽缘缠绵】你与【" + target.name + "】在恨意与执念交织间红烛共度，唇齿相咬间难分爱恨。")
+          ? ("【孽缘缠绵】你与【" + target.name + "】在恨意与执念交织间红烛共度，难分爱恨。")
           : ("【春宵一刻】红烛高照，你与【" + target.name + "】共度良宵，情意更笃，心神俱畅。");
         if (actor.isPlayer) LS.State.addLog("important", msg);
       } else {
@@ -447,7 +513,7 @@
         var oppPow = this.calcPower(target);
         var oppWeak = LS.State.totalWounds(target).sum >= 45 || (target.poisons.illusion || 0) >= 20;
         if (!oppWeak && myPow < oppPow * 1.15) {
-          if (actor.isPlayer) LS.State.addLog("combat", "【强逼失手】你意图强迫【" + target.name + "】，对方奋力反抗拔刃相向！");
+          if (actor.isPlayer) LS.State.addLog("combat", "【强逼失手】你妄图仗势轻薄【" + target.name + "】，对方含怒拔刃相向！");
           LS.State.adjustRel(target, actor, { hatred: 65, favor: -80 }, "死仇");
           this.resolveDuel(target, actor, true, !actor.isPlayer);
           return false;
@@ -457,25 +523,28 @@
         actor.bounty = Math.min(200, (actor.bounty || 0) + 15);
         actor.hidden.karma = LS.State.clamp(actor.hidden.karma + 22, 0, 200);
         actor.hidden.lecherCount = (actor.hidden.lecherCount || 0) + 1;
+        if (LS.World && LS.World.markHeatSpot) {
+          LS.World.markHeatSpot(actor, actor.x, actor.y, actor.z, 22, 2);
+        }
 
         var loveHateRoll = (relT2A.favor >= 35 || (target.hidden.discipline <= 38 && target.hidden.kindness <= 38));
         if (loveHateRoll) {
           LS.State.adjustRel(target, actor, { hatred: 75, fear: 25, favor: 15 }, "孽缘·爱恨交织");
           LS.State.adjustRel(actor, target, { favor: 12 }, "孽缘·爱恨交织");
-          LS.State.recordLife(target, "遭【" + actor.name + "】强逼折辱，爱恨纠缠化作不解孽缘", { sensitivity: 14, kindness: -8 }, true);
+          LS.State.recordLife(target, "遭【" + actor.name + "】仗势轻薄折辱，恨意与执念化作孽缘", { sensitivity: 14, kindness: -8 }, true);
           if (actor.isPlayer) {
-            LS.State.addLog("important", "【强行春宵·孽缘】你强行制伏【" + target.name + "】施暴，对方双目猩红咬破你肩头，恨意与扭曲执念交织成【孽缘·爱恨交织】！");
+            LS.State.addLog("important", "【采花孽缘】你仗势欺凌【" + target.name + "】，对方含恨立誓却又执念缠心，结下【孽缘·爱恨交织】！");
           }
         } else {
           relT2A.favor = -100;
           LS.State.adjustRel(target, actor, { hatred: 105, fear: 35 }, "血辱死仇");
-          LS.State.recordLife(target, "遭恶徒【" + actor.name + "】强暴折辱，誓死报此血仇", { sensitivity: 16, kindness: -10 }, true);
+          LS.State.recordLife(target, "遭恶徒【" + actor.name + "】采花折辱，誓死报此血仇", { sensitivity: 16, kindness: -10 }, true);
           if (actor.isPlayer) {
-            LS.State.addLog("combat", "【强行春宵·血仇】你强行欺辱【" + target.name + "】，对方含泪咬牙立下不死不休血誓！你恶名大涨，遭官府悬赏缉拿！");
+            LS.State.addLog("combat", "【采花恶行·血仇】你仗势欺凌【" + target.name + "】，对方立下不死不休血誓！你恶名大涨，遭官府悬赏 15 两海捕缉拿！");
           }
         }
         if (actor.factionId && LS.World && LS.World.enforceSectDiscipline) {
-          LS.World.enforceSectDiscipline(actor, "强逼良善行采花恶行", 2);
+          LS.World.enforceSectDiscipline(actor, "行采花恶行败坏门风", 2);
         }
         if (LS.Events && LS.Events.refreshResultTraits) LS.Events.refreshResultTraits(actor);
       }
@@ -494,7 +563,7 @@
     }
   });
 
-  // 2. 阴谋挑拨、收徒抚孤与买凶暗杀动词（挂载于 LS.Events.Economy）
+  // 2. 阴谋挑拨、正向结交结义与买凶暗杀动词
   LS.extend(LS.Events.Economy, {
     sowDiscord: function (actor, target) {
       if (!actor || !target || !target.alive) return false;
@@ -542,9 +611,6 @@
       }
     },
 
-    // =========================================================================
-    // v2.1.1 正向江湖人际与 NPC 自主重关系原子动作（结交、释嫌、指点、结义、成亲、组队）
-    // =========================================================================
     npcBefriend: function (actor, target) {
       if (!actor || !target || !actor.alive || !target.alive) return false;
       var scA = LS.State.calcStanceScore ? LS.State.calcStanceScore(actor.hidden) : 50;
@@ -632,7 +698,6 @@
       var rTA = LS.State.getRel(target, actor.id, actor.name);
       var hasKin = /亲子|生父|生母|义父|义子|伴侣|仇/.test((rAT.title || "") + (rTA.title || ""));
       if (hasKin) return false;
-      // 检查双方是否已有在世伴侣
       var hasLivingSpouse = function (ac) {
         var ks = Object.keys(ac.relLedger || {});
         for (var i = 0; i < ks.length; i++) {

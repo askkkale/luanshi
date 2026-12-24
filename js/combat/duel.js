@@ -4,20 +4,53 @@
   LS.Combat = LS.Combat || {};
 
   LS.extend(LS.Combat, {
-    // 找出角色最高外功武学ID与等级
-    getBestCombatSkill: function (actor) {
-      var bestId = "quanzhang";
-      var bestLv = -1;
-      LS.Data.COMBAT_SKILLS.forEach(function (id) {
-        if (actor.skills[id] && actor.skills[id].lv > bestLv) {
-          bestLv = actor.skills[id].lv;
-          bestId = id;
-        }
-      });
-      return { id: bestId, name: LS.Data.getSkillName(bestId), lv: Math.max(0, bestLv) };
+    // v2.1.3 计算指定外功招式下随身兵器的真实有效锋芒（对口/护腕指虎 100%，近战刀剑枪锤互借 40%，空手/无弓/无暗器为 0）
+    getWeaponEffectForSkill: function (actor, skillId) {
+      if (!actor || !skillId) return { effWeapon: 0, ratio: 0, wMeta: null };
+      var wMeta = LS.Data.getWeaponMeta(actor.weaponId);
+      if (!wMeta) return { effWeapon: 0, ratio: 0, wMeta: null };
+      var ratio = LS.Data.getWeaponSkillMatchRatio ? LS.Data.getWeaponSkillMatchRatio(wMeta, skillId) : (wMeta.skill === skillId ? 1.0 : 0);
+      if (ratio <= 0) return { effWeapon: 0, ratio: 0, wMeta: wMeta };
+      var wBase = Math.max(actor.weaponBonus || 0, wMeta.power || 0);
+      var wDurRatio = (actor.weaponDur !== undefined && actor.weaponDur <= 15) ? 0.5 : 1.0;
+      return {
+        effWeapon: Math.round(wBase * ratio * wDurRatio),
+        ratio: ratio,
+        wMeta: wMeta
+      };
     },
 
-    // 计算当前伤毒战力惩罚（臂伤拖累出招、腿伤与寒毒拖累身法、头躯干重创大幅压制）
+    // v2.1.3 实战选招与面板战力彻底合一：按「武学等级 × 1.05 + 该招式下匹配兵刃有效锋芒」择优出招
+    getBestCombatSkill: function (actor) {
+      var self = this;
+      var bestId = "quanzhang";
+      var bestLv = 0;
+      var bestScore = -1;
+      var bestEffW = 0;
+      var bestRatio = 0;
+
+      LS.Data.COMBAT_SKILLS.forEach(function (id) {
+        var lv = (actor && actor.skills && actor.skills[id]) ? actor.skills[id].lv : 0;
+        var wEff = self.getWeaponEffectForSkill(actor, id);
+        var score = lv * 1.05 + wEff.effWeapon;
+        if (score > bestScore || (score === bestScore && lv > bestLv)) {
+          bestScore = score;
+          bestId = id;
+          bestLv = lv;
+          bestEffW = wEff.effWeapon;
+          bestRatio = wEff.ratio;
+        }
+      });
+
+      return {
+        id: bestId,
+        name: LS.Data.getSkillName(bestId),
+        lv: Math.max(0, bestLv),
+        effWeapon: bestEffW,
+        matchRatio: bestRatio
+      };
+    },
+
     calcWoundPoisonPenalty: function (actor) {
       var w = actor.wounds;
       var armSum = w.larm.ext + w.larm.int + w.rarm.ext + w.rarm.int;
@@ -32,7 +65,6 @@
       return Math.round(armSum * 0.45 + legSum * 0.3 + coreSum * 0.4 + coldPen + stagPen + chronicPen);
     },
 
-    // 饥饿三阶判定（0:正常, 1:腹中饥馁1~3日, 2:饥寒交迫4~8日, 3:饿殍濒死>=9日）
     getHungerStage: function (actor) {
       var sd = (actor && actor.starveDays) || 0;
       if (sd >= 9) return 3;
@@ -49,7 +81,6 @@
       return 1.0;
     },
 
-    // 校验是否满足「主动发起/接受比武切磋」硬门槛（体力>=35、头/躯干伤<25、郁毒<15、饥饿未入二阶、未入狱戴枷）
     getSparBlockReason: function (actor) {
       if (!actor || !actor.alive) return "角色已无法行动。";
       if (actor.prison) return "身陷囹圄铁锁加身，岂容寻常比武演练。";
@@ -77,7 +108,6 @@
       return this.getSparBlockReason(actor) === "";
     },
 
-    // 受方接招防备大脑：带郁毒/伤势/饥饿力竭回绝；面对高恶名凶徒按自身大五连续概率决定是否接招（取消主角特权硬锁）
     canAcceptSpar: function (defender, attacker) {
       if (!defender || !defender.alive || !this.canInitiateSpar(defender)) return false;
       if (!attacker) return true;
@@ -99,18 +129,11 @@
       return !!(actor && actor.alive && (actor.starveDays || 0) < 9);
     },
 
-    // EA 综合战力（实体兵甲与对应武艺匹配度 + 耐久 + 重甲身法惩罚 + 饥饿三阶折减乘区）
+    // EA 综合战力（与 getBestCombatSkill 完全同源，空手/不对口绝不白蹭背后长枪锋芒）
     calcPower: function (actor) {
       if (!actor) return 5;
       var best = this.getBestCombatSkill(actor);
       var manualBonus = actor.manuals ? Math.min(28, actor.manuals.length * 5) : 0;
-
-      var wMeta = LS.Data.getWeaponMeta(actor.weaponId);
-      var wBase = Math.max(actor.weaponBonus || 0, wMeta ? wMeta.power : 0);
-      var wSkillLv = (wMeta && actor.skills[wMeta.skill]) ? actor.skills[wMeta.skill].lv : 0;
-      var wMatchRatio = (wMeta && (wMeta.skill === best.id || wSkillLv >= 25)) ? 1.0 : 0.65;
-      var wDurRatio = (actor.weaponDur !== undefined && actor.weaponDur <= 15) ? 0.5 : 1.0;
-      var effWeapon = Math.round(wBase * wMatchRatio * wDurRatio);
 
       var aMeta = LS.Data.getArmorMeta(actor.armorId);
       var aBase = Math.max(actor.armorBonus || 0, aMeta ? aMeta.def : 0);
@@ -125,13 +148,12 @@
         actor.skills.huti.lv * 0.28 +
         actor.skills.jueji.lv * 0.25 +
         (actor.attrs.str + Math.max(5, actor.attrs.agi - Math.round(agiPen * 0.5))) * 0.36 +
-        effWeapon +
+        best.effWeapon +
         effArmor +
         manualBonus -
         this.calcWoundPoisonPenalty(actor);
       var hungerMult = this.getHungerPowerMult(actor);
       var res = Math.max(4, Math.round(Math.max(4, raw) * hungerMult));
-      // v2.1.2 不设少年战力死上限 28，按少年体格比例折算，既贴合骨骼未成又不埋没真正的少年天才
       if (LS.State.isChild(actor)) {
         var youthScale = LS.State.clamp(0.52 + Math.max(0, (actor.age || 12) - 8) * 0.055, 0.50, 0.92);
         res = Math.max(4, Math.round(res * youthScale));
@@ -139,9 +161,11 @@
       return res;
     },
 
-    // 发现角色身上真正激活的毒源（随身涂毒兵器、已参悟入门 >=30% 的诡邪毒功、或高毒术）
     getAttackPoisonType: function (actor) {
-      if (actor.weaponPoison) return actor.weaponPoison;
+      if (actor.weaponPoison) {
+        var bestNow = this.getBestCombatSkill(actor);
+        if (bestNow.matchRatio > 0) return actor.weaponPoison;
+      }
       if (actor.bookProgress) {
         var bKeys = Object.keys(actor.bookProgress);
         for (var i = 0; i < bKeys.length; i++) {
@@ -161,9 +185,9 @@
       return null;
     },
 
-    // 施加部位伤势，并判定重创是否衍生五官/脏腑/经脉暗疾，或伤重毙命
-    inflictWound: function (victim, partObj, extAdd, intAdd, attacker) {
-      if (!victim || !victim.alive) return { chronicAdded: "", killed: false };
+    // 施加部位伤势（支持 opts.deferKill 以便生死战一击致死时「先搜尸 75%、再立冢 25%」，严守铜钱与兵刃守恒）
+    inflictWound: function (victim, partObj, extAdd, intAdd, attacker, opts) {
+      if (!victim || !victim.alive) return { chronicAdded: "", killed: false, fatalPending: false };
       var part = partObj || LS.State.pick(LS.Data.BODY_PARTS);
       var w = victim.wounds[part.id];
       var armorMit = Math.min(0.4, (victim.armorBonus || 0) * 0.015);
@@ -218,21 +242,24 @@
             if (savior.wounds.torso.ext + savior.wounds.torso.int >= 125) {
               LS.State.killActor(savior, "舍身替同道【" + victim.name + "】挡下【" + attacker.name + "】致命一击", attacker);
             }
-            return { part: part, ext: 0, int: 0, chronicAdded: chronicAdded, killed: false };
+            return { part: part, ext: 0, int: 0, chronicAdded: chronicAdded, killed: false, fatalPending: false };
           }
         }
         var cause = attacker
           ? ("与【" + attacker.name + "】死斗，" + part.name + "重创不治")
           : (part.name + "伤势崩裂身亡");
+        if (opts && opts.deferKill) {
+          return { part: part, ext: finalExt, int: finalInt, chronicAdded: chronicAdded, killed: false, fatalPending: true, fatalCause: cause };
+        }
         LS.State.killActor(victim, cause, attacker || null);
-        return { part: part, ext: finalExt, int: finalInt, chronicAdded: chronicAdded, killed: true };
+        return { part: part, ext: finalExt, int: finalInt, chronicAdded: chronicAdded, killed: true, fatalPending: false };
       }
 
-      return { part: part, ext: finalExt, int: finalInt, chronicAdded: chronicAdded, killed: false };
+      return { part: part, ext: finalExt, int: finalInt, chronicAdded: chronicAdded, killed: false, fatalPending: false };
     },
 
     // =========================================================================
-    // EA 核心比大小对决结算
+    // EA 核心对决结算（v2.1.3 拆分独立 subduingCapture 缉捕分支、修正一击致死先搜尸后立冢、补齐 townDuels 统计）
     // =========================================================================
     resolveDuel: function (attacker, defender, lethal, silentNpcDuel, duelOpts) {
       var opts = duelOpts || {};
@@ -240,8 +267,9 @@
         return { win: false, diff: 0 };
       }
 
-      var isGentlemanSpar = !lethal && !opts.hiddenPoisonScheme && !opts.subduingCapture;
-      if (!lethal && !opts.subduingCapture) {
+      var isCapture = !!opts.subduingCapture;
+      var isGentlemanSpar = !lethal && !opts.hiddenPoisonScheme && !isCapture;
+      if (!lethal && !isCapture) {
         if (!this.canInitiateSpar(attacker)) {
           if (attacker.isPlayer && !silentNpcDuel) {
             LS.State.addLog("normal", this.getSparBlockReason(attacker));
@@ -256,8 +284,15 @@
         }
       }
 
-      // 唯有生死搏杀或强行缉拿时，强提十成真气才会引爆体内郁毒反噬；君子切磋点到为止不引爆反噬
-      if (lethal || opts.subduingCapture) {
+      var sGuard = LS.State.current;
+      if (sGuard && sGuard.auditStats) {
+        var duelTer = (LS.World && LS.World.getTerrainAt) ? LS.World.getTerrainAt(attacker.x, attacker.y, attacker.z) : null;
+        if (duelTer && duelTer.hasMarket && attacker.z === 0) {
+          sGuard.auditStats.townDuels = (sGuard.auditStats.townDuels || 0) + 1;
+        }
+      }
+
+      if (lethal || isCapture) {
         [attacker, defender].forEach(function (ac) {
           if (ac.poisons.stagnant >= 15) {
             var backfire = Math.max(3, Math.round(ac.poisons.stagnant * 0.28));
@@ -271,7 +306,6 @@
 
       var baseA = this.calcPower(attacker);
       var baseB = this.calcPower(defender);
-      var sGuard = LS.State.current;
       var partyNoteA = "";
       var partyNoteB = "";
       if (lethal && sGuard) {
@@ -331,7 +365,8 @@
       var loseInt = winner.skills.neigong.lv >= 40
         ? (absDiff < 14 ? LS.State.randInt(4, 10) : LS.State.randInt(10, 24))
         : LS.State.randInt(0, 6);
-      var winWeapon = LS.Data.getWeaponMeta(winner.weaponId);
+      // 唯有出招真正用上了随身兵器（matchRatio > 0）才触发兵器的利刃/重钝伤势特性
+      var winWeapon = wSkill.matchRatio > 0 ? LS.Data.getWeaponMeta(winner.weaponId) : null;
       if (winWeapon && winWeapon.style === "blunt") {
         loseInt += 5;
         loseExt = Math.max(4, loseExt - 3);
@@ -339,26 +374,29 @@
         loseExt += 3;
       }
       if (isGentlemanSpar) {
-        // 君子切磋铁律：收劲敛毒、点到为止，单场外伤封顶 20、内伤封顶 10
         loseExt = Math.min(20, Math.round(loseExt * 0.55));
         loseInt = Math.min(10, Math.round(loseInt * 0.50));
       } else if (!lethal) {
         loseExt = Math.min(26, Math.round(loseExt * 0.70));
         loseInt = Math.min(22, Math.round(loseInt * 0.75) + (opts.hiddenPoisonScheme ? 6 : 0));
       }
-      if (attacker.weaponDur !== undefined) attacker.weaponDur = Math.max(0, attacker.weaponDur - (lethal ? 4 : 1));
-      if (defender.armorDur !== undefined) defender.armorDur = Math.max(0, defender.armorDur - (lethal ? 4 : 1));
+      if (attacker.weaponDur !== undefined && this.getBestCombatSkill(attacker).matchRatio > 0) {
+        attacker.weaponDur = Math.max(0, attacker.weaponDur - (lethal ? 4 : 1));
+      }
+      if (defender.armorDur !== undefined) {
+        defender.armorDur = Math.max(0, defender.armorDur - (lethal ? 4 : 1));
+      }
 
-      var hitRes = this.inflictWound(loser, null, loseExt, loseInt, lethal ? winner : null);
+      var hitRes = this.inflictWound(loser, null, loseExt, loseInt, lethal ? winner : null, { deferKill: !!lethal });
       var winScratch = null;
-      if (absDiff < 14 && winner.alive) {
+      if (absDiff < 14 && winner.alive && !hitRes.fatalPending) {
         winScratch = this.inflictWound(winner, null, LS.State.randInt(3, isGentlemanSpar ? 6 : 10), LS.State.randInt(0, isGentlemanSpar ? 2 : 5), null);
       }
 
       var poisonNote = "";
       var allowPoisonAttach = lethal || (opts.hiddenPoisonScheme && winner === attacker);
       var pType = allowPoisonAttach ? (opts.schemePoisonType || this.getAttackPoisonType(winner) || (opts.hiddenPoisonScheme ? "stagnant" : null)) : null;
-      if (pType && loser.alive) {
+      if (pType && loser.alive && !hitRes.fatalPending) {
         var pMeta = LS.Data.POISONS.filter(function (x) { return x.id === pType; })[0];
         var pDose = LS.State.randInt(10, 20) + Math.round((winner.skills.dushu ? winner.skills.dushu.lv : 0) * 0.18);
         loser.poisons[pType] = LS.State.clamp((loser.poisons[pType] || 0) + pDose, 0, 100);
@@ -375,12 +413,12 @@
       var wTotalApt = LS.State.getTotalAptitude(winner, wSkill.id);
       var lTotalApt = LS.State.getTotalAptitude(loser, lSkill.id);
       LS.State.gainSkillExp(winner, wSkill.id, Math.round(wTotalApt * (lethal ? 0.65 : 0.45)));
-      if (loser.alive) LS.State.gainSkillExp(loser, lSkill.id, Math.round(lTotalApt * 0.35));
+      if (loser.alive && !hitRes.fatalPending) LS.State.gainSkillExp(loser, lSkill.id, Math.round(lTotalApt * 0.35));
 
       var selfCombat = this;
       [attacker, defender].forEach(function (ac) {
         var opp = ac === attacker ? defender : attacker;
-        if (!ac || !ac.alive || !ac.bookProgress) return;
+        if (!ac || !ac.alive || (ac === loser && hitRes.fatalPending) || !ac.bookProgress) return;
         var myPow = selfCombat.calcPower(ac);
         var oppPow = selfCombat.calcPower(opp);
         var fierce = (lethal && oppPow >= myPow * 0.85) || (hitRes && ac === loser && (hitRes.ext + hitRes.int) >= 38);
@@ -407,9 +445,20 @@
         }
       });
 
+      // v2.1.3 独立缉捕关系分支：彻底禁止官差/护院抓贼加切磋好感
       if (lethal) {
         LS.State.adjustRel(loser, winner, { hatred: 42, fear: absDiff >= 30 ? 25 : 10 });
         LS.State.adjustRel(winner, loser, { hatred: 12 });
+      } else if (isCapture) {
+        var defKind = (defender.hidden && defender.hidden.kindness !== undefined) ? defender.hidden.kindness : 45;
+        var defSens = (defender.hidden && defender.hidden.sensitivity !== undefined) ? defender.hidden.sensitivity : 45;
+        var resentAdd = defKind < 40 ? Math.round(14 + defSens * 0.12) : 8;
+        LS.State.adjustRel(attacker, defender, { favor: -8, hatred: 6 });
+        LS.State.adjustRel(defender, attacker, {
+          favor: -14,
+          fear: win ? (absDiff >= 24 ? 20 : 12) : 4,
+          hatred: resentAdd
+        });
       } else {
         var armHurt = hitRes.ext + hitRes.int >= 24;
         var lProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(loser) : { kindness: 50, sensitivity: 45 };
@@ -423,38 +472,43 @@
       }
 
       var stealNote = "";
-      [attacker, defender].forEach(function (observer) {
-        var opp = observer === attacker ? defender : attacker;
-        if (!observer.alive || !opp.manuals || !opp.manuals.length) return;
-        var oProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(observer) : { chaosBias: 1, expBias: 1, evilBias: 1 };
-        var baseChance = Math.max(0.002, (observer.attrs.int - 50) * 0.0025 + (observer.hidden.luck - 50) * 0.001);
-        var modeScale = lethal ? 1.0 : 0.25;
-        var maxCap = lethal ? 0.09 : 0.025;
-        var stealChance = LS.State.clamp(baseChance * modeScale * (0.45 + 0.35 * oProf.chaosBias + 0.25 * oProf.expBias), 0.001, maxCap);
-        if (Math.random() < stealChance) {
-          var targetMName = LS.State.pick(opp.manuals).replace("·残篇", "");
-          var mMeta = LS.Data.getManualMeta(targetMName);
-          if (mMeta && observer.manuals.indexOf(mMeta.name) === -1 && observer.manuals.indexOf(mMeta.name + "·残篇") === -1) {
-            // 非生死切磋严控高阶功法外泄，生死搏杀拼尽全力更易窥破杀招
-            if (!lethal && mMeta.grade <= 3 && Math.random() >= 0.06) return;
-            if (!lethal && mMeta.grade <= 5 && Math.random() >= 0.35) return;
-            var lr = LS.State.learnManual(observer, mMeta, true);
-            observer.infamy += 3;
-            LS.State.adjustRel(opp, observer, { hatred: 24, favor: -22 });
-            LS.State.recordLife(observer, "交锋之际临阵偷学【" + opp.name + "】的《" + lr.label + "》", null, true);
-            var sameSectSteal = !!(observer.factionId && observer.factionId === opp.factionId);
-            if (sameSectSteal && mMeta.grade <= 4 && LS.World && LS.World.enforceSectDiscipline) {
-              LS.World.enforceSectDiscipline(observer, "交锋之际私偷同门绝学《" + mMeta.name + "》", 2);
-            }
-            if (observer.isPlayer || opp.isPlayer) {
-              stealNote = "【临阵偷师】" + observer.name + "目光如电，竟从招式拆解中偷学得《" + lr.label + "》！";
+      if (!isCapture) {
+        [attacker, defender].forEach(function (observer) {
+          var opp = observer === attacker ? defender : attacker;
+          if (!observer.alive || (observer === loser && hitRes.fatalPending) || !opp.manuals || !opp.manuals.length) return;
+          var oProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(observer) : { chaosBias: 1, expBias: 1, evilBias: 1 };
+          var baseChance = Math.max(0.002, (observer.attrs.int - 50) * 0.0025 + (observer.hidden.luck - 50) * 0.001);
+          var modeScale = lethal ? 1.0 : 0.25;
+          var maxCap = lethal ? 0.09 : 0.025;
+          var stealChance = LS.State.clamp(baseChance * modeScale * (0.45 + 0.35 * oProf.chaosBias + 0.25 * oProf.expBias), 0.001, maxCap);
+          if (Math.random() < stealChance) {
+            var targetMName = LS.State.pick(opp.manuals).replace("·残篇", "");
+            var mMeta = LS.Data.getManualMeta(targetMName);
+            if (mMeta && observer.manuals.indexOf(mMeta.name) === -1 && observer.manuals.indexOf(mMeta.name + "·残篇") === -1) {
+              if (!lethal && mMeta.grade <= 3 && Math.random() >= 0.06) return;
+              if (!lethal && mMeta.grade <= 5 && Math.random() >= 0.35) return;
+              var lr = LS.State.learnManual(observer, mMeta, true);
+              observer.infamy += 3;
+              LS.State.adjustRel(opp, observer, { hatred: 24, favor: -22 });
+              LS.State.recordLife(observer, "交锋之际临阵偷学【" + opp.name + "】的《" + lr.label + "》", null, true);
+              var sameSectSteal = !!(observer.factionId && observer.factionId === opp.factionId);
+              if (sameSectSteal && mMeta.grade <= 4 && LS.World && LS.World.enforceSectDiscipline) {
+                LS.World.enforceSectDiscipline(observer, "交锋之际私偷同门绝学《" + mMeta.name + "》", 2);
+              }
+              if (observer.isPlayer || opp.isPlayer) {
+                stealNote = "【临阵偷师】" + observer.name + "目光如电，竟从招式拆解中偷学得《" + lr.label + "》！";
+              }
             }
           }
-        }
-      });
+        });
+      }
 
+      // v2.1.3 统一一击致死与战后处决的搜尸/立冢时序：一律先搜尸 75% 再立冢封存余下 25%，严防双份复制或队友吞钱
       var aftermathNote = "";
-      if (lethal && loser.alive && absDiff >= 34) {
+      if (lethal && hitRes.fatalPending) {
+        var directLoot = this.lootVictim(winner, loser, true);
+        if (directLoot) aftermathNote = " 战后自尸身搜得" + directLoot + "。";
+      } else if (lethal && loser.alive && absDiff >= 34) {
         var wProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(winner) : { goodBias: 1, evilBias: 1, viciousBias: 0.5, orderBias: 1, chaosBias: 1, greedBias: 1, emoMult: 1 };
         var wFac = winner.factionId ? LS.State.getFaction(winner.factionId) : null;
         var wRighteous = !!(wFac && (wFac.righteous || wFac.line === "court"));
@@ -485,16 +539,14 @@
         var aftPicked = LS.Events.weightedPick ? LS.Events.weightedPick(aftPool) : { act: "spare" };
         if (aftPicked && aftPicked.act === "execute") {
           var lootStr = this.lootVictim(winner, loser, true);
-          LS.State.killActor(loser, "败于【" + winner.name + "】之手，遭痛下杀手斩杀", winner);
-          winner.infamy += 12;
           aftermathNote = " " + winner.name + "眼神阴鸷不留活口，当场结果性命" + (lootStr ? ("并搜尸夺走" + lootStr) : "") + "！";
+          hitRes.fatalPending = true;
+          hitRes.fatalCause = "败于【" + winner.name + "】之手，遭痛下杀手斩杀";
+          winner.infamy += 12;
         } else if (aftPicked && aftPicked.act === "torture") {
           var tort = this.tortureForManual(winner, loser, true);
           if (tort) aftermathNote = " " + tort;
         }
-      } else if (lethal && !loser.alive) {
-        var corpseLoot = this.lootVictim(winner, loser, true);
-        if (corpseLoot) aftermathNote = " 战后自尸身搜得" + corpseLoot + "。";
       }
 
       var sCur = LS.State.current;
@@ -503,24 +555,42 @@
         !attacker.isPlayer && !defender.isPlayer &&
         sCur.player.x === attacker.x && sCur.player.y === attacker.y && sCur.player.z === attacker.z;
 
+      var willDieNow = !!hitRes.fatalPending || !loser.alive;
+      var capLabel = opts.captureLabel || "出手拿人";
+
+      // 先写交锋日志再触发 killActor 立冢日志，确保时间流「先见交锋败亡、后见命陨立冢」顺序自然
       if (!silentNpcDuel && (attacker.isPlayer || defender.isPlayer)) {
-        var modeStr = lethal ? "生死搏杀" : "比武切磋";
         var checkTag = "[" + wSkill.name + " vs " + lSkill.name + "：" + (attacker === winner ? "胜" : "败") + "·" + tierLabel + "]";
-        var msg =
-          "【" + modeStr + "】" + attacker.name + partyNoteA + " 与 " + defender.name + partyNoteB + " 拆招交锋！" +
-          winner.name + "以「" + wSkill.name + "」" + tierLabel + "，重创 " + loser.name + " 的" +
-          hitRes.part.name + "（外+" + hitRes.ext + (hitRes.int > 0 ? "/内+" + hitRes.int : "") + "）" +
-          poisonNote +
-          (hitRes.chronicAdded ? ("，致其落下暗疾【" + hitRes.chronicAdded + "】") : "") +
-          (winScratch ? ("；" + winner.name + "亦受反震微伤") : "") +
-          "。" + aftermathNote + (stealNote ? (" " + stealNote) : "");
+        var msg;
+        if (isCapture) {
+          msg =
+            "【" + capLabel + "】" + attacker.name + " 上前擒拿 " + defender.name + "！" +
+            (win
+              ? (attacker.name + "以「" + wSkill.name + "」" + tierLabel + "将其当场制伏，伤及 " + defender.name + " 的" + hitRes.part.name + "（外+" + hitRes.ext + (hitRes.int > 0 ? "/内+" + hitRes.int : "") + "）。")
+              : (defender.name + "施展「" + wSkill.name + "」" + tierLabel + "悍然拒捕，反伤 " + attacker.name + " 的" + hitRes.part.name + "（外+" + hitRes.ext + (hitRes.int > 0 ? "/内+" + hitRes.int : "") + "）夺路挣脱！"));
+        } else {
+          var modeStr = lethal ? "生死搏杀" : "比武切磋";
+          msg =
+            "【" + modeStr + "】" + attacker.name + partyNoteA + " 与 " + defender.name + partyNoteB + " 拆招交锋！" +
+            winner.name + "以「" + wSkill.name + "」" + tierLabel + "，重创 " + loser.name + " 的" +
+            hitRes.part.name + "（外+" + hitRes.ext + (hitRes.int > 0 ? "/内+" + hitRes.int : "") + "）" +
+            poisonNote +
+            (hitRes.chronicAdded ? ("，致其落下暗疾【" + hitRes.chronicAdded + "】") : "") +
+            (winScratch ? ("；" + winner.name + "亦受反震微伤") : "") +
+            "。" + aftermathNote + (stealNote ? (" " + stealNote) : "");
+        }
         LS.State.addLog("combat", msg, checkTag);
       } else if (playerWatching) {
-        var watchMsg =
-          "【同格目击】" + (lethal ? "街角突发血斗！" : "不远处有人切磋过招：") +
-          "【" + attacker.name + "】与【" + defender.name + "】交手，最终【" + winner.name + "】以「" + wSkill.name + "」" + tierLabel +
-          (!loser.alive ? ("，【" + loser.name + "】竟当场横死！") : ("，伤及对方" + hitRes.part.name + "。"));
+        var watchMsg = isCapture
+          ? ("【同格目击】街角突发拿人风波：【" + attacker.name + "】（" + capLabel + "）出手擒拿【" + defender.name + "】，最终【" + winner.name + "】以「" + wSkill.name + "」" + (win ? "将其制伏拿下。" : "拒捕震退对方。"))
+          : ("【同格目击】" + (lethal ? "街角突发血斗！" : "不远处有人切磋过招：") +
+             "【" + attacker.name + "】与【" + defender.name + "】交手，最终【" + winner.name + "】以「" + wSkill.name + "」" + tierLabel +
+             (willDieNow ? ("，【" + loser.name + "】竟当场横死！") : ("，伤及对方" + hitRes.part.name + "。")));
         LS.State.addLog("combat", watchMsg);
+      }
+
+      if (hitRes.fatalPending && loser.alive) {
+        LS.State.killActor(loser, hitRes.fatalCause || ("与【" + winner.name + "】死斗重创不治"), winner);
       }
 
       [attacker, defender].forEach(function (ac) {
@@ -556,7 +626,6 @@
       };
     },
 
-    // 杀人摸尸 / 打晕搜刮（含搜刮随身铜钱纹银、货担物资与秘籍）
     lootVictim: function (looter, victim, silent) {
       if (!looter || !victim) return "";
       var loots = [];

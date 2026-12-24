@@ -4,7 +4,7 @@
   LS.Data = LS.Data || {};
 
   LS.extend(LS.Data, {
-    // 耗材、药材、酒水物价表（price 按“文”计价）
+    // 耗材、药材、酒水、便携工具物价表（price 按“文”计价）
     ITEMS: [
       { id: "torch", name: "火折子", type: "explore", price: 45, desc: "深入 Z<0 幽暗古墓矿洞必备照明" },
       { id: "primer", name: "蒙学字卷", type: "book", price: 85, desc: "随身携带启蒙字卷，无私塾处亦可自修识字至35%" },
@@ -13,9 +13,10 @@
       { id: "hook", name: "飞爪绳索", type: "explore", price: 260, desc: "攀登 Z>0 绝壁山巅时抵消轻功不足" },
       { id: "salve", name: "金疮药", type: "med", price: 280, desc: "自行敷治各部位外伤" },
       { id: "antipill", name: "避毒丹", type: "explore", price: 360, desc: "深入 Z<0 古墓瘴气毒窟或水下防毒侵袭" },
+      { id: "anvil_kit", name: "行军风箱铁砧", type: "tool", price: 680, desc: "便携小风箱与铁砧，荒野亦可修补兵甲耐久或自打九～八品凡铁粗器（≤+10）" },
       { id: "herb", name: "野山灵药", type: "mat", price: 850, desc: "荒山采猎所得名贵药材，可高价售卖或寄拍" },
       { id: "calm", name: "清心安神丹", type: "med", price: 1200, desc: "平复幻毒与躁郁，压低走火入魔风险" },
-      { id: "ore", name: "玄铁矿石", type: "mat", price: 1600, desc: "深窟采掘珍稀矿材，可售卖、寄拍或委托精锻神兵" },
+      { id: "ore", name: "玄铁矿石", type: "mat", price: 1600, desc: "深窟采掘珍稀矿材，高品百炼与重铸三～一品神兵必备引材" },
       { id: "neidan", name: "九转护脉丹", type: "med", price: 1800, desc: "调理各部位沉重内伤" },
       { id: "detox", name: "五灵拔毒散", type: "med", price: 2000, desc: "拔除体内五类奇毒" },
       { id: "venom", name: "奇毒散包", type: "poison", price: 2200, desc: "黑市违禁毒物，可用于暗算或兵刃血槽喂毒" }
@@ -24,8 +25,8 @@
     // 每日食宿档位（「固定宿费 roomWen + 浮动口粮费 foodBaseWen × 当地粮价倍率 M_grain」）
     LODGINGS: [
       { id: "camp", name: "破庙糙食", roomWen: 0, foodBaseWen: 16, stamAdd: 12, starveRecover: 2, desc: "宿0文 + 口粮16文×粮价；自然回体+12，严冬酷暑易染寒暑毒、易招扒手" },
-      { id: "inn", name: "大车店通铺", roomWen: 14, foodBaseWen: 16, stamAdd: 25, starveRecover: 4, desc: "宿14文 + 口粮16文×粮价；遮风挡雨，正常回体+25" },
-      { id: "deluxe", name: "客栈上房", roomWen: 63, foodBaseWen: 32, stamAdd: 40, starveRecover: 7, desc: "宿63文 + 口粮32文×粮价；精力充沛回体+40，每日微调各部位轻伤" }
+      { id: "inn", name: "大车店通铺", roomWen: 14, foodBaseWen: 16, stamAdd: 25, starveRecover: 4, desc: "宿14文 + 口粮16文×粮价；商埠与官道驿站皆有，遮风挡雨回体+25" },
+      { id: "deluxe", name: "客栈上房", roomWen: 63, foodBaseWen: 32, stamAdd: 40, starveRecover: 7, desc: "宿63文 + 口粮32文×粮价；仅五大商埠设有，回体+40且微调轻伤" }
     ],
 
     // 门派公厨参数（门人在本派驻地免个人餐费，实扣公库 12文 × M_grain）
@@ -43,20 +44,20 @@
       { id: "cart_caravan", name: "四轮镖局重车", cap: 75, price: 18000, upkeepWen: 75, desc: "跨州大商队重车，运力 75 担，日耗草料车夫 75 文" }
     ],
 
-    // 四方商行 6 类大宗实物货殖（物理库存 stock / targetStock 驱动供需弹性价格）
+    // v2.1.3 五大商埠明确特产分工的 6 类大宗实物货殖（物理库存挂钩城池民户与四季供需）
     GOODS: [
-      { id: "g_grain", name: "陈仓粮米", baseWen: 120, originTerrains: ["road", "wild"], spikeDis: ["famine", "war"], desc: "民以食为天，直接决定当地日常口粮开销；驿道农庄高产，遇大饥荒产出归零且消耗翻倍" },
-      { id: "g_salt", name: "官引粗盐", baseWen: 250, originTerrains: ["water"], originCoords: ["3,-3"], spikeDis: ["blizzard"], desc: "水泽盐场与南津盐渡原产，内陆山地与边集常年消耗" },
-      { id: "g_fur", name: "麻布皮毛", baseWen: 220, originTerrains: ["wild", "border"], originCoords: ["-4,4"], spikeDis: ["blizzard"], desc: "山野猎户与朔风边集盛产，州城消费量大" },
-      { id: "g_herb", name: "百草药材", baseWen: 320, originTerrains: ["mountain", "wild"], spikeDis: ["plague", "war"], desc: "山林原产，逢瘴疫或兵祸伤兵满营时消耗翻倍" },
-      { id: "g_iron", name: "生铁矿炭", baseWen: 380, originTerrains: ["mountain"], spikeDis: ["war"], desc: "山地矿窑冶炼，兵祸四起时军械消耗翻倍" },
-      { id: "g_liquor", name: "香茶烈酒", baseWen: 460, originTerrains: ["town"], originCoords: ["0,0", "4,3"], spikeDis: ["blizzard"], desc: "繁华州城酒坊精酿，边集与水陆码头消耗颇巨" }
+      { id: "g_grain", name: "陈仓粮米", baseWen: 120, originCoords: ["2,0"], spikeDis: ["famine", "war"], desc: "民以食为天，决定日常口粮开销；赤砂漕渡主产、秋收丰沛，遇大饥荒产出归零且消耗翻倍" },
+      { id: "g_salt", name: "官引粗盐", baseWen: 250, originCoords: ["3,-3"], spikeDis: ["blizzard"], desc: "南津盐渡原产，内陆州城与北境边集常年刚需消耗" },
+      { id: "g_fur", name: "麻布皮毛", baseWen: 220, originCoords: ["-4,4"], spikeDis: ["blizzard"], desc: "朔风边集与山野猎户盛产，寒冬与繁华州城消费量大" },
+      { id: "g_herb", name: "百草药材", baseWen: 320, originCoords: ["3,-3"], spikeDis: ["plague", "war"], desc: "南津药谷原产，春夏疫气及兵祸伤兵满营时消耗激增" },
+      { id: "g_iron", name: "生铁矿炭", baseWen: 380, originCoords: ["-4,4"], spikeDis: ["war"], desc: "朔风边集北境铁矿冶炼，可供百炼深锻兵甲，兵祸时军械消耗翻倍" },
+      { id: "g_liquor", name: "香茶烈酒", baseWen: 460, originCoords: ["0,0", "4,3"], spikeDis: ["blizzard"], desc: "洛州孤城与万金商镇酒坊精酿，苦寒边集与漕运码头消耗颇巨" }
     ],
 
     // 贴合地貌、Z轴、灾情与「日常零工 ≈ 个人温饱支出（平年30文）」手停口停账本的日常营生表
     JOBS: [
       { id: "auto", name: "随遇而安（自动寻活）", mode: "auto", payStr: "依地界手艺择优", skill: "", minStam: 0, desc: "游历四方时自动挑选当地最稳妥或最对口的行当谋生" },
-      { id: "merchant_run", name: "行商贩货（自动跑商）", mode: "trade", payStr: "赚取异地供需差价", skill: "shangjia", minStam: 10, desc: "核算滑点、路费与商税后自动低买高卖；周边缺口填平无利可图时自动停跑转做本地活计" },
+      { id: "merchant_run", name: "行商贩货（自动跑商）", mode: "trade", payStr: "赚取异地供需差价", skill: "shangjia", minStam: 10, desc: "在五大商埠间核算滑点、路费与商税后自动低买高卖；无利可图时转做本地活计" },
       { id: "street_odd", name: "市井帮闲·茶寮讨食", mode: "market", payStr: "14~22文/日", skill: "", minLv: 0, minStam: 0, allowWanted: true, loseFaceRank: 2, desc: "零体力门槛兜底活计，跑腿拾荒混口残羹，平年仅够破庙啃饼吊命，荒年必饿" },
       { id: "dock_labor", name: "码头脚行扛大包", mode: "market", payStr: "22~36文/日", skill: "str", minLv: 0, minStam: 12, allowWanted: false, loseFaceRank: 3, desc: "无门槛卖力气（均值29文，与平年30文通铺精准抵平，手停口停；唯有住破庙方能抠出余钱）" },
       { id: "tavern_waiter", name: "酒肆茶寮跑堂", mode: "market", payStr: "22~36文/日", skill: "koucai", minLv: 0, minStam: 10, allowWanted: false, closeOnDis: ["famine", "war"], desc: "无门槛端茶伺候酒客，手停口停，灾荒兵祸时关张" },
@@ -73,13 +74,10 @@
       { id: "water_ferry", name: "江河渡口撑船打鱼", mode: "water_top", payStr: "24~42文/日", skill: "cailie", minLv: 0, minStam: 12, allowWanted: true, desc: "靠水吃水，摇橹渡客兼撒网捕鱼换取零散铜钱" },
       { id: "water_diver", name: "水鬼潜渊摸沉船", mode: "water_deep", payStr: "出货折 115~220文", skill: "con", minLv: 0, minStam: 18, allowWanted: true, desc: "水底无人发日薪，全凭闭气摸沉船旧钱河珠，不出货则空手染寒" },
       { id: "wild_hunt", name: "山野设套猎兽采药", mode: "wild", payStr: "果腹+皮毛/药材", skill: "cailie", minLv: 0, minStam: 12, allowWanted: true, desc: "荒山无人发铜钱，猎得野味可填饱当日肚子，余获【皮毛/药材】入货担回城变现" },
-      { id: "wild_mine", name: "荒岭刨矿伐薪", mode: "wild", payStr: "收获实物生铁矿炭", skill: "kance", minLv: 0, minStam: 15, allowWanted: true, desc: "刨掘露天矿砂烧炭，所得【生铁矿炭】装入货担回城售卖，偶得玄铁" }
+      { id: "wild_mine", name: "荒岭刨矿伐薪", mode: "wild", payStr: "收获实物生铁矿炭", skill: "kance", minLv: 0, minStam: 15, allowWanted: true, desc: "刨掘露天矿砂烧炭，所得【生铁矿炭】装入货担回城售卖或开炉精锻，偶得玄铁" }
     ],
 
-    // =========================================================================
-    // v2.1.0 后台众生「九品社会身份 → 统一常业收支基准表」
-    // 每日日落与食宿原子结算（实际日收 = baseWen × 城池民户景气 × 行业灾情系数 × 在岗系数）
-    // =========================================================================
+    // 后台众生「九品社会身份 → 统一常业收支基准表」
     NPC_OCCUPATIONS: [
       { id: "child",            grade: 9, name: "未冠少年", baseWen: 0,   industryKind: "none",  targetLodging: "inn",    desc: "年未及冠，随长辈或山门抚养" },
       { id: "vagabond",         grade: 9, name: "无业流民", baseWen: 0,   industryKind: "none",  targetLodging: "camp",   desc: "流民、被逐弃徒或亡命散人，无恒产托底，手停口停" },
@@ -93,9 +91,7 @@
       { id: "grandmaster",      grade: 2, name: "宗师权贵", baseWen: 260, industryKind: "sect",  targetLodging: "deluxe", desc: "首座长老、方丈掌门、洛州镇守使，公库供养家资雄厚" }
     ],
 
-    // =========================================================================
-    // v2.1.0 城镇定额实体产业类型与各城固定槽位配置表（预留 v2.2 深度掌柜/私仓扩展）
-    // =========================================================================
+    // 城镇定额实体产业类型与各城固定槽位配置表
     INDUSTRY_TYPES: [
       {
         id: "farm", name: "城郊良田", deedPriceTaels: 28, baseDailyWen: 115, maxStaff: 2,
@@ -113,7 +109,7 @@
         id: "smithy", name: "百炼铁坊", deedPriceTaels: 40, baseDailyWen: 158, maxStaff: 2,
         staffRole: "掌炉匠师", staffSkill: "duanzao", staffMinLv: 20, staffMinPower: 0, staffWageWen: 70,
         ownerRoles: ["smith"], boomDis: ["war"], slumpDis: ["famine"],
-        desc: "锻造农具兵甲流水稳健；逢【兵祸过境】军械订单暴涨"
+        desc: "锻造农具兵甲流水稳健（东家或掌炉可免租炉费自锻高品兵甲）；逢【兵祸过境】军械订单暴涨"
       },
       {
         id: "tavern", name: "客栈酒肆", deedPriceTaels: 35, baseDailyWen: 140, maxStaff: 2,
@@ -129,9 +125,8 @@
       }
     ],
 
-    // 洛州孤城固定8处、外围市集固定3~4处（开局约60%归属当地五~四品老字号NPC，40%由官牙挂牌待售）
+    // 五大商埠 23 处定额实体铺面槽位
     CITY_INDUSTRY_SLOTS: [
-      // 1. 洛州孤城 (0,0) —— 8 处核心槽位（5处老字号 + 3处官牙空铺）
       { id: "ind_lz_clinic1", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "clinic",      name: "回春堂大药庐", deedPriceTaels: 45, baseDailyWen: 175, initNpcOwned: true },
       { id: "ind_lz_smithy1", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "smithy",      name: "洛阳百炼兵坊", deedPriceTaels: 44, baseDailyWen: 170, initNpcOwned: true },
       { id: "ind_lz_tavern1", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "tavern",      name: "醉仙望洛酒楼", deedPriceTaels: 38, baseDailyWen: 152, initNpcOwned: true },
@@ -141,25 +136,21 @@
       { id: "ind_lz_smithy2", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "smithy",      name: "城西老铁匠铺", deedPriceTaels: 40, baseDailyWen: 156, initNpcOwned: false },
       { id: "ind_lz_tavern2", cityKey: "0,0",  cityName: "洛州孤城", x: 0,  y: 0,  type: "tavern",      name: "迎风悦来客栈", deedPriceTaels: 35, baseDailyWen: 140, initNpcOwned: false },
 
-      // 2. 朔风边集 (-4,4) —— 4 处槽位（2处老字号 + 2处官牙空铺）
       { id: "ind_bj_smithy1", cityKey: "-4,4", cityName: "朔风边集", x: -4, y: 4,  type: "smithy",      name: "朔风军械铁坊", deedPriceTaels: 38, baseDailyWen: 150, initNpcOwned: true },
       { id: "ind_bj_depot1",  cityKey: "-4,4", cityName: "朔风边集", x: -4, y: 4,  type: "trade_depot", name: "塞北皮毛货栈", deedPriceTaels: 32, baseDailyWen: 132, initNpcOwned: true },
       { id: "ind_bj_farm1",   cityKey: "-4,4", cityName: "朔风边集", x: -4, y: 4,  type: "farm",        name: "关外屯垦牧庄", deedPriceTaels: 25, baseDailyWen: 106, initNpcOwned: false },
       { id: "ind_bj_tavern1", cityKey: "-4,4", cityName: "朔风边集", x: -4, y: 4,  type: "tavern",      name: "饮马边风酒肆", deedPriceTaels: 30, baseDailyWen: 122, initNpcOwned: false },
 
-      // 3. 南津盐渡 (3,-3) —— 4 处槽位（3处老字号 + 1处官牙空铺）
       { id: "ind_yd_clinic1", cityKey: "3,-3", cityName: "南津盐渡", x: 3,  y: -3, type: "clinic",      name: "药谷悬壶药庐", deedPriceTaels: 40, baseDailyWen: 156, initNpcOwned: true },
       { id: "ind_yd_depot1",  cityKey: "3,-3", cityName: "南津盐渡", x: 3,  y: -3, type: "trade_depot", name: "南津官引盐栈", deedPriceTaels: 35, baseDailyWen: 142, initNpcOwned: true },
       { id: "ind_yd_tavern1", cityKey: "3,-3", cityName: "南津盐渡", x: 3,  y: -3, type: "tavern",      name: "临江听涛酒楼", deedPriceTaels: 32, baseDailyWen: 130, initNpcOwned: true },
       { id: "ind_yd_farm1",   cityKey: "3,-3", cityName: "南津盐渡", x: 3,  y: -3, type: "farm",        name: "南津圩田鱼庄", deedPriceTaels: 26, baseDailyWen: 110, initNpcOwned: false },
 
-      // 4. 万金商镇 (4,3) —— 4 处槽位（2处老字号 + 2处官牙空铺）
       { id: "ind_wj_tavern1", cityKey: "4,3",  cityName: "万金商镇", x: 4,  y: 3,  type: "tavern",      name: "万金销金大楼", deedPriceTaels: 42, baseDailyWen: 168, initNpcOwned: true },
       { id: "ind_wj_clinic1", cityKey: "4,3",  cityName: "万金商镇", x: 4,  y: 3,  type: "clinic",      name: "千金养生药堂", deedPriceTaels: 40, baseDailyWen: 158, initNpcOwned: true },
       { id: "ind_wj_depot1",  cityKey: "4,3",  cityName: "万金商镇", x: 4,  y: 3,  type: "trade_depot", name: "四海通汇商栈", deedPriceTaels: 36, baseDailyWen: 146, initNpcOwned: false },
       { id: "ind_wj_smithy1", cityKey: "4,3",  cityName: "万金商镇", x: 4,  y: 3,  type: "smithy",      name: "精金百器铁坊", deedPriceTaels: 38, baseDailyWen: 150, initNpcOwned: false },
 
-      // 5. 赤砂漕渡 (2,0) —— 3 处槽位（2处老字号 + 1处官牙空铺）
       { id: "ind_cs_depot1",  cityKey: "2,0",  cityName: "赤砂漕渡", x: 2,  y: 0,  type: "trade_depot", name: "赤砂漕运货栈", deedPriceTaels: 30, baseDailyWen: 122, initNpcOwned: true },
       { id: "ind_cs_tavern1", cityKey: "2,0",  cityName: "赤砂漕渡", x: 2,  y: 0,  type: "tavern",      name: "顺风帆影茶肆", deedPriceTaels: 28, baseDailyWen: 115, initNpcOwned: true },
       { id: "ind_cs_farm1",   cityKey: "2,0",  cityName: "赤砂漕渡", x: 2,  y: 0,  type: "farm",        name: "漕河滩涂良庄", deedPriceTaels: 25, baseDailyWen: 105, initNpcOwned: false }

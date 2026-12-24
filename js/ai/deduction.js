@@ -3,41 +3,95 @@
 
   LS.Events = LS.Events || {};
 
+  // T0 即时当面危机事件（未开急报暂停时当场按大五+战力差+伤势直决，绝不在信箱干等 30 天）
+  var T0_URGENT_TYPES = [
+    "nemesis_hunt", "npc_extort", "auction_ambush", "scheme_detected",
+    "orphan_truth", "dying_elder", "orphan_aftermath", "npc_peddle", "secret_map"
+  ];
+
   LS.extend(LS.Events, {
+    isImmediateUrgentType: function (type) {
+      return T0_URGENT_TYPES.indexOf(type) !== -1;
+    },
+
+    getFeudReasonLabel: function (attacker, defender) {
+      if (!attacker || !defender) return "江湖旧怨";
+      var rA = LS.State.getRel(attacker, defender.id, defender.name);
+      var rD = LS.State.getRel(defender, attacker.id, attacker.name);
+      if (rA && rA.title) return rA.title;
+      if (rD && rD.title) return rD.title;
+      var h = Math.max((rA && rA.hatred) || 0, (rD && rD.hatred) || 0);
+      return h >= 70 ? "不共戴天血仇" : "昔日结怨难平";
+    },
+
     // =========================================================================
-    // 1. 急报箱（非阻塞抉择：最多5条，30日有效期，到期按5条人格暗数自动拍板）
+    // 1. 急报箱（v2.1.3 时效分轨：T0 当面危机挂机直决 / 暂停即决 + 现场同格校验；T1 慢书信保留 15~25 日）
     // =========================================================================
     pushUrgent: function (item) {
       var s = LS.State.current;
-      if (!s || !s.player.alive) return;
+      if (!s || !s.player || !s.player.alive) return;
+      var p = s.player;
+      var isT0 = this.isImmediateUrgentType(item.type);
+
+      item.id = "urg_" + s.tick + "_" + LS.State.randInt(100, 999);
+      item.isT0 = isT0;
+      item.ux = item.x !== undefined ? item.x : p.x;
+      item.uy = item.y !== undefined ? item.y : p.y;
+      item.uz = item.z !== undefined ? item.z : p.z;
+
+      // T0 当面遭遇且玩家未开启「遇急报自动暂停」：时间向前不停留，当场结合心性与战力伤势直决！
+      if (isT0 && !s.autoPauseUrgent) {
+        var autoOpt = this.pickAutoOptionByPersonality(p, item);
+        this.executeUrgentDecision(item, autoOpt, true, "【当场遭遇·心性直决】");
+        return;
+      }
+
       if (s.urgentBox.length >= 5) return;
       for (var i = 0; i < s.urgentBox.length; i++) {
         if (s.urgentBox[i].type === item.type) return;
       }
-      item.id = "urg_" + s.tick + "_" + LS.State.randInt(100, 999);
-      item.expireTick = s.tick + 30;
+
+      item.expireTick = isT0 ? (s.tick + 1) : (s.tick + (item.type === "player_jailed" ? 10 : 20));
       s.urgentBox.push(item);
 
-      LS.State.addLog("important", "【江湖急报】收到一封待决急报：「" + item.title + "」（可点右上角急报箱拍板，逾期将按你心性自行决断）。");
+      LS.State.addLog(
+        "important",
+        isT0
+          ? ("【当面危机·已暂停】眼前突发：「" + item.title + "」（请即刻点右上角急报拍板；若继续推进时间将当场按心性局势自决）。")
+          : ("【江湖急报】收到一封待决急报：「" + item.title + "」（可点右上角急报箱拍板，逾期将按你心性自行决断）。")
+      );
       if (s.autoPauseUrgent && LS.World) {
         LS.World.setSpeed(0);
       }
     },
 
-    // v2.1.1 急报逾期自决全面概率权重化（大五人格连续加权抽签，取代死板三元硬切）
+    // v2.1.3 急报自决全面接入「敌我队伍战力比 + 自身当前伤毒状态」连续乘数，拒绝带重伤无脑送头
     pickAutoOptionByPersonality: function (player, urg) {
       var prof = this.getPersonalityProfile ? this.getPersonalityProfile(player) : {
         goodBias: 1, evilBias: 1, orderBias: 1, chaosBias: 1, socBias: 1, expBias: 1, greedBias: 1, emoMult: 1
       };
       var totalW = LS.State.getTotalWen(player);
       var cashW = LS.State.getWen(player);
+      var target = urg.npcId ? LS.State.findActor(urg.npcId) : null;
+
+      var myTeamPow = this.calcActorTeamPower ? this.calcActorTeamPower(player) : LS.Combat.calcPower(player);
+      var oppTeamPow = target ? (this.calcActorTeamPower ? this.calcActorTeamPower(target) : LS.Combat.calcPower(target)) : 55;
+      var powRatio = myTeamPow / Math.max(10, oppTeamPow);
+      var wSum = LS.State.totalWounds(player).sum;
+      var pSum = LS.State.totalPoisons(player);
+      var severeHurt = (player.wounds.head.ext >= 24 || player.wounds.head.int >= 24 ||
+        player.wounds.torso.ext >= 24 || player.wounds.torso.int >= 24 || wSum >= 44 || pSum >= 24 || (player.starveDays || 0) >= 4);
+
+      var fightFitM = LS.State.clamp(Math.pow(powRatio, 1.70) * (severeHurt ? 0.26 : 1.0), 0.05, 2.60);
+      var evadeNeedM = LS.State.clamp((1 / Math.max(0.35, powRatio)) * (severeHurt ? 1.95 : 1.0), 0.45, 3.50);
+
       var pool = null;
 
       if (urg.type === "nemesis_hunt") {
         pool = [
-          { opt: 0, w: 18 * (0.5 * prof.evilBias + 0.5 * prof.orderBias) * prof.emoMult },
-          { opt: 1, w: totalW >= 3000 ? (18 * prof.socBias * prof.goodBias) : 0 },
-          { opt: 2, w: 16 * (0.6 * prof.chaosBias + 0.4 * prof.goodBias) }
+          { opt: 0, w: 18 * fightFitM * (0.5 * prof.evilBias + 0.5 * prof.orderBias) * prof.emoMult },
+          { opt: 1, w: totalW >= 3000 ? (17 * evadeNeedM * prof.socBias * prof.goodBias) : 0 },
+          { opt: 2, w: 18 * evadeNeedM * (0.55 * prof.chaosBias + 0.45 * (prof.calmBias || 1)) }
         ];
       } else if (urg.type === "faction_invite") {
         pool = [
@@ -45,8 +99,9 @@
           { opt: 1, w: 16 * prof.expBias * prof.chaosBias }
         ];
       } else if (urg.type === "secret_map") {
+        var askMapWen = urg.price || 2200;
         pool = [
-          { opt: 0, w: totalW >= 3200 ? (20 * prof.expBias * prof.greedBias) : 0 },
+          { opt: 0, w: totalW >= askMapWen + 500 ? (20 * prof.expBias * prof.greedBias) : 0 },
           { opt: 1, w: 18 * prof.orderBias }
         ];
       } else if (urg.type === "sworn_offer") {
@@ -58,8 +113,8 @@
         var canSave = (player.bag && player.bag.neidan > 0) || (player.skills && player.skills.yishu && player.skills.yishu.lv >= 45);
         pool = [
           { opt: 0, w: canSave ? (28 * prof.goodBias * prof.orderBias) : 0 },
-          { opt: 1, w: 20 * (0.6 * prof.orderBias + 0.4 * prof.goodBias) },
-          { opt: 2, w: 16 * prof.evilBias * prof.greedBias * prof.chaosBias }
+          { opt: 1, w: 20 * (0.6 * prof.orderBias + 0.4 * prof.goodBias) * (severeHurt ? 1.6 : 1.0) },
+          { opt: 2, w: 15 * prof.evilBias * prof.greedBias * prof.chaosBias * (severeHurt ? 0.35 : 1.0) }
         ];
       } else if (urg.type === "orphan_aftermath") {
         pool = [
@@ -70,22 +125,22 @@
       } else if (urg.type === "orphan_truth") {
         pool = [
           { opt: 0, w: 22 * prof.goodBias * prof.orderBias },
-          { opt: 1, w: 18 * prof.evilBias * prof.emoMult }
+          { opt: 1, w: 18 * fightFitM * prof.evilBias * prof.emoMult }
         ];
       } else if (urg.type === "npc_extort") {
         pool = [
-          { opt: 0, w: 20 * (0.5 * prof.orderBias + 0.5 * prof.evilBias) * prof.emoMult },
-          { opt: 1, w: cashW >= (urg.fee || 500) ? (18 * prof.goodBias * prof.chaosBias) : 0 }
+          { opt: 0, w: 19 * fightFitM * (0.5 * prof.orderBias + 0.5 * prof.evilBias) * prof.emoMult },
+          { opt: 1, w: cashW >= (urg.fee || 500) ? (18 * evadeNeedM * (0.5 * prof.goodBias + 0.5 * (prof.calmBias || 1))) : 0 }
         ];
       } else if (urg.type === "npc_peddle") {
         pool = [
-          { opt: 0, w: totalW >= (urg.price || 400) ? (20 * prof.expBias) : 0 },
+          { opt: 0, w: totalW >= (urg.price || 400) + 400 ? (20 * prof.expBias) : 0 },
           { opt: 1, w: 16 * prof.orderBias }
         ];
       } else if (urg.type === "auction_ambush") {
         pool = [
-          { opt: 0, w: 20 * (0.5 * prof.orderBias + 0.5 * prof.evilBias) * prof.emoMult },
-          { opt: 1, w: 16 * prof.chaosBias * prof.expBias }
+          { opt: 0, w: 19 * fightFitM * (0.5 * prof.orderBias + 0.5 * prof.evilBias) * prof.emoMult },
+          { opt: 1, w: 18 * evadeNeedM * (0.55 * prof.chaosBias + 0.45 * prof.expBias) }
         ];
       } else if (urg.type === "player_jailed") {
         pool = [
@@ -110,6 +165,33 @@
       return 0;
     },
 
+    // 校验 T0 当面事件结算时的物理现场有效性（防隔空爆头、防狱中仇家跨墙砍人）
+    validateUrgentScene: function (player, urg, target) {
+      if (!urg || !urg.isT0) return { valid: true };
+      if (player.prison) {
+        return { valid: false, msg: "你已被收押入州狱，此前的城外纠葛暂告错开。" };
+      }
+      var needTargetSameCell = (urg.type === "nemesis_hunt" || urg.type === "npc_extort" ||
+        urg.type === "auction_ambush" || urg.type === "scheme_detected" ||
+        urg.type === "orphan_truth" || urg.type === "npc_peddle");
+      if (needTargetSameCell) {
+        if (!target || !target.alive) {
+          return { valid: false, msg: "【时过境迁】对方已不在人世，这场当面对峙随之烟消云散。" };
+        }
+        if (target.prison) {
+          return { valid: false, msg: "【仇家落网】【" + target.name + "】已被锁入洛州州狱，眼下无从向你发难。" };
+        }
+        if (target.x !== player.x || target.y !== player.y || target.z !== player.z) {
+          return { valid: false, msg: "【错身避开】你与【" + target.name + "】已不在同一地界，先前的截堵不攻自解。" };
+        }
+        return { valid: true };
+      }
+      if (urg.ux !== undefined && (player.x !== urg.ux || player.y !== urg.uy || player.z !== urg.uz)) {
+        return { valid: false, msg: "【行迹已远】你已离开事发之地，先前的奇遇偶遇随之散去。" };
+      }
+      return { valid: true };
+    },
+
     resolveUrgent: function (urgentId, optIdx, isAuto) {
       var s = LS.State.current;
       var p = s.player;
@@ -121,40 +203,60 @@
       if (idx === -1) return;
       var urg = s.urgentBox.splice(idx, 1)[0];
       var prefix = isAuto ? "【急报逾期·心性自决】" : "【急报拍板】";
+      this.executeUrgentDecision(urg, optIdx, isAuto, prefix);
+      LS.State.save();
+      if (LS.UI && LS.UI.renderAll) LS.UI.renderAll();
+    },
+
+    executeUrgentDecision: function (urg, optIdx, isAuto, customPrefix) {
+      var s = LS.State.current;
+      var p = s ? s.player : null;
+      if (!s || !p || !p.alive || !urg) return;
+      var prefix = customPrefix || (isAuto ? "【心性自决】" : "【急报拍板】");
       var target = urg.npcId ? LS.State.findActor(urg.npcId) : null;
 
+      var sceneChk = this.validateUrgentScene(p, urg, target);
+      if (!sceneChk.valid) {
+        LS.State.addLog("normal", sceneChk.msg);
+        return;
+      }
+
       if (urg.type === "nemesis_hunt") {
+        var feudTag = urg.feudReason || this.getFeudReasonLabel(target, p);
         if (optIdx === 0 && target && target.alive) {
-          LS.State.addLog("combat", prefix + "面对仇家【" + target.name + "】堵门叫阵，你拔刃迎战！");
+          LS.State.addLog("combat", prefix + "因「" + feudTag + "」遭仇家【" + target.name + "】当面截堵叫阵，你拔刃迎战！");
           LS.Combat.resolveDuel(p, target, true);
         } else if (optIdx === 1 && target && target.alive && LS.State.payWen(p, 3000, true)) {
           LS.State.addWen(target, 3000);
           LS.State.adjustRel(target, p, { hatred: -30, favor: 10 });
           LS.State.recordLife(p, "破财3两纹银与仇家【" + target.name + "】暂缓干戈", { social: 3, sensitivity: -2 }, false);
-          LS.State.addLog("important", prefix + "你奉上 3 两赔礼周旋，【" + target.name + "】冷哼一声暂且罢手。");
+          LS.State.addLog("important", prefix + "面对因「" + feudTag + "」寻来的【" + target.name + "】，你奉上 3 两赔礼周旋，对方冷哼一声暂且罢手。");
         } else {
-          var chk = this.rollCheck(p, p.skills.qinggong.lv + p.attrs.agi * 0.4, 58, "轻功遁走");
+          var chk = this.rollCheck(p, p.skills.qinggong.lv + p.attrs.agi * 0.4, 56, "轻功遁走");
           if (chk.ok) {
             p.x = LS.State.clamp(p.x + LS.State.pick([-1, 1]), -6, 6);
-            LS.State.addLog("normal", prefix + "你施展身法甩开仇家耳目，遁往邻近区域。", chk.tag);
+            LS.State.syncPartyPosition(p);
+            LS.State.addLog("normal", prefix + "仇家【" + target.name + "】（" + feudTag + "）拦路寻仇，你见势不妙施展身法甩开耳目遁往邻区。", chk.tag);
           } else if (target && target.alive) {
-            LS.State.addLog("combat", prefix + "你想抽身退避却被【" + target.name + "】截断退路，被迫死战！", chk.tag);
+            LS.State.addLog("combat", prefix + "仇家【" + target.name + "】（" + feudTag + "）死死封住去路，你想抽身退避未果，被迫拔刃死战！", chk.tag);
             LS.Combat.resolveDuel(target, p, true);
           }
         }
       } else if (urg.type === "faction_invite") {
         var fac = LS.State.getFaction(urg.factionId);
         if (optIdx === 0 && fac) {
-          LS.World.joinFaction(p, fac.id);
-          LS.State.addWen(p, 2000);
-          p.merit += 20;
-          LS.State.addLog("important", prefix + "你应允招揽加入【" + fac.name + "】，获安家费 2 两与初功 20 点。");
+          if (LS.World.joinFaction(p, fac.id)) {
+            LS.State.addWen(p, 2000);
+            p.merit += 20;
+            LS.State.addLog("important", prefix + "你应允招揽加入【" + fac.name + "】，获安家费 2 两与初功 20 点。");
+          }
         } else {
           LS.State.recordLife(p, "婉拒【" + (fac ? fac.name : "大派") + "】招揽，坚守自在之身", { explore: 3, social: -2 }, false);
           LS.State.addLog("normal", prefix + "你婉拒了势力招揽，继续逍遥乱世。");
         }
       } else if (urg.type === "secret_map") {
-        if (optIdx === 0 && LS.State.payWen(p, 3200, true)) {
+        var mapCost = urg.price || 2200;
+        if (optIdx === 0 && LS.State.payWen(p, mapCost, true)) {
           var rx = urg.tx, ry = urg.ty, rz = urg.tz;
           var potMap = LS.World.getPotentialResource(rx, ry, rz);
           var nd = LS.World.getSparseNode(rx, ry, rz, true);
@@ -164,12 +266,12 @@
             nd.resource = { id: potMap.id, name: potMap.name, item: potMap.item, skill: potMap.skill, stock: mapStock };
           }
           if (nd.resource && nd.resource.stock > 0) {
-            LS.State.addLog("important", prefix + "你斥资 3两200文 买下羊皮残图，按图索骥锁定 (" + rx + "," + ry + "," + rz + ") 确藏有【" + nd.resource.name + "】（余量 " + nd.resource.stock + "）！");
+            LS.State.addLog("important", prefix + "你花费 " + LS.State.fmtWen(mapCost) + " 自老山客手中买下羊皮残图，按图核实 (" + rx + "," + ry + "," + rz + ") 确藏有【" + nd.resource.name + "】（余量 " + nd.resource.stock + "）！");
           } else {
-            LS.State.addLog("normal", prefix + "你花 3两200文 买下残图核对山川，却发现 (" + rx + "," + ry + "," + rz + ") 处秘藏早已被前人捷足先登掘空了！");
+            LS.State.addLog("normal", prefix + "你花 " + LS.State.fmtWen(mapCost) + " 买下残图核对山川，却发现 (" + rx + "," + ry + "," + rz + ") 处秘藏早已被前人捷足先登掘空了！");
           }
         } else {
-          LS.State.addLog("normal", prefix + "你置之一笑，未买那来路不明的残图。");
+          LS.State.addLog("normal", prefix + "你置之一笑，未买老山客兜售的残图。");
         }
       } else if (urg.type === "sworn_offer") {
         if (optIdx === 0 && target && target.alive) {
@@ -181,7 +283,6 @@
           LS.State.addLog("normal", prefix + "你淡然推辞了结拜之议。");
         }
       } else if (urg.type === "dying_elder") {
-        // v2.1.1 收编旧奇遇：秘籍限 7~9 品为主(18% 5~6品残篇，绝不白爆1~4品神功)，银钱压回 400~1800文，行凶有临终反扑与治安悬赏
         var lowManuals = LS.Data.MANUALS.filter(function (x) { return x.grade >= 7; });
         var midManuals = LS.Data.MANUALS.filter(function (x) { return x.grade === 5 || x.grade === 6; });
         if (optIdx === 0 && (p.bag.neidan > 0 || p.skills.yishu.lv >= 45)) {
@@ -209,12 +310,13 @@
             var lr2 = LS.State.learnManual(p, m2, true);
             LS.State.recordLife(p, "荒僻处趁人之危结果重伤老者，夺钱" + LS.State.fmtWen(gainW) + "与《" + lr2.label + "》", { kindness: -10, karma: 14 }, true);
             LS.State.addLog("combat", prefix + "你心狠手辣趁火打劫，夺得 " + LS.State.fmtWen(gainW) + " 及血迹斑斑的《" + lr2.label + "》！" + woundNote, elderChk.tag);
-            var terNow = LS.World.getTerrainAt(p.x, p.y, p.z);
-            var witnesses = s.npcs.filter(function (o) { return o.alive && !o.prison && o.x === p.x && o.y === p.y && o.z === p.z; });
-            if ((terNow && (terNow.hasMarket || terNow.id === "road")) || witnesses.length > 0) {
+            var witnesses = s.npcs.filter(function (o) {
+              return o.alive && !o.prison && o.partyLeaderId !== p.id && o.x === p.x && o.y === p.y && o.z === p.z;
+            });
+            if (witnesses.length > 0) {
               p.bounty = Math.min(200, (p.bounty || 0) + 4);
               if (LS.World && LS.World.handleCrimeExposed) {
-                LS.World.handleCrimeExposed(p, witnesses[0] || p, "robbery", "荒僻处杀人夺财遭人目击");
+                LS.World.handleCrimeExposed(p, witnesses[0], "murder", "荒僻处杀人夺财遭人目击");
               }
             }
           }
@@ -297,7 +399,7 @@
           LS.State.addLog("combat", prefix + "夜巷杀机骤现！你护紧刚拍下的【" + (urg.lotName || "奇珍") + "】，拔刃迎击眼红截道的【" + target.name + "】！");
           LS.Combat.resolveDuel(target, p, true, false);
         } else {
-          var escChk = this.rollCheck(p, p.skills.qinggong.lv + p.attrs.agi * 0.45, 58, "夜巷脱身");
+          var escChk = this.rollCheck(p, p.skills.qinggong.lv + p.attrs.agi * 0.45, 56, "夜巷脱身");
           if (escChk.ok) {
             LS.State.addLog("normal", prefix + "你借夜色矮墙飞身掠出重围，将尾随觊觎的【" + target.name + "】甩在身后。", escChk.tag);
           } else {
@@ -306,15 +408,16 @@
           }
         }
       } else if (urg.type === "player_jailed") {
+        if (!p.prison) return;
         if (urg.isDeathRow) {
-          if (optIdx === 1 && p.prison && LS.World && LS.World.bribeDeathRow) {
+          if (optIdx === 1 && LS.World && LS.World.bribeDeathRow) {
             LS.World.bribeDeathRow(p);
-          } else if (optIdx === 0 && p.prison && LS.World && LS.World.attemptPrisonBreak) {
+          } else if (optIdx === 0 && LS.World && LS.World.attemptPrisonBreak) {
             LS.World.attemptPrisonBreak(p, "canal");
-          } else if (p.prison && LS.Combat && LS.Combat.expelPoisonByQi) {
+          } else if (LS.Combat && LS.Combat.expelPoisonByQi) {
             LS.Combat.expelPoisonByQi(p, false);
           }
-        } else if (p.prison) {
+        } else {
           if (optIdx === 0 && LS.World && LS.World.payJailerBribe) {
             if (!LS.World.payJailerBribe(p)) {
               LS.State.addLog("normal", prefix + "囊中钱钞不足孝敬牢头，只得咬牙硬挺。");
@@ -340,6 +443,7 @@
         );
       } else if (urg.type === "scheme_detected" && target && target.alive) {
         target.schemingTargetId = null;
+        target.schemingUntilTick = 0;
         if (optIdx === 0) {
           LS.State.adjustRel(target, p, { hatred: 35, fear: 15, favor: -35 });
           LS.State.adjustRel(p, target, { hatred: 35, favor: -35 });
@@ -349,25 +453,27 @@
           LS.State.addLog("normal", prefix + "你不动声色借故泼去毒酒，暗中将【" + target.name + "】列入重点提防名册。");
         }
       }
-
-      LS.State.save();
-      if (LS.UI && LS.UI.renderAll) LS.UI.renderAll();
     },
 
     tickUrgentExpirations: function () {
       var s = LS.State.current;
       if (!s || !s.urgentBox.length) return;
       for (var i = s.urgentBox.length - 1; i >= 0; i--) {
-        if (s.tick >= s.urgentBox[i].expireTick) {
-          var urg = s.urgentBox[i];
-          var autoOpt = this.pickAutoOptionByPersonality(s.player, urg);
-          this.resolveUrgent(urg.id, autoOpt, true);
+        var u = s.urgentBox[i];
+        // 出狱后自动销毁尚未点击的狱内急报
+        if (u.type === "player_jailed" && s.player && !s.player.prison) {
+          s.urgentBox.splice(i, 1);
+          continue;
+        }
+        if (s.tick >= u.expireTick) {
+          var autoOpt = this.pickAutoOptionByPersonality(s.player, u);
+          this.resolveUrgent(u.id, autoOpt, true);
         }
       }
     },
 
     // =========================================================================
-    // 2. 三类纯数值触发源与人际碰撞（后续 v1.4.2 升级为通用四步推演引擎）
+    // 2. 内在心魔与环境触发器（v2.1.3 下调老山客残图售价至 1.8~2.4 两，归还勘测与奇遇价值）
     // =========================================================================
     runInternalTrigger: function (actor, hereNpcs) {
       var h = actor.hidden;
@@ -475,7 +581,6 @@
             : ("荒草间矗立着【" + g0.name + "】的无主孤冢（可在右栏「立体空间」或「遗冢」页签亲手挖掘）！"));
           return true;
         } else {
-          // v2.1.2 废除 NPC 探墓 0/1 硬门槛与凭空刷工具：改按大五连续概率，且缺火折铁锹须实打实扣款自购
           var tProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { expBias: 1, evilBias: 0.6, chaosBias: 1 };
           var aFacT = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
           var rightDamp = (aFacT && (aFacT.righteous || aFacT.line === "court")) ? 0.22 : 1.0;
@@ -509,7 +614,6 @@
         var isWildOrDeep = !curTer || !curTer.hasMarket || z !== 0;
         var sCurEnv = LS.State.current;
         var tickNow = sCurEnv ? sCurEnv.tick : 1;
-        // v2.1.2 进一步收紧荒野奇遇稀缺度，残图仅指向地图真实潜藏节点，绝不凭空造墓
         if (isWildOrDeep && tickNow >= (actor.dyingElderCdTick || 0) && Math.random() < 0.003) {
           actor.dyingElderCdTick = tickNow + 270;
           this.pushUrgent({
@@ -520,7 +624,7 @@
           });
           return true;
         }
-        if (tickNow >= (actor.secretMapCdTick || 0) && Math.random() < 0.0035) {
+        if (isWildOrDeep && tickNow >= (actor.secretMapCdTick || 0) && Math.random() < 0.0045) {
           var realMapSpots = [];
           for (var mx = -6; mx <= 6; mx++) {
             for (var my = -6; my <= 6; my++) {
@@ -538,15 +642,17 @@
           }
           if (realMapSpots.length > 0) {
             var spPick = LS.State.pick(realMapSpots);
-            actor.secretMapCdTick = tickNow + 180;
+            var askPrice = LS.State.randInt(18, 24) * 100;
+            actor.secretMapCdTick = tickNow + 160;
             this.pushUrgent({
               type: "secret_map",
+              price: askPrice,
               title: "落魄老山客兜售深层秘藏残图",
-              desc: "一名满身泥腥的老汉神神秘秘凑近，愿以 3两200文 出售一处深层矿脉或古墓的真实堪舆坐标。",
+              desc: "一名满身泥腥的老山客神神秘秘凑近，愿以 " + LS.State.fmtWen(askPrice) + " 捡漏价出售一处深层矿脉或古墓的堪舆残图。",
               tx: spPick.x,
               ty: spPick.y,
               tz: spPick.z,
-              options: ["花 3两200文 买下坐标", "挥手驱离"]
+              options: ["花 " + LS.State.fmtWen(askPrice) + " 买下残图", "挥手驱离"]
             });
             return true;
           }
@@ -556,8 +662,8 @@
     },
 
     // =========================================================================
-    // v2.1.0 通用「四步人际与阴谋推演引擎」（取代散装随机摸包/无脑邀战，玩家挂机与全体 NPC 共用）
-    // 第一步算动机(Why) -> 第二步算顾忌(Constraint) -> 第三步挑明暗手段(How) -> 第四步接招防备与败露因果
+    // 3. 全因素连续概率人际与阴谋推演引擎
+    // （v2.1.3 拆分图钱摸包/江湖盗书与边际家产连续衰减、去巧工扒手化、schemingTargetId 逾期自清、闹市杀人立案修复）
     // =========================================================================
     calcActorTeamPower: function (actor) {
       if (!actor || !actor.alive) return 5;
@@ -571,16 +677,21 @@
       return sum;
     },
 
-    hasValuableStealableManual: function (target, viewer) {
-      if (!target || !target.bookProgress) return false;
+    getBestStealableManualGrade: function (target, viewer) {
+      if (!target || !target.bookProgress) return 0;
+      var bestG = 0;
       var keys = Object.keys(target.bookProgress);
       for (var i = 0; i < keys.length; i++) {
         var m = LS.Data.getManualMeta(keys[i]);
         if (m && m.grade <= 6 && (!viewer || !viewer.bookProgress || !viewer.bookProgress[m.id])) {
-          return true;
+          if (bestG === 0 || m.grade < bestG) bestG = m.grade;
         }
       }
-      return false;
+      return bestG;
+    },
+
+    hasValuableStealableManual: function (target, viewer) {
+      return this.getBestStealableManualGrade(target, viewer) > 0;
     },
 
     hasSameCityShopRivalry: function (a, b) {
@@ -597,15 +708,24 @@
       return false;
     },
 
-    // =========================================================================
-    // v2.1.1 全因素连续概率权重人际推演引擎（废除 0/1 开关与死选第一名，全候选动作同池抽签）
-    // W(a) = W_base * M_性格 * M_关系 * M_处境利益 * M_身份与风险 * M_能力特长 * M_近期衰减
-    // =========================================================================
     deduceSocialAction: function (actor, peers) {
       var s = LS.State.current;
       if (!s || !actor || !actor.alive || actor.prison || actor.cangue || (actor.cangueDays || 0) > 0 || LS.State.isChild(actor)) {
         return false;
       }
+
+      var self = this;
+      var tick = s.tick || 1;
+
+      // v2.1.3 敬酒铺垫（schemingTargetId）到期或目标已死/在押时自动清空解锁，根除终身无法新铺垫 Bug
+      if (actor.schemingTargetId) {
+        var scRef = LS.State.findActor(actor.schemingTargetId);
+        if (tick > (actor.schemingUntilTick || 0) || !scRef || !scRef.alive || scRef.prison) {
+          actor.schemingTargetId = null;
+          actor.schemingUntilTick = 0;
+        }
+      }
+
       var validPeers = (peers || []).filter(function (o) {
         if (!o || !o.alive || o.id === actor.id || o.prison || LS.State.isChild(o)) return false;
         if (o.partyLeaderId === actor.id || actor.partyLeaderId === o.id) return false;
@@ -614,11 +734,8 @@
       });
       if (!validPeers.length) return false;
 
-      var self = this;
-      var tick = s.tick || 1;
       if (!actor.socialCd || typeof actor.socialCd !== "object") actor.socialCd = {};
 
-      // 1. 随机洗牌抽样 + v2.1.2 优先回捞已敬酒铺垫目标 & 洛州(0,0,0)官差优先盯防同格通缉犯
       var shuffle = function (arr) {
         var copy = arr.slice();
         for (var i = copy.length - 1; i > 0; i--) {
@@ -682,12 +799,16 @@
       var myBestSk = LS.Combat.getBestCombatSkill(actor);
       var myCash = LS.State.getWen(actor);
       var myTotalWen = LS.State.getTotalWen(actor);
+      var myEstateCnt = (actor.estates && actor.estates.length) ? actor.estates.length : 0;
+      var myEffectiveWealth = myTotalWen + myEstateCnt * 18000 + (actor.jobSlotId ? 2500 : 0);
+      var isDignifiedOwnerOrMaster = myEstateCnt > 0 || actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠" || actor.roleTag === "隐世术士";
       var myStanceScore = prof.stanceScore;
 
-      // 本地治安与属地威慑（设合理封顶，防止城内无限叠高把人逼死）
       var x = actor.x, y = actor.y, z = actor.z;
       var t = LS.World.getTerrainAt(x, y, z);
       var turfFac = LS.World.getFactionAt(x, y, z);
+      var localHeatLv = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, x, y, z) : 0;
+      var heatCrimeDamp = localHeatLv >= 2 ? 0.12 : (localHeatLv === 1 ? 0.28 : 1.0);
       var turfDet = 0;
       if (x === 0 && y === 0 && z === 0) {
         var nd0 = LS.World.getSparseNode(0, 0, 0, false);
@@ -702,8 +823,9 @@
 
       var statusBag =
         (isRighteousMember ? 28 : 0) +
-        ((actor.estates && actor.estates.length > 0) ? 16 : 0) +
-        ((actor.fame || 0) >= 60 ? 10 : 0);
+        (myEstateCnt > 0 ? 22 : 0) +
+        (isDignifiedOwnerOrMaster ? 12 : 0) +
+        ((actor.fame || 0) >= 60 ? 12 : 0);
 
       var getCdM = function (tid, act) {
         var last = actor.socialCd[tid + ":" + act];
@@ -732,7 +854,6 @@
       var actorPartyCnt = LS.State.getPartyMembers(actorPartyLead, true).length;
       var poisonSrc = LS.Combat.getAttackPoisonType(actor) || (actor.skills.dushu.lv >= 30 ? "stagnant" : null);
 
-      // 2. 构建统一加权抽签池（含静默跳过、正向/重关系社交、公职拿人、明面冲突、暗中阴招；五维共同发力）
       var pool = [];
       var playerLockedLegal = !!(actor.isPlayer && actor.jobId && actor.jobId !== "auto");
       var skipW = 26 * (0.55 + 0.55 * prof.d) * (0.65 + 0.50 * (prof.loneBias || 1)) * (0.65 + 0.45 * (prof.steadyBias || 1)) *
@@ -758,12 +879,13 @@
         var tCangue = !!(target.cangue || (target.cangueDays || 0) > 0);
         var tCash = LS.State.getWen(target);
         var tTotalWen = LS.State.getTotalWen(target);
-        var hasBook = self.hasValuableStealableManual(target, actor);
+        var bestStealGrade = self.getBestStealableManualGrade(target, actor);
+        var hasBook = bestStealGrade > 0;
         var peerColleague = self.hasSameCityShopRivalry(actor, target) ||
           ((actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠") && target.roleTag === actor.roleTag);
         var colleagueBondM = (peerColleague && hatred < 15) ? (0.80 + 0.65 * prof.goodBias * prof.socBias) : 1.0;
 
-        // --- A. 正向与正常社交（吃 goodBias / socBias / calmBias / 同行相惜） ---
+        // --- A. 正向与正常社交 ---
         if (hatred < 65) {
           var befW = 7.2 * prof.goodBias * prof.socBias * affM * colleagueBondM *
             (hatred >= 15 ? 0.25 : 1.0) * (favor >= 25 ? 1.25 : 1.0) * (sameSect ? 1.25 : 1.0) *
@@ -801,7 +923,6 @@
           pool.push({ act: "reconcile", target: target, w: recW, cat: "pos" });
         }
 
-        // NPC 自主重关系：结义、结缘成亲、组建 2~3 人江湖小队
         if (!actor.isPlayer && !target.isPlayer) {
           if (favor >= 50 && (theirRel.favor || 0) >= 40 && hatred < 15 && (theirRel.hatred || 0) < 15 && !myRel.title && !theirRel.title) {
             var swW = 10 * prof.goodBias * prof.socBias * affM * getCdM(target.id, "npc_sworn") * peerNorm;
@@ -822,17 +943,24 @@
           }
         }
 
-        // --- B. 公职捕盗 / 侠义拿人（目标有悬赏；洛州地面官差大幅强化盯防缉捕） ---
+        // --- B. 公职捕盗 / 侠义拿人（洛州基层白役/队正巡街权重更高，高官不抢街头毛贼） ---
         if ((target.bounty || 0) >= 3 && !sameSect) {
           var isLuozhouCop = (x === 0 && y === 0 && z === 0 && actor.factionId === "gov_luozhou");
-          var hunterM = isLuozhouCop ? 5.2 : (actor.factionId === "gov_luozhou" ? 2.6 : (isRighteousMember ? 1.35 : 0.35));
+          var copRankScale = 1.0;
+          if (actor.factionId === "gov_luozhou") {
+            var rLv = actor.rankLv || 0;
+            copRankScale = (target.bounty < 15)
+              ? (rLv <= 1 ? 1.35 : (rLv === 2 ? 0.75 : (rLv <= 4 ? 0.25 : 0.06)))
+              : (rLv >= 2 ? 1.35 : 0.95);
+          }
+          var hunterM = (isLuozhouCop ? 5.2 : (actor.factionId === "gov_luozhou" ? 2.6 : (isRighteousMember ? 1.35 : 0.35))) * copRankScale;
           var capPowM = myTeamPow >= oppTeamPow * 0.82 ? 1.45 : 0.22;
           var dutyW = 9.5 * (0.45 + Math.min(2.4, target.bounty / 12)) * prof.orderBias * hunterM * capPowM *
             getCdM(target.id, "duty") * peerNorm;
           pool.push({ act: "duty", target: target, w: dutyW, cat: "open" });
         }
 
-        // --- C. 敌对与阴谋动作（同行温和化+五维分化、高仁善非线性陡降、未反目重关系极严底线、敬酒铺垫闭环、玩家与NPC同权） ---
+        // --- C. 敌对与阴谋动作（v2.1.3 边际财富连续衰减 + 拆分图钱/盗书 + 去巧工扒手化 + 局部风声收敛） ---
         var sectRival = false;
         if (sameSect && actorFac && actor.rankLv >= 1 && target.rankLv === actor.rankLv + 1) {
           var slotInfo = LS.World.getRankSlotInfo(actorFac, target.rankLv);
@@ -843,18 +971,31 @@
         var rivDrive = sectRival
           ? (0.52 * prof.expBias * (0.65 + 0.45 * (prof.sensBias || 1)))
           : (peerColleague ? (0.18 * prof.greedBias * (0.65 + 0.45 * (prof.sensBias || 1))) : 0.05);
-        var greedDrive = (tCash >= 200 || hasBook)
-          ? ((myTotalWen < 900 ? 1.45 : 0.42) * prof.greedBias * (tCash >= 200 ? Math.min(1.85, tCash / 1300 + 0.40) : 0.82))
-          : 0.03;
+
+        // 边际家产连续效用衰减：身家数十两或坐拥老字号铺面的东家，对几百文散碎铜板贪念自然趋近极微
+        var povertyMult = myTotalWen < 350
+          ? 1.65
+          : (myTotalWen < 950 ? 1.15 : (1 / (1 + Math.pow(myEffectiveWealth / 2400, 1.32))));
+        var starveBoost = 1 + Math.min(1.8, (actor.starveDays || 0) * 0.35);
+        var relCashGain = tCash / Math.max(450, myEffectiveWealth * 0.85);
+        var cashGreedDrive = tCash >= 150
+          ? (LS.State.clamp(relCashGain * 1.55 + 0.16, 0.015, 1.85) * povertyMult * starveBoost * prof.greedBias)
+          : 0;
+        var bookAllure = bestStealGrade > 0
+          ? (bestStealGrade <= 3 ? 1.45 : (bestStealGrade <= 5 ? 0.90 : 0.42))
+          : 0;
+        var bookGreedDrive = hasBook
+          ? (bookAllure * (0.45 + 0.55 * prof.expBias) * prof.greedBias)
+          : 0;
+
+        var greedDrive = Math.max(0.02, cashGreedDrive, bookGreedDrive * 0.85);
         var hostileDrive = Math.max(revDrive, rivDrive, greedDrive);
 
-        // 唯有深仇血恨 (>=70) 或断粮绝境 (starveDays >= 4) 方可顶穿高仁善者的良知底线；平时恶性动作采用陡降 viciousBias
         var inDesperation = hatred >= 70 || (actor.starveDays || 0) >= 4;
         var viciousUseBias = inDesperation
           ? Math.max(prof.evilBias, 0.32)
           : (prof.viciousBias !== undefined ? prof.viciousBias : prof.evilBias);
 
-        // 身份与同门软抑制 + 重关系（伴侣/义亲/师徒/亲子/救命恩人）未反目前极严底线
         var moralResist = (isRighteousMember ? 0.28 : 1.0) * (sameSect ? 0.32 : 1.0);
         if (hatred >= 75) moralResist = Math.max(moralResist, 0.60);
         var relTitlesBoth = (myRel.title || "") + "|" + (theirRel.title || "");
@@ -883,24 +1024,34 @@
           pool.push({ act: "cangue_mock", target: target, w: mockW, cat: "scheme" });
         }
 
-        // 2) 明火执仗（约战/寻仇/荒野劫掠；挂机主角未锁合法饭碗时按自身五维同权触发）
+        // 2) 明火执仗
         if (LS.Combat.canInitiateCombat(actor) && (!playerLockedLegal || hatred >= 45)) {
           var openMotive = (revDrive >= greedDrive) ? "revenge" : "greed";
+          var openHeatM = (hatred >= 70) ? 0.65 : heatCrimeDamp;
           var openW = 11.0 * hostileDrive * viciousUseBias * prof.chaosBias * prof.emoMult *
-            moralResist * bondResist * turfOpenM * openPowM * vulnM *
+            moralResist * bondResist * turfOpenM * openPowM * vulnM * openHeatM *
             getCdM(target.id, "open_strike") * peerNorm;
           pool.push({ act: "open_strike", target: target, motive: openMotive, w: openW, cat: "open" });
         }
 
-        // 3) 顺手牵羊（物理前提：对方有钱或有可偷秘籍）
+        // 3) 顺手牵羊（拆开图钱摸包与江湖盗书，去巧工扒手化，接入高仁善陡降与东家体面顾忌）
         if ((tCash >= 150 || hasBook) && !playerLockedLegal) {
-          var stSkillM = self.curve(actor.skills.qiaogong.lv * 0.50 + actor.skills.qinggong.lv * 0.35 + actor.attrs.agi * 0.30, 0.25, 1.80, false);
-          var stealW = 11.5 * greedDrive * prof.evilBias * prof.chaosBias * (0.65 + 0.45 * prof.expBias) * moralResist * bondResist *
-            turfCovertM * stSkillM * getCdM(target.id, "steal") * peerNorm;
+          var dignityCashResist = (isDignifiedOwnerOrMaster ? 0.18 : 1.0) * ((actor.fame || 0) >= 60 ? 0.42 : 1.0);
+          var dignityBookResist = (isDignifiedOwnerOrMaster ? 0.52 : 1.0) * ((actor.fame || 0) >= 80 ? 0.65 : 1.0);
+          var stealSpecDrive = Math.max(cashGreedDrive * dignityCashResist, bookGreedDrive * dignityBookResist);
+          var stSkillM = self.curve(
+            actor.skills.qinggong.lv * 0.55 + actor.attrs.agi * 0.35 + actor.skills.zaxue.lv * 0.22 + actor.skills.qiaogong.lv * 0.08,
+            0.22,
+            1.75,
+            false
+          );
+          var stealW = 9.8 * stealSpecDrive * viciousUseBias * prof.chaosBias * (0.65 + 0.45 * prof.expBias) *
+            moralResist * bondResist * turfCovertM * stSkillM * heatCrimeDamp *
+            getCdM(target.id, "steal") * peerNorm;
           pool.push({ act: "steal", target: target, w: stealW, cat: "scheme" });
         }
 
-        // 4) 暗中阴谋池：虚与委蛇 / 借武藏毒 / 茶水投毒 / 反间挑拨 / 暗市买凶（挂机主角同权参与，四大后手共享 hasPaved 高倍收网加成）
+        // 4) 暗中阴谋池
         if (!playerLockedLegal) {
           var schemeBaseDrive = Math.max(revDrive, rivDrive, greedDrive * 0.45);
           var canFollowScheme = !!poisonSrc || (actor.bag && actor.bag.venom > 0) || actor.skills.dushu.lv >= 30 || validPeers.length >= 2 || myTotalWen >= 22000;
@@ -917,7 +1068,7 @@
           if (poisonSrc && LS.Combat.canInitiateSpar(actor) && LS.Combat.canAcceptSpar(target, actor)) {
             var spSkM = self.curve(actor.skills.dushu.lv * 0.65 + actor.attrs.int * 0.35, 0.28, 1.90, false);
             var spW = 7.2 * schemeBaseDrive * (hasPaved ? 3.5 : 0.68) * viciousUseBias *
-              moralResist * bondResist * turfCovertM * spSkM *
+              moralResist * bondResist * turfCovertM * spSkM * heatCrimeDamp *
               getCdM(target.id, "scheme_spar") * peerNorm;
             pool.push({ act: "scheme_spar", target: target, w: spW, cat: "scheme" });
           }
@@ -925,14 +1076,13 @@
           if ((actor.bag && actor.bag.venom > 0) || actor.skills.dushu.lv >= 30) {
             var tpSkM = self.curve(actor.skills.dushu.lv * 0.70 + ((actor.bag && actor.bag.venom > 0) ? 25 : 0), 0.28, 1.90, false);
             var tpW = 6.5 * schemeBaseDrive * (hasPaved ? 3.6 : 0.72) * viciousUseBias * prof.chaosBias *
-              moralResist * bondResist * turfCovertM * covertPowM * tpSkM *
+              moralResist * bondResist * turfCovertM * covertPowM * tpSkM * heatCrimeDamp *
               getCdM(target.id, "tea_poison") * peerNorm;
             pool.push({ act: "tea_poison", target: target, w: tpW, cat: "scheme" });
           }
 
           if (validPeers.length >= 2) {
             var disSkM = self.curve(actor.skills.koucai.lv * 0.70 + actor.attrs.int * 0.30, 0.18, 1.65, false);
-            // 圆滑但心胸偏窄的同行更倾向于背地挑拨是非抢口碑，而非直接杀人下毒
             var colleagueGossipM = (peerColleague && hatred < 35) ? 1.75 : 1.0;
             var disW = 5.2 * Math.max(revDrive, rivDrive) * (hasPaved ? 2.8 : 0.85) * prof.evilBias * prof.socBias * colleagueGossipM *
               moralResist * bondResist * turfCovertM * disSkM *
@@ -949,7 +1099,6 @@
         }
       });
 
-      // 3. 统一轮盘赌抽签执行
       var chosen = this.weightedPick(pool);
       if (!chosen || chosen.act === "skip" || !chosen.target) {
         if (s.auditStats) s.auditStats.socialSkip = (s.auditStats.socialSkip || 0) + 1;
@@ -971,7 +1120,6 @@
         }
       }
 
-      // --- 执行分支：正向与重关系社交 ---
       if (act === "befriend") {
         LS.Events.Economy.npcBefriend(actor, target);
         return true;
@@ -1029,15 +1177,19 @@
         return true;
       }
 
-      // --- 执行分支：公职/侠义捕盗 ---
       if (act === "duty") {
+        var dutyCapLabel = actor.factionId === "gov_luozhou" ? "官差缉盗" : "侠义拿人";
         if (target.isPlayer) {
-          LS.State.addLog("combat", "【海捕拿人】【" + actor.name + "】认出你身背 " + target.bounty + " 两海捕文书，厉喝一声挺兵锁拿！");
+          LS.State.addLog("combat", "【海捕拿人】【" + actor.name + "】（" + actor.rank + "）认出你身背 " + target.bounty + " 两海捕文书，厉喝一声挺兵锁拿！");
         } else if (actor.isPlayer) {
           LS.State.addLog("combat", "【缉盗领赏】你撞见通缉要犯【" + target.name + "】（花红 " + target.bounty + " 两），当即挺身出手拿人！");
         }
         var oldBounty = target.bounty || 3;
-        var capRes = LS.Combat.resolveDuel(actor, target, false, silent, { subduingCapture: true, skipDefenderCheck: true });
+        var capRes = LS.Combat.resolveDuel(actor, target, false, silent, {
+          subduingCapture: true,
+          captureLabel: dutyCapLabel,
+          skipDefenderCheck: true
+        });
         if (capRes.win && actor.alive && target.alive) {
           var rewardWen = Math.min(40, oldBounty) * 1000;
           var govF = LS.State.getFaction("gov_luozhou");
@@ -1061,18 +1213,21 @@
               tattoo: oldBounty >= 30
             });
           }
+        } else if (target.alive && LS.World && LS.World.markHeatSpot) {
+          LS.World.markHeatSpot(target, target.x, target.y, target.z, 18, 2);
         }
         return true;
       }
 
-      // --- 执行分支：明火执仗 ---
       if (act === "open_strike") {
         var motive = chosen.motive || "revenge";
+        var feudReasonStr = this.getFeudReasonLabel(actor, target);
         if (actor.isPlayer && motive === "revenge") {
           this.pushUrgent({
             type: "nemesis_hunt",
             npcId: target.id,
-            title: "狭路撞见宿敌【" + target.name + "】",
+            feudReason: feudReasonStr,
+            title: "狭路撞见宿敌【" + target.name + "】（" + feudReasonStr + "）",
             desc: "仇家【" + target.name + "】（" + target.rank + "，预估战力 " + LS.Combat.calcPower(target) + "）就在眼前！",
             options: ["拔刃生死决战", "破财 3 两赔礼缓颊", "施展轻功抽身遁走"]
           });
@@ -1086,8 +1241,9 @@
             this.pushUrgent({
               type: "nemesis_hunt",
               npcId: actor.id,
-              title: "仇家【" + actor.name + "】截路寻仇！",
-              desc: "宿敌【" + actor.name + "】（" + actor.rank + "，预估战力 " + myPow + "）见四下可乘，杀气腾腾将你堵住！",
+              feudReason: feudReasonStr,
+              title: "仇家【" + actor.name + "】因「" + feudReasonStr + "」截路寻仇！",
+              desc: "宿敌【" + actor.name + "】（" + actor.rank + "，预估战力 " + myPow + "）因「" + feudReasonStr + "」杀气腾腾将你当场堵住！",
               options: ["拔刃生死决战", "破财 3 两赔礼缓颊", "施展轻功抽身遁走"]
             });
             return true;
@@ -1107,16 +1263,28 @@
         }
         actor.infamy = (actor.infamy || 0) + (motive === "greed" ? 8 : 4);
         var duelRes = LS.Combat.resolveDuel(actor, target, true, silent);
-        if (duelRes.win && motive === "greed" && actor.alive) {
+        if (duelRes.win && motive === "greed" && actor.alive && target.alive) {
           LS.Combat.lootVictim(actor, target, silent);
         }
-        if (t.hasMarket && z === 0 && actor.alive && target.alive && LS.World && LS.World.handleCrimeExposed) {
-          LS.World.handleCrimeExposed(actor, target, "robbery", motive === "greed" ? "当街拦路劫掠" : "闹市拔刃行凶");
+        // v2.1.3 修掉 && target.alive 漏立案漏洞：闹市/山门当街砍死人照常触发重案缉捕；荒野暗渠无第三人目击则死无对证
+        if (actor.alive && LS.World && LS.World.handleCrimeExposed) {
+          var killedNow = !target.alive;
+          var witnessesNow = validPeers.filter(function (w) {
+            return w.alive && w.id !== actor.id && w.id !== target.id;
+          });
+          var isPublicTurf = (t.hasMarket && z === 0) || !!(turfFac && turfFac.line === "jianghu");
+          if (isPublicTurf || !killedNow || witnessesNow.length > 0) {
+            LS.World.handleCrimeExposed(
+              actor,
+              target,
+              killedNow ? "murder" : "robbery",
+              killedNow ? "闹市当众杀人行凶" : (motive === "greed" ? "当街拦路劫掠" : "当众拔刃伤人")
+            );
+          }
         }
         return true;
       }
 
-      // --- 执行分支：戴枷落井下石与暗中阴招 ---
       if (act === "cangue_mock") {
         target.fame = Math.max(0, (target.fame || 0) - 6);
         target.poisons.stagnant = LS.State.clamp((target.poisons.stagnant || 0) + 12, 0, 100);
@@ -1135,7 +1303,6 @@
         LS.State.payWen(actor, 120, false);
         actor.schemingTargetId = target.id;
         actor.schemingUntilTick = tick + 25;
-        // v2.1.2 敬酒铺垫前摇不再刷入正式 lifeLedger，仅在真正发难得手或败露时记入生平
 
         var alertVal = (target.attrs.wil || 35) + (target.attrs.int || 35) + Math.round(Math.max(target.skills.yishu.lv, target.skills.dushu.lv) * 0.4);
         if (alertVal >= 105) {
@@ -1153,6 +1320,7 @@
             });
           } else {
             actor.schemingTargetId = null;
+            actor.schemingUntilTick = 0;
             LS.State.adjustRel(target, actor, { hatred: 16, favor: -14 });
             if (actor.isPlayer) {
               LS.State.addLog("combat", "【笑里藏刀被看破】你端酒向【" + target.name + "】虚情示好，不料对方目光如炬冷冷看穿了你的城府！");
@@ -1171,6 +1339,7 @@
 
       if (act === "scheme_spar") {
         actor.schemingTargetId = null;
+        actor.schemingUntilTick = 0;
         if (!LS.Combat.canAcceptSpar(target, actor)) {
           if (target.isPlayer && ((target.attrs.wil || 35) + (target.attrs.int || 35) >= 105)) {
             LS.State.addLog("normal", "【冷言谢绝】【" + actor.name + "】笑吟吟邀你切磋拆招，你心知其不怀好意，托辞抱恙一口回绝。");
@@ -1215,19 +1384,28 @@
       }
 
       if (act === "tea_poison") {
-        if (hasPavedNow) actor.schemingTargetId = null;
+        if (hasPavedNow) {
+          actor.schemingTargetId = null;
+          actor.schemingUntilTick = 0;
+        }
         LS.Combat.poisonNpc(actor, target);
         return true;
       }
 
       if (act === "discord") {
-        if (hasPavedNow) actor.schemingTargetId = null;
+        if (hasPavedNow) {
+          actor.schemingTargetId = null;
+          actor.schemingUntilTick = 0;
+        }
         LS.Events.Economy.sowDiscord(actor, target);
         return true;
       }
 
       if (act === "assassin") {
-        if (hasPavedNow) actor.schemingTargetId = null;
+        if (hasPavedNow) {
+          actor.schemingTargetId = null;
+          actor.schemingUntilTick = 0;
+        }
         LS.Events.Economy.hireAssassin(actor, target);
         return true;
       }
@@ -1240,27 +1418,31 @@
       var other = LS.State.pick(hereNpcs);
       var myRel = LS.State.getRel(actor, other.id, other.name);
 
-      // 1. 保留身世遗孤大白、名门招揽、结义提议与落魄武人卖书四类高戏剧叙事事件
       if (!actor.isPlayer && actor.age >= 16 && actor.secretKillerId && !actor.truthRevealed) {
         var killerRef = LS.State.findActor(actor.secretKillerId);
         var nearParentGrave = LS.State.current.graves.some(function (g) {
           return g.ownerId === actor.birthParentId && Math.abs(g.x - actor.x) <= 1 && Math.abs(g.y - actor.y) <= 1;
         });
         if (killerRef && killerRef.alive && !killerRef.prison && (nearParentGrave || Math.random() < 0.015)) {
-          actor.truthRevealed = true;
           if (killerRef.isPlayer) {
-            actor.x = killerRef.x; actor.y = killerRef.y; actor.z = killerRef.z;
-            this.pushUrgent({
-              type: "orphan_truth",
-              npcId: actor.id,
-              title: "义子【" + actor.name + "】查知当年灭门身世真相！",
-              desc: "【" + actor.name + "】自当年旧迹与孤冢碑文中查悉生父【" + actor.birthParentName + "】竟死于你手，红着眼提刃站在你面前质问！",
-              options: ["坦承往事因果，听凭其决断恩仇", "先下手弹压清理门户"]
-            });
-            return true;
+            if (Math.abs(actor.x - killerRef.x) + Math.abs(actor.y - killerRef.y) <= 1 && actor.z === killerRef.z) {
+              actor.truthRevealed = true;
+              actor.x = killerRef.x; actor.y = killerRef.y; actor.z = killerRef.z;
+              this.pushUrgent({
+                type: "orphan_truth",
+                npcId: actor.id,
+                title: "义子【" + actor.name + "】查知当年灭门身世真相！",
+                desc: "【" + actor.name + "】自当年旧迹与孤冢碑文中查悉生父【" + actor.birthParentName + "】竟死于你手，红着眼提刃站在你面前质问！",
+                options: ["坦承往事因果，听凭其决断恩仇", "先下手弹压清理门户"]
+              });
+              return true;
+            }
           } else {
+            actor.truthRevealed = true;
             LS.State.adjustRel(actor, killerRef, { hatred: 70 }, "杀父仇人");
-            LS.Combat.resolveDuel(actor, killerRef, true, true);
+            if (actor.x === killerRef.x && actor.y === killerRef.y && actor.z === killerRef.z) {
+              LS.Combat.resolveDuel(actor, killerRef, true, true);
+            }
             return true;
           }
         }
@@ -1312,11 +1494,9 @@
         }
       }
 
-      // 2. 统一进入「四步人际与阴谋推演引擎」
       if (this.deduceSocialAction(actor, hereNpcs)) {
         return true;
       }
-      // 主角日常行进时，同时允许同格一名活跃 NPC 对主角发起四步推演（实时呈现敬酒铺垫、邀战、结交或觊觎）
       if (actor.isPlayer && !LS.State.isChild(other) && Math.random() < 0.36) {
         return this.deduceSocialAction(other, [actor].concat(hereNpcs.filter(function (x) { return x.id !== other.id; })));
       }
