@@ -1364,6 +1364,7 @@
           "<button class='btn btn-sm " + (hasMark ? "btn-gold" : "") + "' onclick='LS.UI.doRemoveTattoo()'>鬼手邪医·刮骨洗刺字 (6两800文)</button>" +
           "<button class='btn btn-sm btn-gold' onclick='LS.UI.blackManual()'>鬼市淘买古卷 (12两500文)</button>" +
           "<button class='btn btn-sm' onclick='LS.UI.jumpToAuction()'>查看鬼市暗拍席</button>" +
+          "<button class='btn btn-sm' onclick='LS.UI.doEscapeCanal()'>顺暗河水口潜出城郊 (+1日)</button>" +
           "</div><div class='btn-grid'>" + darkItems + "</div></div>";
       } else if (t.hasPostStation && p.z === 0) {
         // 3. 普通官道驿站 / 塞外军驿：极简歇脚点（仅通铺歇脚、急用干粮火折伤药、茶寮听风与打听仇踪）
@@ -1552,6 +1553,11 @@
       this.act(function () {
         LS.Events.Economy.removeTattooByDarkDoctor(LS.State.current.player);
       });
+    },
+    doEscapeCanal: function () {
+      var p = LS.State.current.player;
+      if (!p || !p.alive || p.prison) return;
+      LS.World.escapeCanalToOutskirts(p, 0, 0, true);
     },
     doPrisonAct: function (mode, inmateId) {
       var p = LS.State.current.player;

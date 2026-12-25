@@ -311,9 +311,8 @@
       var totalDays = LS.State.clamp(Math.round((days || 10) + escortDays), 5, 60);
       var priorBounty = actor.bounty || 0;
       var nextArrestCnt = (actor.arrestCount || 0) + 1;
-      var bloodDebt = priorBounty >= 45 ||
-        (actor.hidden && (actor.hidden.karma || 0) >= 95 && nextArrestCnt >= 2) ||
-        (nextArrestCnt >= 3 && (actor.infamy || 0) >= 65 && actor.hidden && (actor.hidden.karma || 0) >= 70);
+      var bloodDebt = priorBounty >= 48 ||
+        (priorBounty >= 24 && actor.hidden && (actor.hidden.karma || 0) >= 95 && nextArrestCnt >= 3);
       var isDeathRow = !!options.isDeathRow || bloodDebt;
 
       var curCash = LS.State.getWen(actor);
@@ -697,7 +696,7 @@
         var val1 = useBrute
           ? Math.round(actor.attrs.str * 0.85 + actor.skills.huti.lv * 0.35)
           : Math.round(actor.skills.qiaogong.lv * 0.75 + actor.attrs.agi * 0.55);
-        var diff1 = useBrute ? 56 : (startRiot ? 53 : 47);
+        var diff1 = useBrute ? 58 : (startRiot ? 55 : 50);
         var c1 = LS.Events.rollCheck(actor, val1, diff1, useBrute ? "猛力崩断铁镣" : (startRiot ? "撬锁煽动暴动" : "铁丝暗撬号锁"));
         if (!useBrute) LS.State.gainSkill(actor, "qiaogong", 2);
         if (!c1.ok) {
@@ -725,7 +724,7 @@
       if (pr.depth === 1) {
         var val2 = Math.round(actor.skills.qinggong.lv * 0.65 + actor.attrs.wil * 0.45 + (pr.riotBonus || 0));
         var wantGear = pr.seizedItems && pr.seizedItems.length > 0 && choice !== "skip_gear";
-        var diff2 = wantGear ? 58 : 48;
+        var diff2 = wantGear ? 62 : 52;
         var c2 = LS.Events.rollCheck(actor, val2, diff2, wantGear ? "潜越狱道并摸入证物房" : "借影潜越巡夜牢头");
         LS.State.gainSkill(actor, "qinggong", 1);
         if (!c2.ok) {
@@ -752,7 +751,7 @@
       var escaped = false;
       if (toCanal) {
         var val3 = Math.round(Math.max(actor.skills.qiaogong.lv, actor.skills.jiguan.lv) * 0.65 + actor.attrs.con * 0.55 + (pr.riotBonus || 0));
-        var c3 = LS.Events.rollCheck(actor, val3, 56, "闭气凿穿水牢暗渠铁栅");
+        var c3 = LS.Events.rollCheck(actor, val3, 60, "闭气凿穿水牢暗渠铁栅");
         if (c3.ok) {
           escaped = true;
         } else {
@@ -889,12 +888,29 @@
         orderBias: 1, chaosBias: 1, expBias: 1
       };
 
+      if (!pr.bribedEntry && this.isCorruptGovernor() && LS.State.getTotalWen(actor) >= 600 && Math.random() < 0.65) {
+        this.payJailerBribe(actor);
+      }
+
+      var wTot = LS.State.totalWounds(actor);
+      var criticalInJail = actor.wounds.head.ext >= 38 || actor.wounds.head.int >= 38 ||
+        actor.wounds.torso.ext >= 42 || actor.wounds.torso.int >= 42 ||
+        actor.wounds.larm.ext >= 55 || actor.wounds.rarm.ext >= 55 ||
+        wTot.sum >= 88 || LS.State.totalPoisons(actor) >= 24;
+
       if (pr.executionDays) {
         if (this.isCorruptGovernor() && LS.State.getTotalWen(actor) >= 22000) {
           this.bribeDeathRow(actor);
           return;
         }
-        if ((actor.stamina || 0) >= 22) {
+        if (criticalInJail && pr.executionDays > 2) {
+          LS.Data.BODY_PARTS.forEach(function (bp) {
+            actor.wounds[bp.id].ext = Math.max(0, actor.wounds[bp.id].ext - 4);
+          });
+          this.prisonAction(actor, "meditate");
+          return;
+        }
+        if ((actor.stamina || 0) >= 24) {
           this.attemptPrisonBreak(actor, "canal");
           return;
         }
@@ -902,7 +918,15 @@
         return;
       }
 
-      if ((pr.depth || 0) > 0 && (actor.stamina || 0) >= 22) {
+      if (criticalInJail) {
+        LS.Data.BODY_PARTS.forEach(function (bp) {
+          actor.wounds[bp.id].ext = Math.max(0, actor.wounds[bp.id].ext - 4);
+        });
+        this.prisonAction(actor, "meditate");
+        return;
+      }
+
+      if ((pr.depth || 0) > 0 && (actor.stamina || 0) >= 24) {
         this.attemptPrisonBreak(actor, "canal");
         return;
       }
@@ -1092,13 +1116,14 @@
       var s = LS.State.current;
       var x = offender.x, y = offender.y, z = offender.z;
       var isMurder = (crimeType === "murder" || (victim && !victim.alive));
-      var isMinorCrime = (!isMurder && crimeType === "theft" && (offender.bounty || 0) < 10);
+      var isFirstStreetBrawl = (!isMurder && crimeType === "robbery" && (offender.bounty || 0) < 6 && (offender.arrestCount || 0) === 0);
+      var isMinorCrime = (!isMurder && ((crimeType === "theft" && (offender.bounty || 0) < 12) || isFirstStreetBrawl));
       var isHeavyCase = isMurder || (offender.bounty || 0) >= 25 || LS.Combat.calcPower(offender) >= 125;
 
       var nd = this.getSparseNode(x, y, 0, false);
       var sec = (nd && nd.security !== undefined) ? nd.security : 75;
       var escapeSkillM = LS.State.clamp(0.78 + (offender.skills.qinggong.lv || 0) * 0.007 + (offender.attrs.agi || 35) * 0.005, 0.78, 2.05);
-      var noiseBase = isMurder ? 0.88 : (crimeType === "robbery" ? 0.76 : ((crimeType === "poison" || crimeType === "scheme_spar") ? 0.48 : 0.36));
+      var noiseBase = isMurder ? 0.88 : (crimeType === "robbery" ? 0.78 : ((crimeType === "poison" || crimeType === "scheme_spar") ? 0.56 : 0.54));
 
       // 场景 1：洛州孤城地面 (0,0,0) 及官道设卡点 —— 镇守府官差在场且惊动官差时方由官府介入
       var officers = this.getPresentCourtOfficers(x, y, z).filter(function (o) {
@@ -1175,12 +1200,12 @@
               if (isMinorCrime) {
                 var priorMult = 1 + Math.min(2.0, ((offender.infamy || 0) / 35) + ((offender.bounty || 0) / 10));
                 var punPool = [
-                  { act: "flog", w: 34 * copProf.orderBias * priorMult },
-                  { act: "cangue", w: 22 * (0.6 + 0.5 * copProf.orderBias) * priorMult },
-                  { act: "jail", w: 12 * priorMult * (highRankSpotted ? 2.2 : 1.0) * (LS.State.getWen(victim || offender) >= 3500 ? 1.8 : 0.85) }
+                  { act: "flog", w: 30 * copProf.orderBias * priorMult },
+                  { act: "cangue", w: (isFirstStreetBrawl ? 36 : 26) * (0.65 + 0.55 * copProf.orderBias) * priorMult },
+                  { act: "jail", w: (isFirstStreetBrawl ? 14 : 9) * priorMult * (highRankSpotted ? 2.0 : 1.0) * (LS.State.getWen(victim || offender) >= 4500 ? 1.6 : 0.80) }
                 ];
-                if (victim && victim.alive && LS.State.getWen(offender) >= 150 && !highRankSpotted) {
-                  punPool.push({ act: "fine", w: 24 * copProf.goodBias * (1 / Math.max(1, priorMult * 0.7)) });
+                if (!isFirstStreetBrawl && victim && victim.alive && LS.State.getWen(offender) >= 150 && !highRankSpotted) {
+                  punPool.push({ act: "fine", w: 20 * copProf.goodBias * (1 / Math.max(1, priorMult * 0.7)) });
                 }
                 var pickedPun = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(punPool) : punPool[0];
                 if (pickedPun && pickedPun.act === "fine" && LS.State.payWen(offender, 150, false)) {

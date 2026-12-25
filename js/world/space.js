@@ -208,11 +208,51 @@
         (!!this.getSparseNode(x, y, z, false) && !!this.getSparseNode(nx, ny, z, false));
     },
 
+    // v2.1.3_1 洛州城底暗渠 (0,0,-1) 顺排污暗河水口直潜城郊四野（避开 (0,0,0) 州衙城门盘查）
+    escapeCanalToOutskirts: function (actor, dx, dy, isManual) {
+      if (!actor || !actor.alive || actor.prison || actor.cangue || (actor.cangueDays || 0) > 0) return false;
+      if (!(actor.x === 0 && actor.y === 0 && actor.z === -1)) return false;
+      var self = this;
+      var tx = dx || 0;
+      var ty = dy || 0;
+      if (tx === 0 && ty === 0) {
+        var candDirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        var dPool = candDirs.map(function (d) {
+          var h = self.getHeatLevelAt ? self.getHeatLevelAt(actor, d[0], d[1], 0) : 0;
+          return { dx: d[0], dy: d[1], w: h >= 2 ? 0.1 : (h === 1 ? 0.35 : 1.0) };
+        });
+        var picked = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(dPool) : dPool[0];
+        tx = picked ? picked.dx : 0;
+        ty = picked ? picked.dy : -1;
+      }
+      var legPen = this.getLegPenalty(actor);
+      actor.x = LS.State.clamp(tx, -1, 1);
+      actor.y = LS.State.clamp(ty, -1, 1);
+      actor.z = 0;
+      actor.stamina = Math.max(8, actor.stamina - (8 + Math.round(legPen * 0.15)));
+      LS.State.syncPartyPosition(actor);
+      if (actor.isPlayer) {
+        LS.State.addLog(
+          "normal",
+          "【暗渠出城】你顺着洛州城底排污暗河钻出锈铁水闸，避开城门官兵盘查悄然现身城郊 (" +
+          actor.x + "," + actor.y + ",0) · " + this.getZoneTitle(actor.x, actor.y, 0) + "。"
+        );
+        if (isManual) this.stepDay(true);
+      }
+      return true;
+    },
+
     moveToward: function (actor, tx, ty, tz) {
       if (!actor || !actor.alive) return false;
       if (actor.x === tx && actor.y === ty && actor.z === tz) return false;
       if (actor.x !== tx || actor.y !== ty) {
         if (actor.z !== 0) {
+          if (actor.x === 0 && actor.y === 0 && actor.z === -1 &&
+              ((actor.bounty || 0) >= 3 || (this.getHeatLevelAt && this.getHeatLevelAt(actor, 0, 0, 0) > 0))) {
+            var edx = tx > 0 ? 1 : (tx < 0 ? -1 : 0);
+            var edy = edx === 0 ? (ty > 0 ? 1 : -1) : 0;
+            return this.escapeCanalToOutskirts(actor, edx, edy, false);
+          }
           return this.moveActor(actor, 0, 0, actor.z > 0 ? -1 : 1, false);
         }
         var dx = tx > actor.x ? 1 : (tx < actor.x ? -1 : 0);
@@ -478,7 +518,7 @@
     surveyCurrentNode: function (actor) {
       if (!actor || !actor.alive) return;
       var pot = this.getPotentialResource(actor.x, actor.y, actor.z);
-      var node = this.getSparseNode(actor.x, actor.y, actor.z, true);
+      var existingNode = this.getSparseNode(actor.x, actor.y, actor.z, false);
       actor.stamina = Math.max(0, actor.stamina - 14);
 
       var checkVal = Math.round(actor.skills.kance.lv + actor.attrs.int * 0.45);
@@ -486,7 +526,8 @@
       var chk = LS.Events.rollCheck(actor, checkVal, diff, "勘测地脉");
       LS.State.gainSkill(actor, "kance", 2);
 
-      if (pot && chk.ok && !node.resource) {
+      if (pot && chk.ok && (!existingNode || !existingNode.resource)) {
+        var node = this.getSparseNode(actor.x, actor.y, actor.z, true);
         var initStock = pot.id === "ancient_tomb" ? LS.State.randInt(1, 2) : LS.State.randInt(3, 6);
         node.resource = {
           id: pot.id,
@@ -499,9 +540,9 @@
         if (actor.isPlayer) {
           LS.State.addLog("important", "【勘测破隐】你细致踏勘山川脉络，在当前坐标发现了隐蔽的【" + pot.name + "】（储量 " + node.resource.stock + "）！", chk.tag);
         }
-      } else if (node.resource && node.resource.stock > 0) {
+      } else if (existingNode && existingNode.resource && existingNode.resource.stock > 0) {
         if (actor.isPlayer) {
-          LS.State.addLog("normal", "此地【" + node.resource.name + "】尚余储量 " + node.resource.stock + "，可直接开采发掘。", chk.tag);
+          LS.State.addLog("normal", "此地【" + existingNode.resource.name + "】尚余储量 " + existingNode.resource.stock + "，可直接开采发掘。", chk.tag);
         }
       } else if (actor.z === 0 && chk.ok) {
         var sCur = LS.State.current;

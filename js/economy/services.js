@@ -539,23 +539,27 @@
       return true;
     },
 
-    // v2.1.3 方案 A：宗师名匠（duanzao >= 85）周期性低概率开炉铸出冠名三～二品神兵，实名送入雅拍并登茶肆风声
+    // v2.1.3_1 方案 A 稀缺化：宗师名匠（duanzao >= 90）实付玄铁炉料成本，全州与个人双冷却铸出稀世神兵
     tryMasterForgeDivineWeapon: function (smith) {
       var s = LS.State.current;
       if (!s || !smith || !smith.alive || smith.isPlayer || smith.prison || smith.cangue || (smith.cangueDays || 0) > 0) return false;
       var dlv = (smith.skills && smith.skills.duanzao) ? smith.skills.duanzao.lv : 0;
-      if (dlv < 85 || (smith.starveDays || 0) > 0 || (smith.stamina || 0) < 35) return false;
-      if (s.tick < (smith.divineForgeCdTick || 0)) return false;
+      if (dlv < 90 || (smith.starveDays || 0) > 0 || (smith.stamina || 0) < 40) return false;
+      if (s.tick < (smith.divineForgeCdTick || 0) || s.tick < (s.nextDivineWeaponTick || 0)) return false;
+      if (LS.State.getTotalWen(smith) < 16000) return false;
 
       var inMarket = LS.World.isMarketHubAt(smith.x, smith.y) && smith.z === 0;
       var atSwordFurnace = (smith.x === -4 && smith.y === 4 && smith.z === 0);
       if (!inMarket && !atSwordFurnace) return false;
 
-      // 控制全州神兵稀缺节奏：冷却 48~78 日，且每次开炉须过宗师炉火检定
-      smith.divineForgeCdTick = s.tick + LS.State.randInt(48, 78);
-      var chk = LS.Events.rollCheck(smith, dlv + Math.round((smith.attrs.str || 45) * 0.22), 92, "宗师开炉铸神兵");
+      // 控制全州神兵稀缺节奏（年产约 3~6 柄）：个人冷却 165~260 日，实扣玄铁精炭成本 3600 文并过 118 级宗师炉火检定
+      smith.divineForgeCdTick = s.tick + LS.State.randInt(165, 260);
+      if (!LS.State.consumeItem(smith, "ore", 1) && !LS.State.payWen(smith, 3600, true)) return false;
+      smith.stamina = Math.max(10, smith.stamina - 22);
+      var chk = LS.Events.rollCheck(smith, dlv + Math.round((smith.attrs.str || 45) * 0.18), 118, "宗师开炉铸神兵");
       LS.State.gainSkill(smith, "duanzao", 2);
       if (!chk.ok) return false;
+      s.nextDivineWeaponTick = s.tick + LS.State.randInt(45, 75);
 
       var divPool = LS.Data.WEAPONS.filter(function (w) { return w.tier === 3; });
       if (!divPool.length) return false;
@@ -569,7 +573,6 @@
         s.auditStats.divineForged = (s.auditStats.divineForged || 0) + 1;
       }
 
-      // 若名匠自身是高战力武林高手且该神兵恰好契合自身看家本领，小概率自留佩用；否则送交四方商行雅拍变现
       var bestSk = LS.Combat.getBestCombatSkill(smith);
       var selfFit = LS.Data.getWeaponSkillMatchRatio(tpl, bestSk.id) >= 0.99 && bestSk.lv >= 65 && divBonus >= (smith.weaponBonus || 0) + 8;
       if (selfFit && Math.random() < 0.28) {
@@ -579,8 +582,8 @@
         return true;
       }
 
-      var estVal = Math.max(tpl.price || 22000, divBonus * 880);
-      var startW = Math.round(estVal * 0.68);
+      var estVal = Math.max(tpl.price || 22000, divBonus * 840);
+      var startW = Math.round(estVal * 0.55);
       var divLot = {
         id: "lot_div_" + s.tick + "_" + LS.State.randInt(10, 99),
         kind: "weapon",
@@ -982,9 +985,11 @@
         s.seizedMarketPool = remainPool;
       }
 
-      // 2. 孤本秘籍拍品
-      var highManuals = LS.Data.MANUALS.filter(function (m) { return dark ? (m.evil || m.grade <= 5) : (m.grade <= 6 && m.grade >= 3); });
-      var mPick = LS.State.pick(highManuals.length ? highManuals : LS.Data.MANUALS);
+      // 2. 孤本秘籍拍品（v2.1.3_1 严禁拍场凭空刷出一、二品镇派不传神功，统一限制在 3~6 品）
+      var highManuals = LS.Data.MANUALS.filter(function (m) {
+        return dark ? (m.grade >= 3 && m.grade <= 6 && (m.evil || m.grade <= 5)) : (m.grade >= 3 && m.grade <= 6 && !m.evil);
+      });
+      var mPick = LS.State.pick(highManuals.length ? highManuals : LS.Data.MANUALS.filter(function (m) { return m.grade >= 4; }));
       var mStart = Math.round(mPick.price * 0.55);
       lots.push({
         id: "lot_" + s.tick + "_" + (seq++),
@@ -1106,42 +1111,73 @@
       var s = LS.State.current;
       if (!s || !s.auction || !s.auction.lots.length) return;
       var richNpcs = s.npcs.filter(function (n) {
-        return n.alive && !LS.State.isChild(n) && LS.State.getTotalWen(n) >= 3500;
+        return n.alive && !n.prison && !LS.State.isChild(n) && LS.State.getTotalWen(n) >= 3500;
       });
       if (!richNpcs.length) return;
 
       s.auction.lots.forEach(function (lot) {
-        if (Math.random() > 0.45) return;
-        var cand = LS.State.pick(richNpcs);
-        if (cand.id === lot.bidderId || cand.id === lot.sellerId) return;
-        var budget = LS.State.getTotalWen(cand);
+        if (Math.random() > 0.55) return;
         var nextBid = lot.bidderId ? (lot.bidWen + lot.stepWen) : lot.startWen;
-        var maxWilling = lot.startWen * (cand.hidden.discipline <= 35 ? 2.6 : 1.95);
-        if (lot.kind === "weapon") {
-          var wm = LS.Data.getWeaponMeta(lot.refId);
-          var fit = LS.State.calcWeaponFitScore(cand, wm, lot.bonus || wm.power);
-          var curFit = LS.State.calcWeaponFitScore(cand, cand.weaponId || "w_dagger", cand.weaponBonus || 0);
-          if (fit <= curFit + 4) return;
-          if ((lot.bonus || 0) >= 25) maxWilling = lot.startWen * 2.45;
+        var candPool = [];
+
+        for (var i = 0; i < richNpcs.length; i++) {
+          var cand = richNpcs[i];
+          if (cand.id === lot.bidderId || cand.id === lot.sellerId) continue;
+          var isCaravan = (cand.roleTag === "四方行商" || cand.jobId === "auto_merchant");
+          var reserveReq = isCaravan ? 5500 : (lot.kind === "deed" ? 3000 : 1000);
+          var budget = LS.State.getTotalWen(cand);
+          if (budget < nextBid + reserveReq) continue;
+
+          var maxWilling = lot.startWen * (isCaravan ? 1.35 : (cand.hidden.discipline <= 35 ? 2.55 : 1.95));
+          var fitWeight = 1.0;
+
+          if (lot.kind === "weapon") {
+            if (isCaravan) continue;
+            var wm = LS.Data.getWeaponMeta(lot.refId);
+            var fit = LS.State.calcWeaponFitScore(cand, wm, lot.bonus || wm.power);
+            var curFit = LS.State.calcWeaponFitScore(cand, cand.weaponId || "w_dagger", cand.weaponBonus || 0);
+            if (fit <= curFit + 4) continue;
+            if ((lot.bonus || 0) >= 25) maxWilling = lot.startWen * 2.45;
+            fitWeight = 1.2 + Math.min(3.5, (fit - curFit) / 10);
+          } else if (lot.kind === "manual") {
+            var mm = LS.Data.getManualMeta(lot.refId);
+            if (mm && cand.bookProgress && cand.bookProgress[mm.id]) continue;
+            if (mm && LS.Events.pickSpecializedMartialPool) {
+              var sp = LS.Events.pickSpecializedMartialPool(cand);
+              if (sp.all.indexOf(mm.skill) !== -1) fitWeight = 2.4;
+              else if (isCaravan) continue;
+              else fitWeight = 0.35;
+            }
+          } else if (lot.kind === "item") {
+            if ((lot.refId === "neidan" || lot.refId === "detox") &&
+                (LS.State.totalWounds(cand).sum >= 30 || LS.State.totalPoisons(cand) >= 20)) {
+              maxWilling = lot.startWen * 3.2;
+              fitWeight = 2.8;
+            } else if (lot.refId === "ore" && (cand.roleTag === "铸兵名匠" || cand.skills.duanzao.lv >= 45)) {
+              maxWilling = lot.startWen * 2.8;
+              fitWeight = 2.5;
+            }
+          } else if (lot.kind === "deed") {
+            if (cand.factionId === "sect_shaolin" || isCaravan) continue;
+            maxWilling = lot.startWen * 2.15;
+          }
+
+          if (nextBid <= maxWilling) {
+            var w = fitWeight * (0.6 + Math.min(2.2, budget / Math.max(5000, nextBid * 1.5)));
+            candPool.push({ cand: cand, w: w });
+          }
         }
-        if (lot.kind === "item" && (lot.refId === "neidan" || lot.refId === "detox") &&
-            (LS.State.totalWounds(cand).sum >= 30 || LS.State.totalPoisons(cand) >= 20)) {
-          maxWilling = lot.startWen * 3.2;
-        }
-        if (lot.kind === "item" && lot.refId === "ore" && cand.roleTag === "铸兵名匠") {
-          maxWilling = lot.startWen * 2.8;
-        }
-        if (lot.kind === "deed") {
-          maxWilling = lot.startWen * 2.15;
-          if (cand.factionId === "sect_shaolin" || cand.roleTag === "四方行商") return;
-        }
-        if (budget >= nextBid + (lot.kind === "deed" ? 3000 : 800) && nextBid <= maxWilling) {
+
+        if (!candPool.length) return;
+        var pickedObj = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(candPool) : candPool[0];
+        var winnerCand = pickedObj ? pickedObj.cand : null;
+        if (winnerCand) {
           lot.previousBidderId = lot.bidderId;
           lot.bidWen = nextBid;
-          lot.bidderId = cand.id;
-          lot.bidderName = cand.name;
+          lot.bidderId = winnerCand.id;
+          lot.bidderName = winnerCand.name;
           if (!quiet && lot.previousBidderId === s.player.id) {
-            LS.State.addLog("important", "【拍场竞价】【" + cand.name + "】举牌加价至 " + LS.State.fmtWen(nextBid) + "，压过了你对" + lot.name + "的出价！");
+            LS.State.addLog("important", "【拍场竞价】【" + winnerCand.name + "】举牌加价至 " + LS.State.fmtWen(nextBid) + "，压过了你对" + lot.name + "的出价！");
           }
         }
       });

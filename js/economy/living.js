@@ -127,17 +127,20 @@
           return;
         }
 
-        // 0B. 后台具名 NPC 九品常业身份日收原子结算
+        // 0B. 后台具名 NPC 九品常业身份日收原子结算 + 全员商埠超额现钱稳健兑银票防盗
         if (!a.isPlayer && LS.Industry && LS.Industry.calcNpcDailyOccupationWen) {
           var occWen = LS.Industry.calcNpcDailyOccupationWen(a);
           if (occWen > 0) {
             LS.State.addWen(a, occWen);
           }
-          if (inMarketTown && a.wen >= 6500 && a.hidden && a.hidden.discipline >= 38) {
-            var moveBank = Math.round((a.wen - 3000) * 0.5);
-            if (moveBank >= 300) {
-              LS.State.payWen(a, moveBank, false);
-              a.bankWen = (a.bankWen || 0) + moveBank;
+        }
+        if (inMarketTown && a.wen >= 6500 && a.hidden && (a.isPlayer || a.hidden.discipline >= 38)) {
+          var moveBank = Math.round((a.wen - 3200) * 0.5);
+          if (moveBank >= 400 && LS.State.payWen(a, moveBank, false)) {
+            var netBank = Math.max(1, Math.round(moveBank * 0.99));
+            a.bankWen = (a.bankWen || 0) + netBank;
+            if (a.isPlayer) {
+              LS.State.addLog("normal", "【钱庄兑票】随身散钱颇丰恐招扒手，你顺道将 " + LS.State.fmtWen(moveBank) + " 存入四方钱庄兑成贴身银票（扣 1% 汇水火耗，实入 " + LS.State.fmtWen(netBank) + "）。");
             }
           }
         }
@@ -165,7 +168,7 @@
         var passiveSuffix = passiveNotes.length ? (" ｜ " + passiveNotes.join(" · ")) : "";
 
         // 1. 官粥棚包饭差事
-        if (a.freeMealTick === s.tick) {
+        if ((a.freeMealUntilTick || a.freeMealTick || 0) >= s.tick) {
           if (cartWen > 0) LS.State.payWen(a, cartWen, true);
           a.starveDays = Math.max(0, prevStarve - 2);
           self.applyFedStamina(a, 18);

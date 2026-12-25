@@ -145,9 +145,12 @@
         chosenId = this.pickBestAutoJob(actor, avail, true);
       }
 
+      // v2.1.3_1 跨步长时间守恒：无常业底薪的后台流民/被逐弃徒（vagabond）按 4 日轮询步长全额结算工钱，已有九品常业底薪者按半额副业补贴
+      var payMult = actor.isPlayer ? 1 : ((actor.occupationId === "vagabond" || !actor.occupationId) ? mult : Math.max(1, Math.round(mult * 0.5)));
+
       if (chosenId === "street_odd") {
         actor.stamina = Math.max(0, actor.stamina - Math.min(actor.stamina, 5));
-        var oddPay = LS.State.randInt(14, 22);
+        var oddPay = LS.State.randInt(14, 22) * payMult;
         LS.State.addWen(actor, oddPay);
         if (actor.rankLv >= 2 && hereNpcs && hereNpcs.length > 0 && Math.random() < 0.3) {
           actor.fame = Math.max(0, actor.fame - 4);
@@ -161,7 +164,7 @@
       if (chosenId === "dock_labor") {
         actor.stamina = Math.max(0, actor.stamina - 14);
         var lChk = this.rollCheck(actor, actor.attrs.str + Math.round(actor.attrs.con * 0.4), 38, "脚行扛包", 0, hOpts);
-        var wPay = lChk.ok ? LS.State.randInt(22, 36) : 14;
+        var wPay = (lChk.ok ? LS.State.randInt(22, 36) : 14) * payMult;
         LS.State.addWen(actor, wPay);
         if (actor.rankLv >= 3 && hereNpcs && hereNpcs.length > 0 && Math.random() < 0.35) {
           actor.fame = Math.max(0, actor.fame - 6);
@@ -176,12 +179,12 @@
       if (chosenId === "tavern_waiter") {
         actor.stamina = Math.max(0, actor.stamina - 10);
         var wChk = this.rollCheck(actor, actor.skills.koucai.lv + Math.round(actor.attrs.agi * 0.4), 40, "茶寮跑堂", 0, hOpts);
-        var tPay = wChk.ok ? LS.State.randInt(22, 36) : 14;
+        var tPay = (wChk.ok ? LS.State.randInt(22, 36) : 14) * payMult;
         LS.State.addWen(actor, tPay);
         LS.State.gainSkill(actor, "koucai", 1);
         var tipMsg = "";
         if (wChk.crit && Math.random() < 0.4) {
-          var tip = LS.State.randInt(6, 14);
+          var tip = LS.State.randInt(6, 14) * payMult;
           LS.State.addWen(actor, tip);
           tipMsg = "，豪客随手赏了茶钱 " + tip + "文";
         }
@@ -199,13 +202,13 @@
         var plagueMult = (dis && dis.id === "plague") ? 1.3 : 1.0;
         if (yChk.ok) {
           var yBase = isMasterDoc ? LS.State.randInt(115, 210) : LS.State.randInt(45, 82);
-          var yPay = Math.round(yBase * plagueMult);
+          var yPay = Math.round(yBase * plagueMult) * payMult;
           LS.State.addWen(actor, yPay);
           if (actor.isPlayer) {
             LS.State.addLog("normal", style + "你在药铺" + (isMasterDoc ? "悬壶坐堂诊治疑难杂症" : "切脉抓方配药") + "一日，分得诊酬 " + LS.State.fmtWen(yPay) + (plagueMult > 1 ? "（疫病求医者众）" : "") + "。", yChk.tag);
           }
         } else {
-          var lowPay = isMasterDoc ? 48 : 20;
+          var lowPay = (isMasterDoc ? 48 : 20) * payMult;
           LS.State.addWen(actor, lowPay);
           if (actor.isPlayer) LS.State.addLog("normal", style + "今日求诊者寥寥，仅帮药柜分拣晒药领到补贴 " + LS.State.fmtWen(lowPay) + "。", yChk.tag);
         }
@@ -220,13 +223,13 @@
         var warMult = (dis && dis.id === "war") ? 1.28 : 1.0;
         if (dChk.ok) {
           var dBase = isMasterSm ? LS.State.randInt(110, 205) : LS.State.randInt(45, 82);
-          var dPay = Math.round(dBase * warMult);
+          var dPay = Math.round(dBase * warMult) * payMult;
           LS.State.addWen(actor, dPay);
           if (actor.isPlayer) {
             LS.State.addLog("normal", style + "你在铁匠铺" + (isMasterSm ? "掌锤精锻百炼兵甲" : "拉风箱挥锤司炉") + "一日，领工钱 " + LS.State.fmtWen(dPay) + "。", dChk.tag);
           }
         } else {
-          var baseD = dChk.fumble ? 0 : (isMasterSm ? 42 : 18);
+          var baseD = (dChk.fumble ? 0 : (isMasterSm ? 42 : 18)) * payMult;
           LS.State.addWen(actor, baseD);
           if (actor.isPlayer) {
             LS.State.addLog("normal", style + (dChk.fumble ? "火候失手烧废铁胚被扣光工钱，今日分文未得。" : ("炉火打杂一日，仅得粗工钱 " + LS.State.fmtWen(baseD) + "。")), dChk.tag);
@@ -240,11 +243,11 @@
         var zChk = this.rollCheck(actor, Math.max(actor.skills.zaxue.lv, actor.skills.koucai.lv) + Math.round(actor.attrs.int * 0.4), 46, "代笔说书", 0, hOpts);
         LS.State.gainSkill(actor, "zaxue", 1);
         if (zChk.ok) {
-          var zPay = LS.State.randInt(45, 78);
+          var zPay = LS.State.randInt(45, 78) * payMult;
           LS.State.addWen(actor, zPay);
           if (actor.isPlayer) LS.State.addLog("normal", style + "你在街口支摊代写家书兼茶楼说书，共收赏钱 " + LS.State.fmtWen(zPay) + "。", zChk.tag);
         } else {
-          LS.State.addWen(actor, 16);
+          LS.State.addWen(actor, 16 * payMult);
           if (actor.isPlayer) LS.State.addLog("normal", style + "茶客寥落无人捧场，仅替老妇写了一封平安信收得 16文。", zChk.tag);
         }
         return;
@@ -257,12 +260,12 @@
         var bestC = LS.Combat.getBestCombatSkill(actor);
         LS.State.gainSkill(actor, bestC.id, 1);
         if (gChk.ok) {
-          var gPay = LS.State.randInt(50, 85);
+          var gPay = LS.State.randInt(50, 85) * payMult;
           LS.State.addWen(actor, gPay);
           if (actor.isPlayer) LS.State.addLog("normal", style + "你按刀替大户商号弹压宵小巡院一日，东家奉上酬劳 " + LS.State.fmtWen(gPay) + "。", gChk.tag);
         } else {
           LS.Combat.inflictWound(actor, null, LS.State.randInt(7, 15), 0, null);
-          LS.State.addWen(actor, 24);
+          LS.State.addWen(actor, 24 * payMult);
           if (actor.isPlayer && actor.alive) {
             LS.State.addLog("combat", style + "巡护途中撞上悍匪滋事，你挂彩受伤，仅领到汤药补贴 24文！", gChk.tag);
           }
@@ -272,7 +275,7 @@
 
       if (chosenId === "disaster_corpse") {
         actor.stamina = Math.max(0, actor.stamina - 14);
-        var cPay = LS.State.randInt(110, 190);
+        var cPay = LS.State.randInt(110, 190) * payMult;
         LS.State.addWen(actor, cPay);
         var pChk = this.rollCheck(actor, actor.attrs.con + Math.round(actor.skills.yishu.lv * 0.4), 56, "避秽敛尸", 0, hOpts);
         if (!pChk.ok) {
@@ -288,9 +291,10 @@
 
       if (chosenId === "disaster_porridge") {
         actor.freeMealTick = LS.State.current.tick;
+        actor.freeMealUntilTick = LS.State.current.tick + mult - 1;
         actor.stamina = Math.max(0, actor.stamina - 13);
         var rChk = this.rollCheck(actor, LS.Combat.calcPower(actor) + Math.round(actor.skills.tongyu.lv * 0.4), 52, "粥棚弹压", 0, hOpts);
-        var rPay = rChk.ok ? LS.State.randInt(55, 85) : 28;
+        var rPay = (rChk.ok ? LS.State.randInt(55, 85) : 28) * payMult;
         LS.State.addWen(actor, rPay);
         if (!rChk.ok) LS.Combat.inflictWound(actor, null, 7, 0, null);
         if (actor.isPlayer && actor.alive) {
@@ -305,7 +309,7 @@
         LS.State.gainSkill(actor, "qiaogong", 1);
         actor.hidden.karma = LS.State.clamp(actor.hidden.karma + 2, 0, 200);
         if (bChk.ok) {
-          var bPay = LS.State.randInt(110, 185);
+          var bPay = LS.State.randInt(110, 185) * payMult;
           LS.State.addWen(actor, bPay);
           if (Math.random() < 0.25) actor.infamy += 2;
           if (actor.isPlayer) LS.State.addLog("normal", style + "你在暗渠鬼市替黑道坐馆看场分赃，分得黑钱 " + LS.State.fmtWen(bPay) + "。", bChk.tag);
@@ -323,7 +327,7 @@
         LS.State.gainSkill(actor, bc.id, 2);
         actor.hidden.karma = LS.State.clamp(actor.hidden.karma + 3, 0, 200);
         if (pitChk.ok) {
-          var pitWin = LS.State.randInt(125, 220);
+          var pitWin = LS.State.randInt(125, 220) * payMult;
           LS.State.addWen(actor, pitWin);
           LS.Combat.inflictWound(actor, null, LS.State.randInt(4, 9), 0, null);
           if (actor.isPlayer && actor.alive) LS.State.addLog("combat", style + "你在地下铁笼浴血搏倒对手，庄家抛下赏钱 " + LS.State.fmtWen(pitWin) + "！", pitChk.tag);
@@ -338,7 +342,7 @@
         actor.stamina = Math.max(0, actor.stamina - 12);
         var fChk = this.rollCheck(actor, actor.skills.cailie.lv + Math.round(actor.attrs.str * 0.4), 42, "渡口摇橹", 0, hOpts);
         LS.State.gainSkill(actor, "cailie", 1);
-        var fPay = fChk.ok ? LS.State.randInt(24, 42) : 14;
+        var fPay = (fChk.ok ? LS.State.randInt(24, 42) : 14) * payMult;
         LS.State.addWen(actor, fPay);
         if (actor.isPlayer) LS.State.addLog("normal", style + "你在江河渡口撑船载客兼撒网卖鱼，收得铜钱 " + LS.State.fmtWen(fPay) + "。", fChk.tag);
         return;
@@ -348,7 +352,7 @@
         actor.stamina = Math.max(0, actor.stamina - 18);
         var dvChk = this.rollCheck(actor, actor.attrs.con + Math.round(actor.skills.neigong.lv * 0.45), 56, "潜渊摸船", 0, hOpts);
         if (dvChk.ok) {
-          var dvPay = dvChk.crit ? LS.State.randInt(175, 220) : LS.State.randInt(115, 170);
+          var dvPay = (dvChk.crit ? LS.State.randInt(175, 220) : LS.State.randInt(115, 170)) * payMult;
           LS.State.addWen(actor, dvPay);
           if (actor.isPlayer) LS.State.addLog("important", style + "你闭气潜入水底沉船残骸，摸出旧钱器物折合 " + LS.State.fmtWen(dvPay) + "！", dvChk.tag);
         } else {

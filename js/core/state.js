@@ -598,6 +598,12 @@
         a.seekingLivelihood = false;
         a.activeOverrideTag = "";
         a.heatSpot = null;
+        a.prison = null;
+        a.cangue = null;
+        a.cangueDays = 0;
+        a.schemingTargetId = null;
+        a.schemingUntilTick = 0;
+        a.cargo = {};
       }
       if (a.factionId && a.outsideSect) {
         a.outsideSect = "";
@@ -655,10 +661,15 @@
       (LS.Data.MARKET_HUBS || []).forEach(function (hk) { hubSet[hk + ",0"] = true; });
       Object.keys(parsed.nodes).forEach(function (nk) {
         var nd = parsed.nodes[nk];
-        if (!nd) return;
+        if (!nd) {
+          delete parsed.nodes[nk];
+          return;
+        }
         if (nd.marketStock && !hubSet[nk]) {
           delete nd.marketStock;
-          if (Object.keys(nd).length === 0) delete parsed.nodes[nk];
+        }
+        if (Object.keys(nd).length === 0) {
+          delete parsed.nodes[nk];
         }
       });
       Object.keys(LS.Data.LANDMARKS).forEach(function (xy) {

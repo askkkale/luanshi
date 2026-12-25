@@ -1033,6 +1033,49 @@
       actor.seekingLivelihood = false;
       actor.activeOverrideTag = "";
       actor.heatSpot = null;
+      actor.cangue = null;
+      actor.cangueDays = 0;
+      actor.schemingTargetId = null;
+      actor.schemingUntilTick = 0;
+      actor.cargo = {};
+
+      if (actor.prison) {
+        var deadSeized = actor.prison.seizedItems || [];
+        if (s && deadSeized.length > 0) {
+          if (!Array.isArray(s.seizedMarketPool)) s.seizedMarketPool = [];
+          var govF = this.getFaction("gov_luozhou");
+          var govL = govF && govF.leaderId ? this.findActor(govF.leaderId) : null;
+          deadSeized.forEach(function (sit) {
+            if ((sit.kind === "weapon" && (sit.bonus || 0) >= 10) ||
+                (sit.kind === "armor" && (sit.bonus || 0) >= 9) ||
+                sit.kind === "manual_copy") {
+              var lKind = sit.kind === "manual_copy" ? "manual" : sit.kind;
+              var bPrice = lKind === "weapon"
+                ? Math.max(LS.Data.getWeaponMeta(sit.id).price, (sit.bonus || 10) * 650)
+                : (lKind === "armor" ? Math.max(LS.Data.getArmorMeta(sit.id).price, (sit.bonus || 9) * 600) : (sit.price || 14000));
+              var stW = Math.max(1000, Math.round(bPrice * 0.55));
+              s.seizedMarketPool.push({
+                id: "lot_dead_" + s.tick + "_" + randInt(10, 99),
+                kind: lKind,
+                refId: sit.id,
+                bonus: sit.bonus,
+                customName: sit.name,
+                isBlackOnly: false,
+                name: "充公遗物【" + sit.name + (sit.bonus ? ("(+" + sit.bonus + ")") : "") + "】",
+                originDesc: "洛州州狱亡故囚徒【" + actor.name + "】留于证物房之无主遗物",
+                startWen: stW,
+                bidWen: stW,
+                stepWen: Math.max(250, Math.round(stW * 0.15)),
+                bidderId: null,
+                bidderName: "暂无举牌",
+                sellerId: govL ? govL.id : null,
+                sellerName: "洛州官牙"
+              });
+            }
+          });
+        }
+        actor.prison = null;
+      }
 
       if (killer && killer.alive) {
         killer.hidden.karma = clamp(killer.hidden.karma + 12, 0, 200);
@@ -1179,7 +1222,10 @@
 
       if (killer && killer.alive && !(actor.bounty >= 3)) {
         var myRelK = this.getRel(killer, actor.id, actor.name);
-        if ((myRelK.hatred || 0) < 50) {
+        var isCourtKiller = (killer.factionId === "gov_luozhou");
+        var isOutlawVictim = (actor.factionId === "sect_xuehou" || actor.factionId === "sect_jieqing" ||
+          (actor.infamy || 0) >= 24 || (actor.hidden && (actor.hidden.karma || 0) >= 45));
+        if ((myRelK.hatred || 0) < 50 && !(isCourtKiller && isOutlawVictim)) {
           var witnesses = s ? ([s.player].concat(s.npcs || [])).filter(function (w) {
             return w && w.alive && w.id !== killer.id && w.id !== actor.id &&
               w.partyLeaderId !== killer.id && killer.partyLeaderId !== w.id &&
@@ -1187,8 +1233,13 @@
           }) : [];
           var inGovTown = (actor.x === 0 && actor.y === 0 && actor.z === 0);
           if (witnesses.length > 0 || inGovTown) {
-            var bountyAdd = actor.rankLv >= 3 ? randInt(15, 45) : (actor.factionId ? randInt(8, 22) : randInt(3, 10));
-            killer.bounty = clamp((killer.bounty || 0) + bountyAdd, 0, 200);
+            if (isCourtKiller && LS.World && LS.World.enforceSectDiscipline) {
+              LS.World.enforceSectDiscipline(killer, "知法犯法无故滥杀【" + actor.name + "】", 3, true);
+            }
+            if (killer.factionId !== "gov_luozhou") {
+              var bountyAdd = actor.rankLv >= 3 ? randInt(15, 45) : (actor.factionId ? randInt(8, 22) : randInt(3, 10));
+              killer.bounty = clamp((killer.bounty || 0) + bountyAdd, 0, 200);
+            }
             if (LS.World && LS.World.markHeatSpot) {
               LS.World.markHeatSpot(killer, actor.x, actor.y, actor.z, 24, 2);
             }
@@ -1211,7 +1262,7 @@
 
       if (actor.factionId) {
         var fac = this.getFaction(actor.factionId);
-        if (fac && fac.leaderId === actor.id) {
+        if (fac && fac.leaderId === actor.id && !fac._inCoupDuel) {
           fac.leaderId = null;
           if (LS.World && LS.World.electFactionLeader) {
             LS.World.electFactionLeader(fac, "前任掌权者【" + actor.name + "】身死");

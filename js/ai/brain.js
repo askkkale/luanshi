@@ -91,8 +91,10 @@
 
       var x = actor.x, y = actor.y, z = actor.z;
       var heatLv = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, x, y, z) : 0;
-      var wantedInLuozhou = ((actor.bounty || 0) >= 10 && actor.factionId !== "gov_luozhou" && x === 0 && y === 0 && z === 0);
+      var wantedInLuozhou = ((actor.bounty || 0) >= 6 && actor.factionId !== "gov_luozhou" && x === 0 && y === 0 && z === 0);
       if (heatLv <= 0 && !wantedInLuozhou) return false;
+      // 已断粮 >= 2 日且非身处洛州地面衙门口时，优先果腹谋生再谈异地避风头
+      if ((actor.starveDays || 0) >= 2 && !wantedInLuozhou) return false;
 
       var effLv = Math.max(heatLv, wantedInLuozhou ? 2 : 1);
       var threatPow = 65;
@@ -124,14 +126,29 @@
       var evadeProb = LS.State.clamp((0.46 + 0.20 * effLv) * cautionM, 0.25, 0.92);
       if (Math.random() >= evadeProb) return false;
 
-      // 在洛州孤城地面：可潜入 (0,0,-1) 暗渠鬼市或混出四门
-      if (x === 0 && y === 0 && z === 0 && Math.random() < 0.58) {
-        var darkNd = LS.World.getSparseNode(0, 0, -1, true);
-        darkNd.unlockedZ = true;
-        if (actor.isPlayer) {
-          LS.State.addLog("normal", "【暂避风声】洛州街面风声紧迫，你悄然掀开暗巷石板潜入 (0,0,-1) 城底暗渠避祸。");
+      // 在洛州孤城地面：可潜入 (0,0,-1) 暗渠鬼市，若下潜受阻则立即改走四门出城，绝不原地坐毙
+      if (x === 0 && y === 0 && z === 0) {
+        if (Math.random() < 0.52) {
+          var darkNd = LS.World.getSparseNode(0, 0, -1, true);
+          darkNd.unlockedZ = true;
+          if (LS.World.moveActor(actor, 0, 0, -1, false)) {
+            if (actor.isPlayer) {
+              LS.State.addLog("normal", "【暂避风声】洛州街面风声紧迫，你悄然掀开暗巷石板潜入 (0,0,-1) 城底暗渠避祸。");
+            }
+            return true;
+          }
         }
-        return LS.World.moveActor(actor, 0, 0, -1, false);
+        var gateDir = LS.State.pick([[1, 0], [-1, 0], [0, 1], [0, -1]]);
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", "【暂避风声】洛州城内捕快四出盘查，你压低斗笠混出城门赶赴城郊暂避锋芒。");
+        }
+        return LS.World.moveActor(actor, gateDir[0], gateDir[1], 0, false);
+      }
+
+      // 在 (0,0,-1) 洛州暗渠且身背官府海捕或地面有风声：严禁往上爬回 (0,0,0) 州衙口，一律顺排污暗河直潜城郊！
+      if (x === 0 && y === 0 && z === -1 &&
+          ((actor.bounty || 0) >= 3 || (LS.World.getHeatLevelAt && LS.World.getHeatLevelAt(actor, 0, 0, 0) > 0))) {
+        return LS.World.escapeCanalToOutskirts(actor, 0, 0, false);
       }
 
       if (z !== 0) {
@@ -585,7 +602,15 @@
 
       var cands = LS.Data.MANUALS.filter(function (m) {
         if (m.factionId ? (m.factionId !== fac.id) : (m.grade < 8)) return false;
+        if (focusList.indexOf(m.skill) === -1) return false;
         if (actor.bookProgress && actor.bookProgress[m.id]) return false;
+        if (actor.bookProgress) {
+          var hasEqualOrBetter = Object.keys(actor.bookProgress).some(function (bid) {
+            var em = LS.Data.getManualMeta(bid);
+            return em && em.skill === m.skill && em.grade <= m.grade;
+          });
+          if (hasEqualOrBetter && m.grade >= 7) return false;
+        }
         if (!fac.isHQ && m.grade <= 3 && !hasInspector) return false;
         var r = LS.Data.getGradeRule(m.grade);
         if ((actor.rankLv || 0) < r.minRankLv || curC < (r.contrib || 15)) return false;
@@ -675,6 +700,40 @@
         }
       }
 
+      // 散人进阶求书：无门派散人（含挂机主角）主修过 28 级且攒够银两后，可在商埠书肆淘购 8~6 品对口流落秘谱破境
+      if (!actor.factionId && !isCaravan && totalW >= 2600 && actor.skills[pool.main] && actor.skills[pool.main].lv >= 28) {
+        var bestMainGrade = 10;
+        Object.keys(actor.bookProgress || {}).forEach(function (bid) {
+          var bm = LS.Data.getManualMeta(bid);
+          if (bm && bm.skill === pool.main && bm.grade < bestMainGrade) bestMainGrade = bm.grade;
+        });
+        if (bestMainGrade >= 7) {
+          var advBooks = LS.Data.MANUALS.filter(function (m) {
+            if (m.evil || m.grade < 6 || m.grade >= bestMainGrade) return false;
+            if (m.factionId === "sect_shaolin" || m.factionId === "gov_luozhou") return false;
+            if (actor.bookProgress && actor.bookProgress[m.id]) return false;
+            if (m.skill !== pool.main && m.skill !== "neigong" && m.skill !== "qinggong") return false;
+            return totalW >= Math.round((m.price || 2400) * 1.6);
+          });
+          if (advBooks.length > 0) {
+            advBooks.sort(function (a, b) {
+              var ma = a.skill === pool.main ? 0 : 1;
+              var mb = b.skill === pool.main ? 0 : 1;
+              return ma !== mb ? (ma - mb) : (b.grade - a.grade);
+            });
+            var advPick = advBooks[0];
+            var advCost = advPick.price || (LS.Data.getGradeRule(advPick.grade).price || 2400);
+            if (LS.State.payWen(actor, advCost, true)) {
+              var alr = LS.State.acquireManual(actor, advPick, { initPct: 0 });
+              if (actor.isPlayer) {
+                LS.State.addLog("important", "【书肆淘谱】你斥资 " + LS.State.fmtWen(advCost) + " 于商埠古书肆淘得" + LS.Data.getGradeRule(advPick.grade).name + "秘籍《" + alr.label + "》，武道前路豁然开阔！");
+              }
+              return;
+            }
+          }
+        }
+      }
+
       // 第二段：已有入门家伙后，总资达 max(3200, 价×1.8) 再升阶七~六品制式良兵
       if (totalW >= 3200 && !isCaravan) {
         var curFit = LS.State.calcWeaponFitScore(actor, actor.weaponId || "w_dagger", actor.weaponBonus || 0);
@@ -693,8 +752,8 @@
         }
       }
 
-      // 后台高资产武人或匠师携矿回城时，小概率委托/亲手开炉深锻随身良兵
-      if (!actor.isPlayer && !isCaravan && actor.weaponId !== "w_dagger" && totalW >= 6500 && Math.random() < 0.22) {
+      // 高资产武人（含挂机主角）或携矿匠师在商埠时，小概率委托/亲手开炉淬炼随身良兵
+      if (!isCaravan && actor.weaponId !== "w_dagger" && totalW >= 5200 && Math.random() < 0.22) {
         var curWB = actor.weaponBonus || 0;
         var canForgeMat = curWB < 15 || (curWB < 24 && ((actor.cargo && actor.cargo.g_iron && actor.cargo.g_iron.qty > 0) || (actor.bag && actor.bag.ore > 0))) || ((actor.bag && actor.bag.ore > 0));
         if (canForgeMat && curWB < 30) {
@@ -959,23 +1018,38 @@
       }
 
       if ((!actor.isPlayer || !actor.autoDest) && !LS.State.isChild(actor) && !actor.jobSlotId && LS.Combat.canInitiateCombat(actor)) {
-        var chaseProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { evilBias: 1, emoMult: 1, expBias: 1 };
-        var chaseChance = LS.State.clamp(0.08 * (0.55 * chaseProf.evilBias + 0.45 * chaseProf.expBias) * chaseProf.emoMult, 0.02, 0.28);
+        var chaseProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { evilBias: 1, emoMult: 1, expBias: 1, calmBias: 1 };
+        var chaseChance = LS.State.clamp(0.08 * (0.55 * chaseProf.evilBias + 0.45 * chaseProf.expBias) * chaseProf.emoMult, 0.02, 0.26);
         if (Math.random() < chaseChance) {
+          var myChasePow = this.calcActorTeamPower ? this.calcActorTeamPower(actor) : LS.Combat.calcPower(actor);
+          var chasePool = [{ nem: null, w: 16 * (chaseProf.calmBias || 1) }];
           var relKeys = Object.keys(actor.relLedger || {});
           for (var rk = 0; rk < relKeys.length; rk++) {
             var relObj = actor.relLedger[relKeys[rk]];
             if (relObj && relObj.hatred >= 68) {
               var nem = LS.State.findActor(relKeys[rk]);
               if (nem && nem.alive && !nem.prison && (nem.x !== actor.x || nem.y !== actor.y || nem.z !== actor.z)) {
+                var oppChasePow = this.calcActorTeamPower ? this.calcActorTeamPower(nem) : LS.Combat.calcPower(nem);
+                var powR = myChasePow / Math.max(15, oppChasePow);
+                var powM = Math.pow(LS.State.clamp(powR, 0.12, 1.45), 2.5);
                 var nemHeat = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, nem.x, nem.y, nem.z) : 0;
-                if (nemHeat >= 2 && Math.random() < 0.75) continue;
-                if (actor.isPlayer) {
-                  LS.State.addLog("combat", "【寻仇追索】探得血仇宿敌【" + nem.name + "】在 (" + nem.x + "," + nem.y + "," + nem.z + ") 一带出没，你按刃动身追索！");
-                }
-                LS.World.moveToward(actor, nem.x, nem.y, nem.z);
-                return;
+                var heatM = nemHeat >= 2 ? 0.18 : (nemHeat === 1 ? 0.45 : 1.0);
+                var inGovTrap = (nem.x === 0 && nem.y === 0 && nem.z === 0 && (actor.bounty || 0) >= 3 && actor.factionId !== "gov_luozhou");
+                var trapM = inGovTrap ? 0.05 : 1.0;
+                var cw = (10 + (relObj.hatred - 65) * 0.22) * powM * heatM * trapM * chaseProf.emoMult;
+                if (cw > 0.15) chasePool.push({ nem: nem, w: cw });
               }
+            }
+          }
+          if (chasePool.length > 1) {
+            var pickedChase = this.weightedPick ? this.weightedPick(chasePool) : chasePool[0];
+            if (pickedChase && pickedChase.nem) {
+              var targetNem = pickedChase.nem;
+              if (actor.isPlayer) {
+                LS.State.addLog("combat", "【寻仇追索】探得血仇宿敌【" + targetNem.name + "】在 (" + targetNem.x + "," + targetNem.y + "," + targetNem.z + ") 一带出没，你衡量实力后按刃动身追索！");
+              }
+              LS.World.moveToward(actor, targetNem.x, targetNem.y, targetNem.z);
+              return;
             }
           }
         }
@@ -1044,6 +1118,10 @@
         }
 
         if (needLitBook && this.studyLiteracy(actor, mult)) {
+          return;
+        }
+        if (litPct < 25 && ((actor.bag && actor.bag.primer > 0) || (actor.skills[spec.main] && actor.skills[spec.main].lv >= 28)) &&
+            Math.random() < 0.28 && this.studyLiteracy(actor, mult)) {
           return;
         }
         if (readableBook && this.studyManual(actor, readableBook, mult)) {
