@@ -554,12 +554,13 @@
 
     openSaveModal: function () {
       var s = LS.State.current;
+      var verLabel = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.1.3_1";
       var b64 = LS.State.exportSaveBase64();
       var brief = LS.State.buildWorldBriefing();
       var autoChecked = (s && s.autoPauseUrgent) ? "checked" : "";
       var html =
         "<div class='card'>" +
-        "<div class='card-title'><span>挂机偏好设置</span></div>" +
+        "<div class='card-title'><span>挂机偏好设置</span><span class='tag tag-gold'>" + esc(verLabel) + "</span></div>" +
         "<label style='display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px'>" +
         "<input type='checkbox' " + autoChecked + " onchange='LS.UI.toggleAutoPauseUrgent(this.checked)' />" +
         "<span>遇到当面危机/【江湖急报】时自动暂停让我拍板（未勾选时当面危机将按心性与战力伤势当场直决）</span></label>" +
@@ -585,17 +586,18 @@
         "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>彻底清空当前时间线与所有前世遗冢，重新生成第 1 世新世界（不可撤销）：</div>" +
         "<button class='btn btn-danger' onclick='LS.UI.confirmHardReset()'>重开新乱世</button>" +
         "</div>";
-      this.openModal("系统设置与存档备份", html);
+      this.openModal("系统设置与存档备份 · " + verLabel, html);
     },
 
     downloadSaveJson: function () {
       var s = LS.State.current;
+      var verSlug = String((LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "v2.1.3_1").replace(/^EA\s*/i, "").trim();
       var json = LS.State.exportSaveJson();
       var blob = new Blob([json], { type: "application/json;charset=utf-8" });
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;
-      a.download = "luanshi_v2.1.3_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
+      a.download = "luanshi_" + verSlug + "_gen" + s.gen + "_y" + s.year + "m" + s.month + "d" + s.day + ".json";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
