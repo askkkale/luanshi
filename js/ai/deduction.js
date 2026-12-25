@@ -310,13 +310,64 @@
             var lr2 = LS.State.learnManual(p, m2, true);
             LS.State.recordLife(p, "荒僻处趁人之危结果重伤老者，夺钱" + LS.State.fmtWen(gainW) + "与《" + lr2.label + "》", { kindness: -10, karma: 14 }, true);
             LS.State.addLog("combat", prefix + "你心狠手辣趁火打劫，夺得 " + LS.State.fmtWen(gainW) + " 及血迹斑斑的《" + lr2.label + "》！" + woundNote, elderChk.tag);
+            var selfEv = this;
             var witnesses = s.npcs.filter(function (o) {
-              return o.alive && !o.prison && o.partyLeaderId !== p.id && o.x === p.x && o.y === p.y && o.z === p.z;
+              return o.alive && !o.prison && !o.cangue && (o.cangueDays || 0) <= 0 &&
+                !LS.State.isChild(o) && o.partyLeaderId !== p.id && p.partyLeaderId !== o.id &&
+                o.x === p.x && o.y === p.y && o.z === p.z;
             });
             if (witnesses.length > 0) {
-              p.bounty = Math.min(200, (p.bounty || 0) + 4);
-              if (LS.World && LS.World.handleCrimeExposed) {
-                LS.World.handleCrimeExposed(p, witnesses[0], "murder", "荒僻处杀人夺财遭人目击");
+              var courtCops = (LS.World && LS.World.getPresentCourtOfficers)
+                ? LS.World.getPresentCourtOfficers(p.x, p.y, p.z).filter(function (o) {
+                    return o.id !== p.id && o.partyLeaderId !== p.id;
+                  })
+                : [];
+              if (courtCops.length > 0 && LS.World && LS.World.handleCrimeExposed) {
+                LS.World.handleCrimeExposed(p, null, "murder", "荒僻处残害垂死老者夺财遭巡检官差撞破", { thirdPartySpotted: true });
+              } else {
+                // 荒野无官差在场：不越权签发朝廷海捕，改为散播凶名、挂本地风声，并按目击者大五与战力比抽签触发「路见不平·侠义惩凶」
+                p.infamy += 8;
+                if (LS.World && LS.World.markHeatSpot) {
+                  LS.World.markHeatSpot(p, p.x, p.y, p.z, 12, 1);
+                }
+                var myTeamP = selfEv.calcActorTeamPower ? selfEv.calcActorTeamPower(p) : LS.Combat.calcPower(p);
+                var heroPool = [{ hero: null, w: 14 }];
+                witnesses.forEach(function (wNpc) {
+                  var wProf = selfEv.getPersonalityProfile
+                    ? selfEv.getPersonalityProfile(wNpc)
+                    : { goodBias: 1, orderBias: 1 };
+                  if (wProf.goodBias >= 0.95) {
+                    LS.State.adjustRel(wNpc, p, { favor: -Math.round(12 * wProf.goodBias), hatred: Math.round(6 * wProf.goodBias) });
+                  }
+                  var wPow = selfEv.calcActorTeamPower ? selfEv.calcActorTeamPower(wNpc) : LS.Combat.calcPower(wNpc);
+                  var powM = Math.pow(LS.State.clamp(wPow / Math.max(15, myTeamP), 0.18, 1.85), 2.0);
+                  var relToP = LS.State.getRel(wNpc, p.id, p.name);
+                  var bondDamp = (relToP.favor || 0) >= 35 ? 0.25 : 1.0;
+                  var hw = 15 * wProf.goodBias * (0.55 + 0.45 * wProf.orderBias) * powM * bondDamp;
+                  if (hw > 0.2) heroPool.push({ hero: wNpc, w: hw });
+                });
+                var pickedHero = selfEv.weightedPick ? selfEv.weightedPick(heroPool) : heroPool[0];
+                if (pickedHero && pickedHero.hero) {
+                  var hero = pickedHero.hero;
+                  LS.State.addLog("combat", "【路见不平】同处的【" + hero.name + "】（" + hero.rank + "）撞见你残害垂死老者夺财，怒喝一声挺身仗义出手！");
+                  var heroRes = LS.Combat.resolveDuel(hero, p, false, false, {
+                    subduingCapture: true,
+                    captureLabel: "侠义惩凶",
+                    skipDefenderCheck: true
+                  });
+                  if (heroRes.win && p.alive) {
+                    p.wounds.rleg.ext = LS.State.clamp(p.wounds.rleg.ext + 14, 0, 115);
+                    var buryFee = Math.min(LS.State.getWen(p), Math.min(gainW, LS.State.randInt(180, 520)));
+                    if (buryFee > 0) LS.State.payWen(p, buryFee, false);
+                    hero.fame = (hero.fame || 0) + 8;
+                    LS.State.addLog("combat", "【侠义惩凶】【" + hero.name + "】一招制住你重创腿筋，逼你吐出 " + LS.State.fmtWen(buryFee) + " 不义之财就地安葬老者遗骸，冷哼一声拂袖而去！");
+                  } else if (p.alive) {
+                    p.infamy += 6;
+                    LS.State.addLog("combat", "【逞凶震退】你悍然挥兵震退仗义出手的【" + hero.name + "】，凶名愈盛（恶名 +6）！");
+                  }
+                } else {
+                  LS.State.addLog("normal", "【旁人侧目】不远处的【" + witnesses[0].name + "】等人瞥见你杀人夺宝的狠辣行径，忌惮之下未敢多管闲事，但你的恶名已随之传开（恶名 +8）。");
+                }
               }
             }
           }

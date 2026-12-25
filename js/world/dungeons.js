@@ -502,9 +502,48 @@
       return restoredNames.join("、");
     },
 
-    releaseFromPrison: function (actor, reasonStr, targetZ) {
+    releaseFromPrison: function (actor, reasonStr, targetZ, restoreGear) {
       if (!actor || !actor.prison) return;
-      var restored = (targetZ === undefined) ? this.restoreSeizedItems(actor, reasonStr) : "";
+      var s = LS.State.current;
+      var shouldRestore = (restoreGear !== undefined) ? !!restoreGear : (targetZ === undefined);
+      var restored = shouldRestore ? this.restoreSeizedItems(actor, reasonStr) : "";
+
+      // 若系越狱跳过二层证物房而遗留高价值兵甲秘卷，转入洛州官牙充公待拍池，防止物品凭空蒸发
+      if (!shouldRestore && s && Array.isArray(actor.prison.seizedItems) && actor.prison.seizedItems.length > 0) {
+        if (!Array.isArray(s.seizedMarketPool)) s.seizedMarketPool = [];
+        var govF = LS.State.getFaction("gov_luozhou");
+        var govL = govF && govF.leaderId ? LS.State.findActor(govF.leaderId) : null;
+        actor.prison.seizedItems.forEach(function (sit) {
+          if ((sit.kind === "weapon" && (sit.bonus || 0) >= 10) ||
+              (sit.kind === "armor" && (sit.bonus || 0) >= 9) ||
+              sit.kind === "manual_copy") {
+            var lKind = sit.kind === "manual_copy" ? "manual" : sit.kind;
+            var bPrice = lKind === "weapon"
+              ? Math.max(LS.Data.getWeaponMeta(sit.id).price, (sit.bonus || 10) * 650)
+              : (lKind === "armor" ? Math.max(LS.Data.getArmorMeta(sit.id).price, (sit.bonus || 9) * 600) : (sit.price || 14000));
+            var stW = Math.max(1000, Math.round(bPrice * 0.55));
+            s.seizedMarketPool.push({
+              id: "lot_esc_" + s.tick + "_" + LS.State.randInt(10, 99),
+              kind: lKind,
+              refId: sit.id,
+              bonus: sit.bonus,
+              customName: sit.name,
+              isBlackOnly: false,
+              name: "充公逃犯遗物【" + sit.name + (sit.bonus ? ("(+" + sit.bonus + ")") : "") + "】",
+              originDesc: "越狱逃犯【" + actor.name + "】弃于洛州州狱证物房之充公兵甲秘卷",
+              startWen: stW,
+              bidWen: stW,
+              stepWen: Math.max(250, Math.round(stW * 0.15)),
+              bidderId: null,
+              bidderName: "暂无举牌",
+              sellerId: govL ? govL.id : null,
+              sellerName: "洛州官牙"
+            });
+          }
+        });
+        actor.prison.seizedItems = [];
+      }
+
       actor.prison = null;
       actor.activeOverrideTag = "";
       actor.x = 0;
@@ -516,7 +555,6 @@
       }
 
       // v2.1.3 出狱自动销毁残留的狱内急报
-      var s = LS.State.current;
       if (actor.isPlayer && s && Array.isArray(s.urgentBox)) {
         s.urgentBox = s.urgentBox.filter(function (u) { return u && u.type !== "player_jailed"; });
       }
@@ -593,7 +631,7 @@
       } else if (payer.isPlayer) {
         LS.State.addLog("important", "【破财保释】你缴付赎刑银 " + LS.State.fmtWen(fee) + "（划扣现钱/钱庄银票），当场打开枷锁获释出狱！");
       }
-      this.releaseFromPrison(prisoner, isSelf ? "缴纳赎银保释" : ("蒙【" + payer.name + "】代赎保释"), 0);
+      this.releaseFromPrison(prisoner, isSelf ? "缴纳赎银保释" : ("蒙【" + payer.name + "】代赎保释"), 0, true);
       return true;
     },
 
@@ -785,7 +823,7 @@
         if (coInmates.length > 0) {
           var luckyCon = LS.State.pick(coInmates);
           luckyCon.bounty = Math.min(200, (luckyCon.bounty || 0) + 8);
-          this.releaseFromPrison(luckyCon, "趁乱随众破狱脱逃", toCanal ? -1 : 0);
+          this.releaseFromPrison(luckyCon, "趁乱随众破狱脱逃", toCanal ? -1 : 0, false);
           this.markHeatSpot(luckyCon, 0, 0, 0, 24, 2);
           LS.State.adjustRel(luckyCon, actor, { favor: 25, grace: 25 });
         }
@@ -797,7 +835,7 @@
       var destZ = toCanal ? -1 : 0;
       LS.State.recordLife(actor, "自【洛州州狱】连破三关" + (toCanal ? "凿穿水牢潜入城底暗渠" : "杀穿瓮城") + "越狱脱身", { explore: 6, discipline: -4 }, true);
       LS.State.pushRumor("0,0", "洛州州狱昨夜铁栅被破，要犯【" + actor.name + "】" + (toCanal ? "凿通水牢钻入城底暗渠不知所踪" : "击伤狱官强闯瓮城破狱而逃") + "，镇守府已发 12 两海捕文书！", "prison");
-      this.releaseFromPrison(actor, toCanal ? "凿穿水牢暗栅潜入暗渠鬼市" : "强闯瓮城杀出州狱", destZ);
+      this.releaseFromPrison(actor, toCanal ? "凿穿水牢暗栅潜入暗渠鬼市" : "强闯瓮城杀出州狱", destZ, false);
       this.markHeatSpot(actor, 0, 0, 0, 26, 2);
       return true;
     },
@@ -841,7 +879,7 @@
           this.enforceSectDiscipline(raider, "公然持械强闯州狱劫夺囚犯", 3);
         }
         this.restoreSeizedItems(prisoner, "劫狱夺回");
-        this.releaseFromPrison(prisoner, "获【" + raider.name + "】拔刀劫狱救出", -1);
+        this.releaseFromPrison(prisoner, "获【" + raider.name + "】拔刀劫狱救出", -1, false);
         raider.x = 0; raider.y = 0; raider.z = -1;
         LS.State.syncPartyPosition(raider);
         this.markHeatSpot(raider, 0, 0, 0, 28, 2);
@@ -1103,7 +1141,7 @@
 
         pr.daysLeft -= 1;
         if (pr.daysLeft <= 0 && !pr.executionDays) {
-          self.releaseFromPrison(a, "熬满刑期开释", 0);
+          self.releaseFromPrison(a, "熬满刑期开释", 0, true);
         } else if (a.prison) {
           a.activeOverrideTag = pr.executionDays
             ? ("死牢候斩 余" + pr.executionDays + "日")
