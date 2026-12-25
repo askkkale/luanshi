@@ -91,7 +91,7 @@
 
       var x = actor.x, y = actor.y, z = actor.z;
       var heatLv = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, x, y, z) : 0;
-      var wantedInLuozhou = ((actor.bounty || 0) >= 6 && actor.factionId !== "gov_luozhou" && x === 0 && y === 0 && z === 0);
+      var wantedInLuozhou = ((actor.bounty || 0) >= 3 && actor.factionId !== "gov_luozhou" && x === 0 && y === 0 && z === 0);
       if (heatLv <= 0 && !wantedInLuozhou) return false;
       // 已断粮 >= 2 日且非身处洛州地面衙门口时，优先果腹谋生再谈异地避风头
       if ((actor.starveDays || 0) >= 2 && !wantedInLuozhou) return false;
@@ -164,7 +164,17 @@
         return (nx !== x || ny !== y);
       });
       if (!dirs.length) return false;
-      var pickDir = LS.State.pick(dirs);
+      var avoidLz = (LS.World && LS.World.shouldAvoidLuozhouSurface) ? LS.World.shouldAvoidLuozhouSurface(actor) : ((actor.bounty || 0) >= 3 && actor.factionId !== "gov_luozhou");
+      var dirPool = dirs.map(function (d) {
+        var nx = LS.State.clamp(x + d[0], -6, 6);
+        var ny = LS.State.clamp(y + d[1], -6, 6);
+        var nh = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, nx, ny, 0) : 0;
+        var lzMult = (nx === 0 && ny === 0 && avoidLz) ? 0.03 : 1.0;
+        var hMult = nh >= 2 ? 0.12 : (nh === 1 ? 0.35 : 1.0);
+        return { d: d, w: lzMult * hMult };
+      });
+      var pickedEv = this.weightedPick ? this.weightedPick(dirPool) : dirPool[0];
+      var pickDir = pickedEv ? pickedEv.d : LS.State.pick(dirs);
       if (actor.isPlayer) {
         LS.State.addLog("normal", "【暂避风声】本地风声正紧，你压低斗笠悄然离开此地暂避锋芒。");
       }
@@ -457,18 +467,7 @@
       var movedStep = false;
       var nearMkt = null;
       if (readyToSell) {
-        var hubs = LS.World.getMarketHubCoords ? LS.World.getMarketHubCoords() : [];
-        var bestMDist = 999;
-        for (var hi = 0; hi < hubs.length; hi++) {
-          var h = hubs[hi];
-          var hHeat = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, h.x, h.y, 0) : 0;
-          var md = Math.abs(h.x - actor.x) + Math.abs(h.y - actor.y) + (hHeat > 0 ? 6 : 0);
-          if (md < bestMDist) {
-            bestMDist = md;
-            nearMkt = { x: h.x, y: h.y };
-          }
-        }
-        if (!nearMkt) nearMkt = LS.World.findNearestMarket(actor.x, actor.y);
+        nearMkt = this.findNearestSafeMarketHub ? this.findNearestSafeMarketHub(actor) : LS.World.findNearestMarket(actor.x, actor.y);
         if (nearMkt && actor.stamina >= 16 && (nearMkt.x !== actor.x || nearMkt.y !== actor.y)) {
           movedStep = LS.World.moveToward(actor, nearMkt.x, nearMkt.y, 0);
         }
@@ -634,11 +633,14 @@
         : [{ x: 0, y: 0 }, { x: 4, y: 3 }, { x: 3, y: -3 }, { x: -4, y: 4 }, { x: 2, y: 0 }];
       var best = null;
       var bestScore = 9999;
+      var avoidLz = (LS.World && LS.World.shouldAvoidLuozhouSurface)
+        ? LS.World.shouldAvoidLuozhouSurface(actor)
+        : ((actor.bounty || 0) >= 3 && actor.factionId !== "gov_luozhou");
       for (var i = 0; i < hubs.length; i++) {
         var h = hubs[i];
         var dist = Math.abs(h.x - actor.x) + Math.abs(h.y - actor.y);
         var heat = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, h.x, h.y, 0) : 0;
-        var wantedTrap = (h.x === 0 && h.y === 0 && (actor.bounty || 0) >= 6 && actor.factionId !== "gov_luozhou");
+        var wantedTrap = (h.x === 0 && h.y === 0 && avoidLz);
         var score = dist + heat * 9 + (wantedTrap ? 24 : 0);
         if (score < bestScore) {
           bestScore = score;
@@ -646,6 +648,37 @@
         }
       }
       return best || { x: 2, y: 0, dist: Math.abs(2 - actor.x) + Math.abs(0 - actor.y) };
+    },
+
+    // v2.1.3_4 非专职行商在商埠地面时自动变现闲置的山野自采货担（保留百炼深锻所需 1 担生铁），避免背着猎物白交商税或带入大牢
+    tryLiquidateIdleCargo: function (actor) {
+      if (!actor || !actor.alive || LS.State.isChild(actor)) return false;
+      if (actor.isPlayer && actor.autoDest) return false;
+      var isProtectedTrade = (actor.roleTag === "四方行商" || actor.jobId === "auto_merchant" || actor.jobId === "merchant_run");
+      if (isProtectedTrade) return false;
+      var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
+      if (!t.hasMarket || actor.z !== 0) return false;
+      if (!actor.cargo || LS.State.getCargoUsed(actor) <= 0 || !this.Commerce) return false;
+
+      var keepOneIron = (actor.weaponId !== "w_dagger" && (actor.weaponBonus || 0) >= 15 && (actor.weaponBonus || 0) < 24 &&
+        !(actor.bag && (actor.bag.ore || 0) > 0));
+      var soldAny = false;
+      var self = this;
+      Object.keys(actor.cargo).forEach(function (gid) {
+        var entry = actor.cargo[gid];
+        if (!entry || entry.qty <= 0) return;
+        var isFreeForaged = (entry.avgCost || 0) === 0;
+        var isStrandedNpcCargo = (!actor.isPlayer && actor.intent !== "wealth");
+        if (!isFreeForaged && !isStrandedNpcCargo) return;
+        var sellQty = entry.qty;
+        if (gid === "g_iron" && keepOneIron) {
+          sellQty = Math.max(0, entry.qty - 1);
+        }
+        if (sellQty > 0 && self.Commerce.sellGood(actor, gid, sellQty, !actor.isPlayer)) {
+          soldAny = true;
+        }
+      });
+      return soldAny;
     },
 
     // v2.1.3 两段式购置兵刃（900文先配对口九~八品入门粗器，宽裕后再换当地匠师解锁的七~六品良兵）
@@ -690,7 +723,7 @@
         var starterCands = LS.Data.WEAPONS.filter(function (w) {
           if (w.smithySold === false || w.id === "w_dagger" || (w.reqDuanzao || 0) > smithCtx.shelfDuanzao) return false;
           if (LS.Data.getWeaponSkillMatchRatio(w, pool.main) < 0.99) return false;
-          if (actor.factionId === "sect_shaolin" && w.style === "sharp" && pool.main !== "daofa") return false;
+          if (LS.State.isShaolinWeaponForbidden && LS.State.isShaolinWeaponForbidden(actor, w)) return false;
           return totalW >= w.price + 400;
         });
         if (starterCands.length > 0) {
@@ -760,6 +793,7 @@
         var curFit = LS.State.calcWeaponFitScore(actor, actor.weaponId || "w_dagger", actor.weaponBonus || 0);
         var betterW = LS.Data.WEAPONS.filter(function (w) {
           if (w.smithySold === false || (w.reqDuanzao || 0) > smithCtx.shelfDuanzao) return false;
+          if (LS.State.isShaolinWeaponForbidden && LS.State.isShaolinWeaponForbidden(actor, w)) return false;
           var skMatch = (LS.Data.getWeaponSkillMatchRatio(w, pool.main) >= 0.99) ||
             (LS.Data.getWeaponSkillMatchRatio(w, pool.sub) >= 0.99 && actor.skills[pool.sub] && actor.skills[pool.sub].lv >= 25);
           if (!skMatch || totalW < Math.max(3200, Math.round(w.price * 1.8))) return false;
@@ -959,7 +993,7 @@
         var myIndSlot = LS.Industry.getIndustryById(actor.jobSlotId);
         if (myIndSlot && (actor.x !== myIndSlot.x || actor.y !== myIndSlot.y || actor.z !== 0)) {
           var slotHeat = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, myIndSlot.x, myIndSlot.y, 0) : 0;
-          var slotWanted = (myIndSlot.x === 0 && myIndSlot.y === 0 && (actor.bounty || 0) >= 6 && actor.factionId !== "gov_luozhou");
+          var slotWanted = (myIndSlot.x === 0 && myIndSlot.y === 0 && (actor.bounty || 0) >= 3 && actor.factionId !== "gov_luozhou");
           if (slotHeat <= 0 && !slotWanted && (actor.stamina || 0) >= 14) {
             if (actor.isPlayer && (actor.jobAbsentDays || 0) >= 1 && Math.random() < 0.35) {
               LS.State.addLog("normal", "【返城复工】外头风声稍定，你动身赶回 " + myIndSlot.cityName + "【" + myIndSlot.name + "】继续坐班当值。");
@@ -971,21 +1005,27 @@
       }
 
       if (!actor.isPlayer && !actor.partyLeaderId && Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1 &&
-          LS.State.getTotalWen(actor) >= 9800 && (actor.stamina || 0) >= 24 && LS.State.totalWounds(actor).sum < 40 && Math.random() < 0.35) {
+          LS.State.getTotalWen(actor) >= 9800 && (actor.stamina || 0) >= 24 && LS.State.totalWounds(actor).sum < 40) {
         if (actor.x === 0 && actor.y === 0 && actor.z === -1) {
           if (this.Economy && this.Economy.removeTattooByDarkDoctor && this.Economy.removeTattooByDarkDoctor(actor)) return;
-        } else {
+        } else if (Math.random() < 0.65) {
           var dkNd = LS.World.getSparseNode(0, 0, -1, true);
           dkNd.unlockedZ = true;
-          LS.World.moveToward(actor, 0, 0, -1);
+          if ((actor.x !== 0 || actor.y !== 0) && actor.z === 0 && Math.abs(actor.x) <= 1 && Math.abs(actor.y) <= 1 &&
+              LS.World.enterCanalFromOutskirts) {
+            LS.World.enterCanalFromOutskirts(actor, false);
+          } else {
+            LS.World.moveToward(actor, 0, 0, -1);
+          }
           return;
         }
       }
 
+      var soldIdleCargo = this.tryLiquidateIdleCargo(actor);
       var upPoolCheck = this.pickSpecializedMartialPool(actor);
       var lackMainBookNow = (LS.State.getBestBookBonus(actor, upPoolCheck.main) <= 0 && LS.State.getTotalWen(actor) >= 760);
       var needStarterWeapon = (actor.weaponId === "w_dagger" && LS.State.getTotalWen(actor) >= 900);
-      if (Math.random() < ((needStarterWeapon || lackMainBookNow) ? 0.72 : 0.28)) {
+      if (soldIdleCargo || Math.random() < ((needStarterWeapon || lackMainBookNow) ? 0.72 : 0.28)) {
         this.tryWealthyUpgrade(actor);
       }
 
@@ -1167,23 +1207,34 @@
           }
         }
 
-        // v2.1.3_2 无门派散人（含挂机主角）在非商埠格卡入无谱迷障、缺入门兵刃或需入城求书认字时，主动赶赴最近安全商埠
+        // v2.1.3_2/4 无门派散人（含挂机主角）在非商埠格卡入无谱迷障、缺入门兵刃、需入城求书认字或携满无本猎物时，主动赶赴最近安全商埠
         if ((!t.hasMarket || actor.z !== 0) && !LS.State.isChild(actor) && !actor.factionId && !actor.partyLeaderId &&
             (!actor.isPlayer || !actor.autoDest) && (actor.stamina || 0) >= 16) {
-          var mTotalW = LS.State.getTotalWen(actor);
+          var freeLootCnt = 0;
+          if (actor.cargo) {
+            Object.keys(actor.cargo).forEach(function (cg) {
+              if (actor.cargo[cg] && actor.cargo[cg].qty > 0 && (actor.cargo[cg].avgCost || 0) === 0) {
+                freeLootCnt += actor.cargo[cg].qty;
+              }
+            });
+          }
+          var mTotalW = LS.State.getTotalWen(actor) + freeLootCnt * 220;
           var mMainLv = (actor.skills[spec.main] && actor.skills[spec.main].lv) || 0;
           var mBookBonus = LS.State.getBestBookBonus(actor, spec.main);
           var needHubForStarterBook = (mBookBonus <= 0 && mMainLv >= 22 && mTotalW >= 800);
           var needHubForWeapon = (actor.weaponId === "w_dagger" && mTotalW >= 1050);
           var needHubForLit = (!!needLitBook && (!(actor.bag && actor.bag.primer > 0) || litPct >= 35) && mTotalW >= 850);
           var needHubForAdvBook = (mBookBonus > 0 && mBookBonus <= 12 && mMainLv >= 36 && mTotalW >= 3800);
-          if (needHubForStarterBook || needHubForWeapon || needHubForLit || needHubForAdvBook) {
+          var needHubForCargo = (freeLootCnt >= 3);
+          if (needHubForStarterBook || needHubForWeapon || needHubForLit || needHubForAdvBook || needHubForCargo) {
             var safeHub = this.findNearestSafeMarketHub(actor);
             if (safeHub && (safeHub.x !== actor.x || safeHub.y !== actor.y || actor.z !== 0)) {
               if (actor.isPlayer && Math.random() < 0.45) {
                 var goReason = needHubForStarterBook
                   ? ("苦练「" + LS.Data.getSkillName(spec.main) + "」渐入无谱迷障")
-                  : (needHubForLit ? "为赴城中私塾进学参悟秘籍" : "为寻访书肆铁铺添置良兵秘谱");
+                  : (needHubForLit
+                    ? "为赴城中私塾进学参悟秘籍"
+                    : ((needHubForWeapon || needHubForAdvBook) ? "为寻访书肆铁铺添置良兵秘谱" : "为将行囊猎获山货入城变现添置资粮"));
                 LS.State.addLog("normal", "【入城求道】荒驿无书肆铁坊，" + goReason + "，你动身赶往商埠 (" + safeHub.x + "," + safeHub.y + ")。");
               }
               if (LS.World.moveToward(actor, safeHub.x, safeHub.y, 0)) return;
@@ -1334,7 +1385,7 @@
             }
           }
         } else {
-          var nearHubS = LS.World.findNearestMarket(actor.x, actor.y);
+          var nearHubS = this.findNearestSafeMarketHub ? this.findNearestSafeMarketHub(actor) : LS.World.findNearestMarket(actor.x, actor.y);
           if (nearHubS && (nearHubS.x !== actor.x || nearHubS.y !== actor.y)) {
             LS.World.moveToward(actor, nearHubS.x, nearHubS.y, 0);
           } else {
@@ -1353,14 +1404,25 @@
             actor.intent = actor.outsideSect ? "wander" : "wealth";
             return;
           }
+          var canJoinFac = function (f) {
+            if (!f) return false;
+            if (f.maleOnly && actor.gender === "女") return false;
+            if (Array.isArray(actor.expelledFactions) && actor.expelledFactions.indexOf(f.id) !== -1) return false;
+            if (f.righteous || f.line === "court") {
+              if (Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1) return false;
+              if ((actor.bounty || 0) >= 3 || (actor.infamy || 0) >= 45) return false;
+            }
+            return true;
+          };
           var hereFac = LS.World.getFactionAt(actor.x, actor.y, actor.z);
-          if (hereFac) {
+          if (hereFac && canJoinFac(hereFac)) {
             LS.World.joinFaction(actor, hereFac.id);
           } else if (LS.State.getTotalWen(actor) >= 50000 && LS.Combat.calcPower(actor) >= 95 && h.explore >= 65) {
             LS.World.foundOrClaimEmpire(actor, "", false);
           } else {
-            var targetFac = LS.State.pick(LS.State.current.factions);
-            LS.World.moveToward(actor, targetFac.x, targetFac.y, targetFac.z);
+            var eligibleFacs = (LS.State.current.factions || []).filter(canJoinFac);
+            var targetFac = LS.State.pick(eligibleFacs.length > 0 ? eligibleFacs : LS.State.current.factions);
+            if (targetFac) LS.World.moveToward(actor, targetFac.x, targetFac.y, targetFac.z);
           }
           return;
         }
@@ -1443,16 +1505,18 @@
         LS.World.moveActor(actor, 0, 0, actor.z > 0 ? -1 : 1, false);
         return;
       }
-      // 漫游选方向时避开尚在躲风声期内的 heatSpot 格子
+      // 漫游选方向时避开尚在躲风声期内的 heatSpot 格子与身背海捕时的洛州地面关卡
       if (dz === 0) {
         var wanderSteps = [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+        var avoidLzW = (LS.World && LS.World.shouldAvoidLuozhouSurface) ? LS.World.shouldAvoidLuozhouSurface(actor) : false;
         var wPool = [];
         wanderSteps.forEach(function (st) {
           var nx = LS.State.clamp(actor.x + st[0], -6, 6);
           var ny = LS.State.clamp(actor.y + st[1], -6, 6);
           if (nx === actor.x && ny === actor.y) return;
           var hLv = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, nx, ny, actor.z) : 0;
-          var w = hLv >= 2 ? 0.05 : (hLv === 1 ? 0.20 : 1.0);
+          var lzM = (nx === 0 && ny === 0 && actor.z === 0 && avoidLzW) ? 0.03 : 1.0;
+          var w = (hLv >= 2 ? 0.05 : (hLv === 1 ? 0.20 : 1.0)) * lzM;
           wPool.push({ dx: st[0], dy: st[1], w: w });
         });
         if (wPool.length > 0 && this.weightedPick) {

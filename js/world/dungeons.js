@@ -354,6 +354,22 @@
           seized.push({ kind: "item", id: iid, name: LS.Data.getItemMeta(iid).name, count: cnt });
         }
       });
+      if (actor.cargo && typeof actor.cargo === "object") {
+        Object.keys(actor.cargo).forEach(function (gid) {
+          var ce = actor.cargo[gid];
+          if (ce && ce.qty > 0) {
+            var gm = LS.Data.getGoodMeta(gid);
+            seized.push({
+              kind: "cargo",
+              id: gid,
+              name: (gm ? gm.name : gid) + "×" + ce.qty + "担",
+              count: ce.qty,
+              avgCost: ce.avgCost || 0
+            });
+          }
+        });
+        actor.cargo = {};
+      }
       if (actor.bookProgress) {
         var highB = Object.keys(actor.bookProgress).map(function (bid) { return LS.Data.getManualMeta(bid); }).filter(function (m) {
           return m && m.grade <= 5;
@@ -477,6 +493,8 @@
       var items = actor.prison.seizedItems || [];
       var embezzled = actor.prison.embezzledNames || [];
       var restoredNames = [];
+      var remaining = [];
+      var isSneakGrab = (sourceLabel === "二层暗摸" || sourceLabel === "劫狱夺回");
       items.forEach(function (it) {
         if (it.kind === "weapon") {
           LS.State.equipWeapon(actor, it.id, it.name, it.bonus);
@@ -490,10 +508,20 @@
         } else if (it.kind === "item") {
           LS.State.addItem(actor, it.id, it.count || 1);
           restoredNames.push("【" + it.name + "×" + (it.count || 1) + "】");
+        } else if (it.kind === "cargo") {
+          if (isSneakGrab) {
+            remaining.push(it);
+          } else {
+            var gotQty = LS.State.addCargo(actor, it.id, it.count || 1, it.avgCost || 0);
+            if (gotQty > 0) {
+              var gm = LS.Data.getGoodMeta(it.id);
+              restoredNames.push("【" + (gm ? gm.name : it.id) + "×" + gotQty + "担】");
+            }
+          }
         }
       });
-      actor.prison.seizedItems = [];
-      if (actor.isPlayer && embezzled.length > 0 && sourceLabel !== "二层暗摸") {
+      actor.prison.seizedItems = remaining;
+      if (actor.isPlayer && embezzled.length > 0 && !isSneakGrab) {
         LS.State.addLog(
           "combat",
           "【证物遭黑】清点包袱时赫然发现：" + embezzled.join("、") + " 已被贪官治下的恶牢头以“库房鼠咬损毁”为名私吞，转手流进了 (0,0,-1) 暗渠鬼市！"
@@ -508,7 +536,7 @@
       var shouldRestore = (restoreGear !== undefined) ? !!restoreGear : (targetZ === undefined);
       var restored = shouldRestore ? this.restoreSeizedItems(actor, reasonStr) : "";
 
-      // 若系越狱跳过二层证物房而遗留高价值兵甲秘卷，转入洛州官牙充公待拍池，防止物品凭空蒸发
+      // 若系越狱跳过二层证物房而遗留高价值兵甲秘卷或笨重货担，分别转入洛州官牙充公待拍池与官仓物理库存，防止物品凭空蒸发
       if (!shouldRestore && s && Array.isArray(actor.prison.seizedItems) && actor.prison.seizedItems.length > 0) {
         if (!Array.isArray(s.seizedMarketPool)) s.seizedMarketPool = [];
         var govF = LS.State.getFaction("gov_luozhou");
@@ -539,6 +567,11 @@
               sellerId: govL ? govL.id : null,
               sellerName: "洛州官牙"
             });
+          } else if (sit.kind === "cargo" && LS.World && LS.World.ensureMarketNode) {
+            var lzNd = LS.World.ensureMarketNode(0, 0);
+            var lzTarget = LS.World.getTargetStock ? LS.World.getTargetStock(0, 0, sit.id) : 40;
+            var curSt = Number(lzNd.marketStock[sit.id]) || 0;
+            lzNd.marketStock[sit.id] = Math.round(Math.min(lzTarget * 2.2, curSt + (sit.count || 1)) * 100) / 100;
           }
         });
         actor.prison.seizedItems = [];
@@ -765,7 +798,10 @@
 
       if (pr.depth === 1) {
         var val2 = Math.round(actor.skills.qinggong.lv * 0.65 + actor.attrs.wil * 0.45 + (pr.riotBonus || 0));
-        var wantGear = pr.seizedItems && pr.seizedItems.length > 0 && choice !== "skip_gear";
+        var hasPortableGear = pr.seizedItems && pr.seizedItems.some(function (it) {
+          return it && (it.kind === "weapon" || it.kind === "armor" || it.kind === "item");
+        });
+        var wantGear = hasPortableGear && choice !== "skip_gear";
         var diff2 = wantGear ? 62 : 52;
         var c2 = LS.Events.rollCheck(actor, val2, diff2, wantGear ? "潜越狱道并摸入证物房" : "借影潜越巡夜牢头");
         LS.State.gainSkill(actor, "qinggong", 1);

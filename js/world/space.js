@@ -242,13 +242,63 @@
       return true;
     },
 
+    shouldAvoidLuozhouSurface: function (actor) {
+      if (!actor || actor.factionId === "gov_luozhou") return false;
+      if ((actor.bounty || 0) >= 3) return true;
+      var hLv = this.getHeatLevelAt ? this.getHeatLevelAt(actor, 0, 0, 0) : 0;
+      return hLv >= 1;
+    },
+
+    isTransitDangerTile: function (actor, nx, ny, nz, tx, ty, tz) {
+      if (nx === tx && ny === ty && nz === tz) return false;
+      if (nx === 0 && ny === 0 && nz === 0 && this.shouldAvoidLuozhouSurface(actor)) return true;
+      var hLv = this.getHeatLevelAt ? this.getHeatLevelAt(actor, nx, ny, nz) : 0;
+      return hLv >= 2;
+    },
+
+    // v2.1.3_4 洛州城郊四野 (|x|<=1, |y|<=1, z=0) 顺排污暗河水闸直潜 (0,0,-1) 城底暗渠（与 escapeCanalToOutskirts 对称，避开地面州衙盘查）
+    enterCanalFromOutskirts: function (actor, isManual) {
+      if (!actor || !actor.alive || actor.prison || actor.cangue || (actor.cangueDays || 0) > 0) return false;
+      if (actor.z !== 0 || (actor.x === 0 && actor.y === 0) || Math.abs(actor.x) > 1 || Math.abs(actor.y) > 1) return false;
+      var darkNd = this.getSparseNode(0, 0, -1, true);
+      darkNd.unlockedZ = true;
+      var legPen = this.getLegPenalty(actor);
+      actor.x = 0;
+      actor.y = 0;
+      actor.z = -1;
+      actor.stamina = Math.max(8, actor.stamina - (8 + Math.round(legPen * 0.15)));
+      LS.State.syncPartyPosition(actor);
+      if (actor.isPlayer) {
+        LS.State.addLog(
+          "normal",
+          "【暗河潜入】你避开洛州城门盘查耳目，自城郊芦苇暗涵钻入锈铁水闸，悄然潜入 (0,0,-1) 城底暗渠。"
+        );
+        if (isManual) this.stepDay(true);
+      }
+      return true;
+    },
+
     moveToward: function (actor, tx, ty, tz) {
       if (!actor || !actor.alive) return false;
       if (actor.x === tx && actor.y === ty && actor.z === tz) return false;
+
+      if (tx === 0 && ty === 0 && tz === -1 && this.shouldAvoidLuozhouSurface(actor)) {
+        if (actor.x === 0 && actor.y === 0 && actor.z === 0) {
+          var dkNow = this.getSparseNode(0, 0, -1, true);
+          dkNow.unlockedZ = true;
+          return this.moveActor(actor, 0, 0, -1, false);
+        }
+        if (actor.z !== 0) {
+          return this.moveActor(actor, 0, 0, actor.z > 0 ? -1 : 1, false);
+        }
+        if (Math.abs(actor.x) <= 1 && Math.abs(actor.y) <= 1) {
+          return this.enterCanalFromOutskirts(actor, false);
+        }
+      }
+
       if (actor.x !== tx || actor.y !== ty) {
         if (actor.z !== 0) {
-          if (actor.x === 0 && actor.y === 0 && actor.z === -1 &&
-              ((actor.bounty || 0) >= 3 || (this.getHeatLevelAt && this.getHeatLevelAt(actor, 0, 0, 0) > 0))) {
+          if (actor.x === 0 && actor.y === 0 && actor.z === -1 && this.shouldAvoidLuozhouSurface(actor)) {
             var edx = tx > 0 ? 1 : (tx < 0 ? -1 : 0);
             var edy = edx === 0 ? (ty > 0 ? 1 : -1) : 0;
             return this.escapeCanalToOutskirts(actor, edx, edy, false);
@@ -257,6 +307,37 @@
         }
         var dx = tx > actor.x ? 1 : (tx < actor.x ? -1 : 0);
         var dy = ty > actor.y ? 1 : (ty < actor.y ? -1 : 0);
+        var nx = LS.State.clamp(actor.x + dx, -6, 6);
+        var ny = LS.State.clamp(actor.y + dy, -6, 6);
+
+        if (this.isTransitDangerTile(actor, nx, ny, 0, tx, ty, tz)) {
+          var curCheb = Math.max(Math.abs(tx - actor.x), Math.abs(ty - actor.y));
+          var curMan = Math.abs(tx - actor.x) + Math.abs(ty - actor.y);
+          var stepDirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+          var bestStep = null;
+          var bestScore = 99999;
+          for (var si = 0; si < stepDirs.length; si++) {
+            var sdx = stepDirs[si][0];
+            var sdy = stepDirs[si][1];
+            var cx = LS.State.clamp(actor.x + sdx, -6, 6);
+            var cy = LS.State.clamp(actor.y + sdy, -6, 6);
+            if (cx === actor.x && cy === actor.y) continue;
+            if (this.isTransitDangerTile(actor, cx, cy, 0, tx, ty, tz)) continue;
+            var cCheb = Math.max(Math.abs(tx - cx), Math.abs(ty - cy));
+            var cMan = Math.abs(tx - cx) + Math.abs(ty - cy);
+            if (cCheb > curCheb || (cCheb === curCheb && cMan > curMan)) continue;
+            var cHeat = this.getHeatLevelAt ? this.getHeatLevelAt(actor, cx, cy, 0) : 0;
+            var sc = cCheb * 12 + cMan * 3 + cHeat * 8;
+            if (sc < bestScore) {
+              bestScore = sc;
+              bestStep = [sdx, sdy];
+            }
+          }
+          if (bestStep) {
+            dx = bestStep[0];
+            dy = bestStep[1];
+          }
+        }
         return this.moveActor(actor, dx, dy, 0, false);
       }
       var dz = tz > actor.z ? 1 : -1;

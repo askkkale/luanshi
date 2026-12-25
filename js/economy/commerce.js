@@ -459,7 +459,10 @@
           var dist = Math.max(Math.abs(cx - actor.x), Math.abs(cy - actor.y));
           var sellSim = self.simulateSell(cx, cy, g.id, buySim.qty);
           var tollEst = (cx === 0 && cy === 0 && actor.factionId !== "gov_luozhou") ? (15 + buySim.qty * 8) : 0;
-          var tripExpense = Math.ceil(dist * 1.15) * dailyTravelCost + tollEst;
+          var wantedRisk = (cx === 0 && cy === 0 && LS.World.shouldAvoidLuozhouSurface && LS.World.shouldAvoidLuozhouSurface(actor))
+            ? (1500 + (actor.bounty || 0) * 350)
+            : 0;
+          var tripExpense = Math.ceil(dist * 1.15) * dailyTravelCost + tollEst + wantedRisk;
           var netProfit = sellSim.totalRev - buySim.totalCost - tripExpense;
           var minWorth = Math.max(22, buySim.qty * 5);
 
@@ -499,6 +502,9 @@
         var sy = hubs[si].y;
         if (sx === actor.x && sy === actor.y && actor.z === 0) continue;
         var distToSrc = Math.max(Math.abs(sx - actor.x), Math.abs(sy - actor.y));
+        var srcWantedRisk = (sx === 0 && sy === 0 && LS.World.shouldAvoidLuozhouSurface && LS.World.shouldAvoidLuozhouSurface(actor))
+          ? (1500 + (actor.bounty || 0) * 350)
+          : 0;
         LS.Data.GOODS.forEach(function (g) {
           var buySim = self.simulateBuy(sx, sy, g.id, freeCap, spendable);
           if (buySim.qty <= 0) return;
@@ -509,7 +515,10 @@
             var distSell = Math.max(Math.abs(dx - sx), Math.abs(dy - sy));
             var sellSim = self.simulateSell(dx, dy, g.id, buySim.qty);
             var tollEst = (dx === 0 && dy === 0 && actor.factionId !== "gov_luozhou") ? (15 + buySim.qty * 8) : 0;
-            var totalTripCost = Math.ceil((distToSrc + distSell) * 1.12) * dailyTravelCost + tollEst;
+            var dstWantedRisk = (dx === 0 && dy === 0 && LS.World.shouldAvoidLuozhouSurface && LS.World.shouldAvoidLuozhouSurface(actor))
+              ? (1500 + (actor.bounty || 0) * 350)
+              : 0;
+            var totalTripCost = Math.ceil((distToSrc + distSell) * 1.12) * dailyTravelCost + tollEst + srcWantedRisk + dstWantedRisk;
             var netProfit = sellSim.totalRev - buySim.totalCost - totalTripCost;
             var grainBonus = (g.id === "g_grain" && LS.World.getLocalGrainMult(dx, dy) >= 1.32) ? 65 : 0;
             var score = netProfit + grainBonus;
@@ -558,7 +567,10 @@
           var dist = Math.max(Math.abs(cx - actor.x), Math.abs(cy - actor.y));
           var simS = self.simulateSell(cx, cy, mainGid, entry.qty);
           var toll = (dist > 0 && cx === 0 && cy === 0 && actor.factionId !== "gov_luozhou") ? (15 + entry.qty * 8) : 0;
-          var netVal = simS.totalRev - dist * dailyTravelCost - toll;
+          var wRisk = (dist > 0 && cx === 0 && cy === 0 && LS.World.shouldAvoidLuozhouSurface && LS.World.shouldAvoidLuozhouSurface(actor))
+            ? (1500 + (actor.bounty || 0) * 350)
+            : 0;
+          var netVal = simS.totalRev - dist * dailyTravelCost - toll - wRisk;
           if (!bestDest || netVal > bestDest.netVal) {
             bestDest = { x: cx, y: cy, dist: dist, netVal: netVal, rawRev: simS.totalRev };
           }

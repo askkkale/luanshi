@@ -388,7 +388,7 @@
           bonusRare = "，更意外觅得珍品【" + LS.Data.getItemMeta(rareId).name + "×1】";
         }
         if (!actor.isPlayer && LS.State.getCargoUsed(actor) >= LS.State.getCargoMax(actor)) {
-          var nearM = LS.World.findNearestMarket(actor.x, actor.y);
+          var nearM = this.findNearestSafeMarketHub ? this.findNearestSafeMarketHub(actor) : LS.World.findNearestMarket(actor.x, actor.y);
           LS.World.moveToward(actor, nearM.x, nearM.y, 0);
         }
         if (actor.isPlayer) {

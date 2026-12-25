@@ -14,7 +14,7 @@
   LS.Data = LS.Data || {};
 
   LS.extend(LS.Data, {
-    VERSION: "EA v2.1.3_3",
+    VERSION: "EA v2.1.3_4",
     SAVE_KEY: "luanshi_ea_v2_1_3_save",
     LEGACY_SAVE_KEYS: [],
     SEASONS: ["春", "夏", "秋", "冬"],

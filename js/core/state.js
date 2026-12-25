@@ -500,7 +500,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v2_1_3_3",
+        version: "ea_v2_1_3_4",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -534,7 +534,7 @@
       this.recordLife(player, "十六岁以" + player.origin + "之身于洛州孤城踏入乱世", null, true);
       this.addLog(
         "important",
-        "【" + (D.VERSION || "EA v2.1.3_3") + "】中枢失鹿，河洛残破。16岁的" + player.origin + "【" + player.name + "】（" + player.gender + " · " + player.orientation + " · 立场:" + player.stance +
+        "【" + (D.VERSION || "EA v2.1.3_4") + "】中枢失鹿，河洛残破。16岁的" + player.origin + "【" + player.name + "】（" + player.gender + " · " + player.orientation + " · 立场:" + player.stance +
         "）怀揣 " + this.fmtWen(player.wen) + " 盘缠踏入洛州孤城。洛州境内五大商埠互通有无，少林嵩山总坛屹立，武当、铸剑、百花、界青、血吼五派各设分驻地，同台 " + npcs.length + " 名具名众生各有际遇。"
       );
       this.save();
@@ -652,6 +652,23 @@
         self.normalizeActor(a);
         if (a.alive) {
           if (a.prison) {
+            if (!Array.isArray(a.prison.seizedItems)) a.prison.seizedItems = [];
+            if (a.cargo && typeof a.cargo === "object") {
+              Object.keys(a.cargo).forEach(function (gid) {
+                var ce = a.cargo[gid];
+                if (ce && ce.qty > 0) {
+                  var gm = LS.Data.getGoodMeta(gid);
+                  a.prison.seizedItems.push({
+                    kind: "cargo",
+                    id: gid,
+                    name: (gm ? gm.name : gid) + "×" + ce.qty + "担",
+                    count: ce.qty,
+                    avgCost: ce.avgCost || 0
+                  });
+                }
+              });
+              a.cargo = {};
+            }
             a.activeOverrideTag = a.prison.executionDays
               ? ("死牢候斩 余" + a.prison.executionDays + "日")
               : ("身陷囹圄 余" + a.prison.daysLeft + "日");
@@ -676,6 +693,15 @@
         }
         if (a.lodging === "deluxe" && self.getTotalWen(a) < 1000) {
           a.lodging = "inn";
+        }
+        if (a.factionId && a.partyLeaderId) {
+          var migLead = actorMapMig[a.partyLeaderId];
+          if (migLead && Array.isArray(migLead.expelledFactions) && migLead.expelledFactions.indexOf(a.factionId) !== -1) {
+            self.leaveParty(a);
+          }
+        }
+        if (!a.isPlayer && !self.isChild(a) && self.isShaolinWeaponForbidden && self.isShaolinWeaponForbidden(a, a.weaponId)) {
+          self.equipMatchingStarterWeapon(a, a.rankLv >= 2 ? 2 : 1);
         }
       });
       if (!parsed.nodes) parsed.nodes = {};
@@ -735,7 +761,7 @@
         if (a && self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
       });
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_3_3";
+      parsed.version = "ea_v2_1_3_4";
     },
 
     loadOrInit: function () {
@@ -817,7 +843,7 @@
       var jailedNpcs = aliveNpcs.filter(function (n) { return !!n.prison; });
       var ownedInd = (s.industries || []).filter(function (sl) { return !!sl.ownerId; }).length;
       var lines = [
-        "=== 《乱世》" + (LS.Data.VERSION || "EA v2.1.3_3") + " 洛州界世界与角色简报 ===",
+        "=== 《乱世》" + (LS.Data.VERSION || "EA v2.1.3_4") + " 洛州界世界与角色简报 ===",
         "时间：" + this.formatDate(s) + " (第" + s.gen + "世 / Tick " + s.tick + ")",
         "主角：" + p.name + "（" + (p.gender || "男") + " · " + (p.orientation || "异性恋") + " · " + p.age + "岁 · " + p.origin + " · 立场:" + p.stance + "）",
         "坐标：(" + p.x + "," + p.y + "," + p.z + ") | 随身现钱：" + this.fmtWen(p.wen) + " | 钱庄银票：" + this.fmtWen(p.bankWen || 0) +

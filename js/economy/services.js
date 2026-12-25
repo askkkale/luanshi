@@ -843,6 +843,12 @@
         actor.rankLv = 0;
         actor.monthDutyDays = 0;
       }
+      if (actor.partyLeaderId) {
+        var cLead = LS.State.findActor(actor.partyLeaderId);
+        if (cLead && Array.isArray(cLead.expelledFactions) && cLead.expelledFactions.indexOf(fac.id) !== -1) {
+          LS.State.leaveParty(actor);
+        }
+      }
       if (corruptGov && cost > 25000 && fac.leaderId) {
         var gLead = LS.State.findActor(fac.leaderId);
         if (gLead && gLead.alive) LS.State.addWen(gLead, 18000);
@@ -1134,6 +1140,7 @@
           if (lot.kind === "weapon") {
             if (isCaravan) continue;
             var wm = LS.Data.getWeaponMeta(lot.refId);
+            if (LS.State.isShaolinWeaponForbidden && LS.State.isShaolinWeaponForbidden(cand, wm)) continue;
             var fit = LS.State.calcWeaponFitScore(cand, wm, lot.bonus || wm.power);
             var curFit = LS.State.calcWeaponFitScore(cand, cand.weaponId || "w_dagger", cand.weaponBonus || 0);
             if (fit <= curFit + 4) continue;

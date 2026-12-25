@@ -554,7 +554,7 @@
 
     openSaveModal: function () {
       var s = LS.State.current;
-      var verLabel = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.1.3_3";
+      var verLabel = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.1.3_4";
       var b64 = LS.State.exportSaveBase64();
       var brief = LS.State.buildWorldBriefing();
       var autoChecked = (s && s.autoPauseUrgent) ? "checked" : "";
@@ -591,7 +591,7 @@
 
     downloadSaveJson: function () {
       var s = LS.State.current;
-      var verSlug = String((LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "v2.1.3_3").replace(/^EA\s*/i, "").trim();
+      var verSlug = String((LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "v2.1.3_4").replace(/^EA\s*/i, "").trim();
       var json = LS.State.exportSaveJson();
       var blob = new Blob([json], { type: "application/json;charset=utf-8" });
       var url = URL.createObjectURL(blob);

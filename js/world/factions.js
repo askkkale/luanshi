@@ -59,6 +59,7 @@
             if (LS.State.deriveOccupationId) pLead.occupationId = LS.State.deriveOccupationId(pLead);
             LS.State.adjustRel(expelled, pLead, { favor: 22, grace: 28 });
             LS.State.recordLife(pLead, "护短情切，辞去【" + oldFac.name + "】职司随【" + expelled.name + "】一同离山", { discipline: -4, kindness: 2 }, true);
+            this.resolveExpelledPartySplit(pLead, oldFac);
           } else {
             LS.State.leaveParty(expelled);
             LS.State.adjustRel(pLead, expelled, { favor: -24 });
@@ -723,13 +724,21 @@
 
       if (actor.factionId) {
         var oldFac = LS.State.getFaction(actor.factionId);
+        actor.factionId = null;
         if (oldFac) {
           if (!Array.isArray(actor.expelledFactions)) actor.expelledFactions = [];
           if (actor.expelledFactions.indexOf(oldFac.id) === -1) actor.expelledFactions.push(oldFac.id);
           oldFac.diplomacy[fac.id] = "敌对";
           var oldLeader = LS.State.findActor(oldFac.leaderId);
           if (oldLeader) LS.State.adjustRel(oldLeader, actor, { hatred: 50, favor: -55 }, "叛徒");
+          this.resolveExpelledPartySplit(actor, oldFac);
           if (actor.isPlayer) LS.State.addLog("important", "你叛出【" + oldFac.name + "】，已被记入原派叛徒名册！");
+        }
+      }
+      if (actor.partyLeaderId) {
+        var curPLead = LS.State.findActor(actor.partyLeaderId);
+        if (curPLead && Array.isArray(curPLead.expelledFactions) && curPLead.expelledFactions.indexOf(fac.id) !== -1) {
+          LS.State.leaveParty(actor);
         }
       }
 
@@ -751,6 +760,10 @@
       actor.merit = 0;
       actor.contrib = 0;
       actor.monthDutyDays = 0;
+      if (!actor.isPlayer && fac.id === "sect_shaolin" && LS.State.isShaolinWeaponForbidden &&
+          LS.State.isShaolinWeaponForbidden(actor, actor.weaponId)) {
+        LS.State.equipMatchingStarterWeapon(actor, 1);
+      }
       if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
       var joinLifeStr = (oldOutside ? ("别过旧门【" + oldOutside + "】改投【") : "投效【") + fac.name + "】，任" + actor.rank;
       LS.State.recordLife(actor, joinLifeStr, { social: 4, discipline: 3 }, true);
@@ -905,6 +918,7 @@
           if (fac.line === "court") {
             actor.bounty = Math.min(200, (actor.bounty || 0) + 15);
           }
+          this.resolveExpelledPartySplit(actor, fac);
           if (this.markHeatSpot) this.markHeatSpot(actor, fac.x, fac.y, fac.z, 24, 2);
           if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
           if (actor.isPlayer) {

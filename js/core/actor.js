@@ -292,20 +292,29 @@
       return effBonus * 2.1 + (sk.lv || 0) * 0.95 + (sk.apt || 25) * 0.28 + mainBonus + sectBonus;
     },
 
+    isShaolinWeaponForbidden: function (actor, weaponMetaOrId) {
+      if (!actor || actor.factionId !== "sect_shaolin") return false;
+      var meta = typeof weaponMetaOrId === "string" ? LS.Data.getWeaponMeta(weaponMetaOrId) : weaponMetaOrId;
+      if (!meta || meta.id === "w_dagger" || meta.style !== "sharp") return false;
+      var isBladeMaster = (meta.skill === "daofa" && actor.skills && actor.skills.daofa && actor.skills.daofa.lv >= 45);
+      return !isBladeMaster;
+    },
+
     equipMatchingStarterWeapon: function (actor, maxTier) {
       if (!actor) return;
       var capTier = maxTier !== undefined ? maxTier : 1;
       var isShaolin = actor.factionId === "sect_shaolin";
+      var self = this;
       var focus = this.getBareCombatFocus(actor);
       var targetSk = (actor.skills[focus.bestBareLvId] && actor.skills[focus.bestBareLvId].lv >= 12) ? focus.bestBareLvId : focus.main;
       var pool = LS.Data.WEAPONS.filter(function (w) {
         if (w.tier > capTier || w.id === "w_dagger") return false;
-        if (isShaolin && w.style === "sharp" && targetSk !== "daofa") return false;
+        if (self.isShaolinWeaponForbidden(actor, w)) return false;
         return LS.Data.getWeaponSkillMatchRatio(w, targetSk) >= 0.99;
       });
       if (!pool.length) {
         pool = LS.Data.WEAPONS.filter(function (w) {
-          return w.tier <= capTier && (!isShaolin || w.style === "blunt");
+          return w.tier <= capTier && w.id !== "w_dagger" && (!isShaolin || w.style === "blunt");
         });
       }
       if (pool.length > 0) {
@@ -320,9 +329,10 @@
       if (!meta || meta.id === "w_dagger") return { equipped: false, soldWen: 0, label: "" };
       var bonus = customBonus !== undefined ? customBonus : (meta.power || 0);
       var labelName = customName || meta.name;
+      var monkForbidden = (!actor.isPlayer || (opts && opts.sellIfUnfit)) && this.isShaolinWeaponForbidden(actor, meta);
       var curScore = this.calcWeaponFitScore(actor, actor.weaponId || "w_dagger", actor.weaponBonus || 0);
       var newScore = this.calcWeaponFitScore(actor, meta, bonus);
-      if (newScore > curScore + 1) {
+      if (!monkForbidden && newScore > curScore + 1) {
         this.equipWeapon(actor, meta, labelName, bonus);
         return { equipped: true, soldWen: 0, label: "兵刃【" + labelName + "(+" + bonus + ")】" };
       }
@@ -386,6 +396,15 @@
       var current = this.getPartyMembers(trueLeader, true);
       if (current.length >= 5) return false;
       if (member.partyLeaderId === trueLeader.id) return true;
+      if (member.factionId && Array.isArray(trueLeader.expelledFactions) && trueLeader.expelledFactions.indexOf(member.factionId) !== -1) {
+        if (this.isChild(member)) {
+          member.factionId = null;
+          member.rankLv = -1;
+          member.rank = roleLabel || "随行幼辈";
+        } else {
+          return false;
+        }
+      }
       if (member.partyLeaderId) this.leaveParty(member);
       if (member.partyMembers && member.partyMembers.length) {
         var self = this;

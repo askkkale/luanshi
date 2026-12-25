@@ -988,6 +988,7 @@
           }
           if (actor.roleTag !== "四方行商" && target.roleTag !== "四方行商" && actorPartyCnt < 3 &&
               !target.partyLeaderId && (!target.partyMembers || !target.partyMembers.length) &&
+              !(target.factionId && actorPartyLead && Array.isArray(actorPartyLead.expelledFactions) && actorPartyLead.expelledFactions.indexOf(target.factionId) !== -1) &&
               (favor >= 46 || /义亲|伴侣/.test(myRel.title || "")) && hatred < 15) {
             var ptyW = 8.5 * prof.socBias * (0.6 + 0.55 * prof.expBias) * getCdM(target.id, "npc_party") * peerNorm;
             pool.push({ act: "npc_party", target: target, w: ptyW, cat: "pos" });
