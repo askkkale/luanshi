@@ -536,7 +536,7 @@
             LS.State.addLog("important", "【采花孽缘】你仗势欺凌【" + target.name + "】，对方含恨立誓却又执念缠心，结下【孽缘·爱恨交织】！");
           }
         } else {
-          relT2A.favor = -100;
+          LS.State.ensureRel(target, actor.id, actor.name).favor = -100;
           LS.State.adjustRel(target, actor, { hatred: 105, fear: 35 }, "血辱死仇");
           LS.State.recordLife(target, "遭恶徒【" + actor.name + "】采花折辱，誓死报此血仇", { sensitivity: 16, kindness: -10 }, true);
           if (actor.isPlayer) {

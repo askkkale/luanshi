@@ -886,7 +886,25 @@
       }
     },
 
+    // v2.1.3_5 只读查询关系不污染 relLedger（杜绝抽签评估与查看详情写入全零幽灵空壳）
     getRel: function (actor, targetId, targetName) {
+      if (actor && actor.relLedger && actor.relLedger[targetId]) {
+        if (targetName) actor.relLedger[targetId].name = targetName;
+        return actor.relLedger[targetId];
+      }
+      return {
+        id: targetId,
+        name: targetName || "无名氏",
+        favor: 0,
+        hatred: 0,
+        fear: 0,
+        grace: 0,
+        title: ""
+      };
+    },
+
+    ensureRel: function (actor, targetId, targetName) {
+      if (!actor.relLedger) actor.relLedger = {};
       if (!actor.relLedger[targetId]) {
         actor.relLedger[targetId] = {
           id: targetId,
@@ -907,7 +925,7 @@
       if (!actor || !target || actor.id === target.id) return;
       var clamp = this.clamp;
       var s = this.current;
-      var r = this.getRel(actor, target.id, target.name);
+      var r = this.ensureRel(actor, target.id, target.name);
       var emo = (s && s.tick > 1 && actor.hidden)
         ? (0.65 + 0.70 * (clamp(actor.hidden.sensitivity !== undefined ? actor.hidden.sensitivity : 45, 0, 100) / 100))
         : 1.0;
@@ -926,6 +944,9 @@
       if (newTitle) r.title = newTitle;
       if (!r.title && r.hatred >= 65) r.title = "死仇";
       else if (r.title === "死仇" && r.hatred < 30) r.title = "";
+      if ((r.favor || 0) === 0 && (r.hatred || 0) === 0 && (r.fear || 0) === 0 && (r.grace || 0) === 0 && !r.title) {
+        delete actor.relLedger[target.id];
+      }
     },
 
     gainSkillExp: function (actor, skillId, rawExp) {

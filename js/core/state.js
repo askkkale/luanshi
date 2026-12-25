@@ -500,7 +500,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v2_1_3_4",
+        version: "ea_v2_1_3_5",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -534,52 +534,109 @@
       this.recordLife(player, "十六岁以" + player.origin + "之身于洛州孤城踏入乱世", null, true);
       this.addLog(
         "important",
-        "【" + (D.VERSION || "EA v2.1.3_4") + "】中枢失鹿，河洛残破。16岁的" + player.origin + "【" + player.name + "】（" + player.gender + " · " + player.orientation + " · 立场:" + player.stance +
+        "【" + (D.VERSION || "EA v2.1.3_5") + "】中枢失鹿，河洛残破。16岁的" + player.origin + "【" + player.name + "】（" + player.gender + " · " + player.orientation + " · 立场:" + player.stance +
         "）怀揣 " + this.fmtWen(player.wen) + " 盘缠踏入洛州孤城。洛州境内五大商埠互通有无，少林嵩山总坛屹立，武当、铸剑、百花、界青、血吼五派各设分驻地，同台 " + npcs.length + " 名具名众生各有际遇。"
       );
       this.save();
       return this.current;
     },
 
-    normalizeActor: function (a) {
+    getCanonicalSkillIds: function () {
+      var ids = [];
+      (LS.Data.SKILL_GROUPS || []).forEach(function (g) {
+        (g.items || []).forEach(function (it) { ids.push(it.id); });
+      });
+      return ids;
+    },
+
+    tickToDate: function (tick) {
+      var t0 = Math.max(0, (Number(tick) || 1) - 1);
+      var y = Math.floor(t0 / 360) + 1;
+      var m = (Math.floor(t0 / 30) % 12) + 1;
+      var d = (t0 % 30) + 1;
+      return "乱世" + y + "年" + m + "月" + d + "日";
+    },
+
+    normalizeActor: function (a, actorNameMap, skIds) {
       if (!a) return;
+      var self = this;
+      var wasPacked = Array.isArray(a._sk);
+      a.isPlayer = !!a.isPlayer;
+      if (a.alive === undefined) a.alive = true;
       this.syncMoney(a);
       if (!a.gender) a.gender = Math.random() < 0.5 ? "男" : "女";
       if (!a.orientation) {
         var r = Math.random();
         a.orientation = r < 0.86 ? "异性恋" : (r < 0.95 ? "双性恋" : "同性恋");
       }
+      if (!a.origin) a.origin = "乱世散人";
+      if (a.roleTag === undefined) a.roleTag = "";
+      if (a.outsideSect === undefined) a.outsideSect = "";
+      a.x = Number(a.x) || 0;
+      a.y = Number(a.y) || 0;
+      a.z = Number(a.z) || 0;
+      if (a.travel === undefined) a.travel = null;
+      if (a.autoDest === undefined) a.autoDest = null;
+      if (a.stamina === undefined) a.stamina = 100;
+
       if (!a.weaponId) a.weaponId = "w_dagger";
       if (!a.armorId) a.armorId = "a_cloth";
+      var wMeta = LS.Data.getWeaponMeta(a.weaponId);
+      var aMeta = LS.Data.getArmorMeta(a.armorId);
       if (a.weaponDur === undefined) a.weaponDur = 100;
       if (a.armorDur === undefined) a.armorDur = 100;
-      if (!a.weaponName) a.weaponName = LS.Data.getWeaponMeta(a.weaponId).name;
-      if (!a.armorName) a.armorName = LS.Data.getArmorMeta(a.armorId).name;
+      if (!a.weaponName) a.weaponName = wMeta.name;
+      if (!a.armorName) a.armorName = aMeta.name;
+      if (a.weaponBonus === undefined) a.weaponBonus = wMeta.power || 0;
+      if (a.armorBonus === undefined) a.armorBonus = aMeta.def || 0;
+      if (a.weaponPoison === undefined) a.weaponPoison = null;
+
       if (!a.lodging) a.lodging = "inn";
       if (!a.jobId) a.jobId = "auto";
       if (!a.trainFocus) a.trainFocus = "auto";
       if (!a.cartId) a.cartId = "cart_none";
-      if (!a.cargo) a.cargo = {};
+      if (!a.cargo || typeof a.cargo !== "object") a.cargo = {};
+      if (a.freeMealTick === undefined) a.freeMealTick = 0;
       if (a.seekingLivelihood === undefined) a.seekingLivelihood = false;
       if (a.monthDutyDays === undefined) a.monthDutyDays = 0;
+      if (a.consecutiveNoDutyMonths === undefined) a.consecutiveNoDutyMonths = 0;
       if (a.wildForagedTick === undefined) a.wildForagedTick = 0;
       if (a.wildForagedUntilTick === undefined) a.wildForagedUntilTick = a.wildForagedTick || 0;
       if (a.busyTick === undefined) a.busyTick = 0;
       if (a.activeOverrideTag === undefined) a.activeOverrideTag = "";
+      if (a.lastLivingStr === undefined) a.lastLivingStr = "";
       if (a.literacyExp === undefined) a.literacyExp = this.literacyPctToExp(15);
-      if (!a.skillExp) a.skillExp = {};
-      if (!a.bookProgress) a.bookProgress = {};
-      if (!a.teachCd) a.teachCd = {};
-      if (a.contrib === undefined) a.contrib = Math.round((a.merit || 0) * 0.5);
+
+      if (a.fame === undefined) a.fame = 0;
+      if (a.infamy === undefined) a.infamy = 0;
+      if (a.bounty === undefined) a.bounty = 0;
+      if (a.factionId === undefined) a.factionId = null;
+      if (!a.rank) a.rank = this.isChild(a) ? "少年" : "散人";
+      if (a.rankLv === undefined) a.rankLv = a.factionId ? 0 : -1;
+      if (a.merit === undefined) a.merit = 0;
+      if (a.contrib === undefined) a.contrib = wasPacked ? 0 : Math.round((a.merit || 0) * 0.5);
+      if (a.troops === undefined) a.troops = 0;
+      if (!a.intent) a.intent = "survive";
+      if (a.starveDays === undefined) a.starveDays = 0;
+
       if (a.partyLeaderId === undefined) a.partyLeaderId = null;
       if (!Array.isArray(a.partyMembers)) a.partyMembers = [];
       if (a.partyRole === undefined) a.partyRole = "";
       if (a.partyWageWen === undefined) a.partyWageWen = 0;
       if (a.awaitingJailedLeader === undefined) a.awaitingJailedLeader = false;
+      if (a.pregnancy === undefined) a.pregnancy = null;
+      if (a.birthParentId === undefined) a.birthParentId = null;
+      if (a.birthParentName === undefined) a.birthParentName = "";
+      if (a.secretKillerId === undefined) a.secretKillerId = null;
+      if (a.adoptedById === undefined) a.adoptedById = null;
+      if (a.truthRevealed === undefined) a.truthRevealed = false;
+
       if (!Array.isArray(a.estates)) a.estates = [];
       if (a.jobSlotId === undefined) a.jobSlotId = null;
+      if (a.jobAbsentDays === undefined) a.jobAbsentDays = 0;
       if (a.prison === undefined) a.prison = null;
       if (a.cangue === undefined) a.cangue = null;
+      if (a.cangueDays === undefined) a.cangueDays = 0;
       if (!Array.isArray(a.tattoos)) a.tattoos = [];
       if (!Array.isArray(a.expelledFactions)) a.expelledFactions = [];
       if (a.promoteCdTick === undefined) a.promoteCdTick = 0;
@@ -591,9 +648,112 @@
       if (!a.socialCd || typeof a.socialCd !== "object") a.socialCd = {};
       if (a.goalUntilTick === undefined) a.goalUntilTick = 0;
       if (a.dyingElderCdTick === undefined) a.dyingElderCdTick = 0;
-      if (a.consecutiveNoDutyMonths === undefined) a.consecutiveNoDutyMonths = 0;
-      if (a.hidden && a.hidden.greed !== undefined) delete a.hidden.greed;
-      if (a.hidden && a.hidden.lecherCount === undefined) a.hidden.lecherCount = 0;
+      if (!a.teachCd || typeof a.teachCd !== "object") a.teachCd = {};
+
+      var canonSk = skIds || this.getCanonicalSkillIds();
+      if (Array.isArray(a._sk)) {
+        var unpackedSk = {};
+        for (var si = 0; si < canonSk.length; si++) {
+          var sid = canonSk[si];
+          unpackedSk[sid] = {
+            apt: Number(a._sk[si * 2]) || 30,
+            lv: Number(a._sk[si * 2 + 1]) || 0
+          };
+        }
+        a.skills = unpackedSk;
+        delete a._sk;
+      } else if (!a.skills || typeof a.skills !== "object") {
+        a.skills = {};
+      }
+      var allCanonSk = this.getCanonicalSkillIds();
+      var rawExp = (a.skillExp && typeof a.skillExp === "object") ? a.skillExp : {};
+      var fullExp = {};
+      for (var ci = 0; ci < allCanonSk.length; ci++) {
+        var cSid = allCanonSk[ci];
+        if (!a.skills[cSid]) a.skills[cSid] = { apt: 30, lv: 0 };
+        fullExp[cSid] = Math.max(0, Math.round(Number(rawExp[cSid]) || 0));
+      }
+      a.skillExp = fullExp;
+
+      var rawBP = (a.bookProgress && typeof a.bookProgress === "object") ? a.bookProgress : {};
+      var fullBP = {};
+      Object.keys(rawBP).forEach(function (bid) {
+        var v = rawBP[bid];
+        if (typeof v === "number") {
+          fullBP[bid] = { exp: Math.max(0, Math.round(v)), stolen: false, secretTaught: false };
+        } else if (Array.isArray(v)) {
+          var fl = Number(v[1]) || 0;
+          fullBP[bid] = { exp: Math.max(0, Math.round(Number(v[0]) || 0)), stolen: !!(fl & 1), secretTaught: !!(fl & 2) };
+        } else if (v && typeof v === "object") {
+          fullBP[bid] = { exp: Math.max(0, Math.round(Number(v.exp) || 0)), stolen: !!v.stolen, secretTaught: !!v.secretTaught };
+        }
+      });
+      a.bookProgress = fullBP;
+
+      var rawW = (a.wounds && typeof a.wounds === "object") ? a.wounds : {};
+      var fullW = {};
+      LS.Data.BODY_PARTS.forEach(function (bp) {
+        var curW = rawW[bp.id];
+        if (Array.isArray(curW)) {
+          fullW[bp.id] = { ext: Math.max(0, Number(curW[0]) || 0), int: Math.max(0, Number(curW[1]) || 0) };
+        } else if (curW && typeof curW === "object") {
+          fullW[bp.id] = { ext: Math.max(0, Number(curW.ext) || 0), int: Math.max(0, Number(curW.int) || 0) };
+        } else {
+          fullW[bp.id] = { ext: 0, int: 0 };
+        }
+      });
+      a.wounds = fullW;
+
+      var rawP = (a.poisons && typeof a.poisons === "object") ? a.poisons : {};
+      var fullP = {};
+      LS.Data.POISONS.forEach(function (po) {
+        fullP[po.id] = Math.max(0, Number(rawP[po.id]) || 0);
+      });
+      a.poisons = fullP;
+
+      if (!Array.isArray(a.chronics)) a.chronics = [];
+      if (!Array.isArray(a.traits)) a.traits = [];
+      if (!a.bag || typeof a.bag !== "object") a.bag = {};
+
+      if (a.hidden && typeof a.hidden === "object") {
+        if (a.hidden.greed !== undefined) delete a.hidden.greed;
+        if (a.hidden.chronicProg === undefined) a.hidden.chronicProg = 0;
+        if (a.hidden.karma === undefined) a.hidden.karma = 0;
+        if (a.hidden.lecherCount === undefined) a.hidden.lecherCount = 0;
+      }
+
+      if (Array.isArray(a.lifeLedger)) {
+        a.lifeLedger = a.lifeLedger.map(function (e) {
+          if (Array.isArray(e)) {
+            var et = Number(e[0]) || 1;
+            return { tick: et, date: self.tickToDate(et), text: String(e[1] || ""), major: !!e[2] };
+          }
+          return e;
+        }).filter(Boolean);
+      } else {
+        a.lifeLedger = [];
+      }
+
+      if (a.relLedger && typeof a.relLedger === "object") {
+        var normRel = {};
+        Object.keys(a.relLedger).forEach(function (rid) {
+          var rv = a.relLedger[rid];
+          if (!rv || typeof rv !== "object") return;
+          normRel[rid] = {
+            id: rid,
+            name: rv.name || rv.n || (actorNameMap && actorNameMap[rid]) || "故人",
+            favor: Number(rv.favor !== undefined ? rv.favor : rv.f) || 0,
+            hatred: Number(rv.hatred !== undefined ? rv.hatred : rv.h) || 0,
+            fear: Number(rv.fear !== undefined ? rv.fear : rv.e) || 0,
+            grace: Number(rv.grace !== undefined ? rv.grace : rv.g) || 0,
+            title: rv.title || rv.t || ""
+          };
+        });
+        a.relLedger = normRel;
+      } else {
+        a.relLedger = {};
+      }
+
       if (!a.alive) {
         a.seekingLivelihood = false;
         a.activeOverrideTag = "";
@@ -615,8 +775,13 @@
       if (!a.occupationId && this.deriveOccupationId) {
         a.occupationId = this.deriveOccupationId(a);
       }
-      if (Array.isArray(a.manuals)) {
-        var self = this;
+      if (!Array.isArray(a.manuals)) {
+        a.manuals = [];
+        Object.keys(a.bookProgress).forEach(function (bid) {
+          var bm = LS.Data.getManualMeta(bid);
+          if (bm && a.manuals.indexOf(bm.name) === -1) a.manuals.push(bm.name);
+        });
+      } else {
         a.manuals.forEach(function (mn) {
           var meta = LS.Data.getManualMeta(mn);
           if (meta && !a.bookProgress[meta.id]) {
@@ -630,6 +795,22 @@
     migrateLegacyWorld: function (parsed) {
       if (!parsed) return;
       var self = this;
+      var savedSkIds = Array.isArray(parsed._skIds) ? parsed._skIds : null;
+      delete parsed._fmt;
+      delete parsed._skIds;
+
+      if (Array.isArray(parsed.logs)) {
+        parsed.logs = parsed.logs.map(function (lg) {
+          if (Array.isArray(lg)) {
+            var lt = Number(lg[0]) || 1;
+            return { tick: lt, time: self.tickToDate(lt), tag: lg[1] || "normal", text: String(lg[2] || ""), check: lg[3] || "" };
+          }
+          return lg;
+        }).filter(Boolean);
+      } else {
+        parsed.logs = [];
+      }
+
       if (Array.isArray(parsed.factions)) {
         parsed.factions.forEach(function (f) {
           if (f.isHQ === undefined) f.isHQ = (f.id === "gov_luozhou" || f.id === "sect_shaolin" || f.id === "sect_songyang");
@@ -645,11 +826,20 @@
       }
       var allActors = [parsed.player].concat(parsed.npcs || []);
       var actorMapMig = {};
-      allActors.forEach(function (a) { if (a && a.id) actorMapMig[a.id] = a; });
+      var actorNameMap = {};
+      allActors.forEach(function (a) {
+        if (a && a.id) {
+          actorMapMig[a.id] = a;
+          if (a.name) actorNameMap[a.id] = a.name;
+        }
+      });
+
+      var prevCurrent = this.current;
+      this.current = parsed;
       var migTick = parsed.tick || 1;
       allActors.forEach(function (a) {
         if (!a) return;
-        self.normalizeActor(a);
+        self.normalizeActor(a, actorNameMap, savedSkIds);
         if (a.alive) {
           if (a.prison) {
             if (!Array.isArray(a.prison.seizedItems)) a.prison.seizedItems = [];
@@ -752,8 +942,6 @@
           }
         });
       }
-      var prevCurrent = this.current;
-      this.current = parsed;
       if (LS.Industry && LS.Industry.ensureWorldIndustries) {
         LS.Industry.ensureWorldIndustries(parsed);
       }
@@ -761,7 +949,383 @@
         if (a && self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
       });
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_3_4";
+      parsed.version = "ea_v2_1_3_5";
+    },
+
+    // v2.1.3_5 纯代码无损脱水序列化（不改动内存运行对象与任何游戏数值，仅压缩落盘默认零值/重复键）
+    packActorForSave: function (a, skIds, actorNameMap, curTick) {
+      if (!a) return null;
+      var self = this;
+      var out = { id: a.id };
+      if (a.isPlayer) out.isPlayer = true;
+      if (a.alive === false) out.alive = false;
+      out.name = a.name;
+      out.gender = a.gender || "男";
+      out.orientation = a.orientation || "异性恋";
+      out.age = a.age;
+      out.origin = a.origin;
+      if (a.roleTag) out.roleTag = a.roleTag;
+      if (a.outsideSect) out.outsideSect = a.outsideSect;
+      out.x = a.x || 0;
+      out.y = a.y || 0;
+      if (a.z) out.z = a.z;
+      if (a.travel) out.travel = a.travel;
+      if (a.autoDest) out.autoDest = a.autoDest;
+      if (a.stamina !== undefined && a.stamina !== 100) out.stamina = a.stamina;
+
+      out.wen = Math.max(0, Math.round(a.wen || 0));
+      if (a.bankWen > 0) out.bankWen = Math.round(a.bankWen);
+      if (a.lodging && a.lodging !== "inn") out.lodging = a.lodging;
+      if (a.jobId && a.jobId !== "auto") out.jobId = a.jobId;
+      if (a.trainFocus && a.trainFocus !== "auto") out.trainFocus = a.trainFocus;
+      if (a.cartId && a.cartId !== "cart_none") out.cartId = a.cartId;
+      if (a.cargo && Object.keys(a.cargo).length > 0) out.cargo = a.cargo;
+      if (a.freeMealTick && a.freeMealTick >= curTick) out.freeMealTick = a.freeMealTick;
+      if (a.freeMealUntilTick && a.freeMealUntilTick >= curTick) out.freeMealUntilTick = a.freeMealUntilTick;
+      if (a.wildForagedTick && a.wildForagedTick >= curTick) out.wildForagedTick = a.wildForagedTick;
+      if (a.wildForagedUntilTick && a.wildForagedUntilTick >= curTick) out.wildForagedUntilTick = a.wildForagedUntilTick;
+      if (a.seekingLivelihood) out.seekingLivelihood = true;
+      if (a.monthDutyDays > 0) out.monthDutyDays = a.monthDutyDays;
+      if (a.consecutiveNoDutyMonths > 0) out.consecutiveNoDutyMonths = a.consecutiveNoDutyMonths;
+      if (a.busyTick && a.busyTick >= curTick) out.busyTick = a.busyTick;
+      if (a.busyUntilTick && a.busyUntilTick >= curTick) out.busyUntilTick = a.busyUntilTick;
+      if (a.activeOverrideTag) out.activeOverrideTag = a.activeOverrideTag;
+      if (a.isPlayer && a.lastLivingStr) out.lastLivingStr = a.lastLivingStr;
+      if (a.occupationId) out.occupationId = a.occupationId;
+      if (a.jobSlotId) out.jobSlotId = a.jobSlotId;
+      if (a.jobAbsentDays > 0) out.jobAbsentDays = a.jobAbsentDays;
+      if (Array.isArray(a.estates) && a.estates.length > 0) out.estates = a.estates;
+
+      if (a.prison) out.prison = a.prison;
+      if (a.cangue) out.cangue = a.cangue;
+      if (a.cangueDays > 0) out.cangueDays = a.cangueDays;
+      if (a.arrestCount > 0) out.arrestCount = a.arrestCount;
+      if (Array.isArray(a.tattoos) && a.tattoos.length > 0) out.tattoos = a.tattoos;
+      if (Array.isArray(a.expelledFactions) && a.expelledFactions.length > 0) out.expelledFactions = a.expelledFactions;
+      if (a.promoteCdTick && a.promoteCdTick > curTick) out.promoteCdTick = a.promoteCdTick;
+      if (a.schemingTargetId && (a.schemingUntilTick || 0) >= curTick) {
+        out.schemingTargetId = a.schemingTargetId;
+        out.schemingUntilTick = a.schemingUntilTick;
+      }
+      if (a.merchantTargetSrc) out.merchantTargetSrc = a.merchantTargetSrc;
+      if (a.heatSpot && (a.heatSpot.untilTick || 0) >= curTick) out.heatSpot = a.heatSpot;
+      if (a.divineForgeCdTick && a.divineForgeCdTick > curTick) out.divineForgeCdTick = a.divineForgeCdTick;
+      if (a.awaitingJailedLeader) out.awaitingJailedLeader = true;
+      if (a.socialCd && typeof a.socialCd === "object") {
+        var cleanSCd = {};
+        var hasSCd = false;
+        Object.keys(a.socialCd).forEach(function (ck) {
+          if (curTick - (a.socialCd[ck] || 0) <= 45) {
+            cleanSCd[ck] = a.socialCd[ck];
+            hasSCd = true;
+          }
+        });
+        if (hasSCd) out.socialCd = cleanSCd;
+      }
+      if (a.goalUntilTick && a.goalUntilTick > curTick) out.goalUntilTick = a.goalUntilTick;
+      if (a.dyingElderCdTick && a.dyingElderCdTick > curTick) out.dyingElderCdTick = a.dyingElderCdTick;
+      if (a.vaultDenyCd && typeof a.vaultDenyCd === "object") {
+        var cleanVCd = {};
+        var hasVCd = false;
+        Object.keys(a.vaultDenyCd).forEach(function (vk) {
+          if ((a.vaultDenyCd[vk] || 0) > curTick) {
+            cleanVCd[vk] = a.vaultDenyCd[vk];
+            hasVCd = true;
+          }
+        });
+        if (hasVCd) out.vaultDenyCd = cleanVCd;
+      }
+      if (a.teachCd && typeof a.teachCd === "object") {
+        var cleanTCd = {};
+        var hasTCd = false;
+        Object.keys(a.teachCd).forEach(function (tk) {
+          if ((a.teachCd[tk] || 0) > curTick) {
+            cleanTCd[tk] = a.teachCd[tk];
+            hasTCd = true;
+          }
+        });
+        if (hasTCd) out.teachCd = cleanTCd;
+      }
+      if (a.isInspector) {
+        out.isInspector = true;
+        out.leaveTick = a.leaveTick || 0;
+      }
+      if (a.bodyguardId && (a.bodyguardUntil || 0) > curTick) {
+        out.bodyguardId = a.bodyguardId;
+        out.bodyguardUntil = a.bodyguardUntil;
+      }
+
+      out.literacyExp = a.literacyExp || 0;
+      if (a.fame) out.fame = a.fame;
+      if (a.infamy) out.infamy = a.infamy;
+      if (a.bounty) out.bounty = a.bounty;
+      if (a.isPlayer && a.stance) out.stance = a.stance;
+      if (a.factionId) out.factionId = a.factionId;
+      out.rank = a.rank || "散人";
+      if (a.rankLv !== undefined && a.rankLv !== (a.factionId ? 0 : -1)) out.rankLv = a.rankLv;
+      if (a.merit) out.merit = a.merit;
+      if (a.contrib || a.merit) out.contrib = a.contrib || 0;
+      if (a.troops) out.troops = a.troops;
+      out.intent = a.intent || "survive";
+      if (a.starveDays > 0) out.starveDays = a.starveDays;
+
+      var wId = a.weaponId || "w_dagger";
+      var wMeta = LS.Data.getWeaponMeta(wId);
+      if (wId !== "w_dagger") out.weaponId = wId;
+      if (a.weaponName && a.weaponName !== wMeta.name) out.weaponName = a.weaponName;
+      if ((a.weaponBonus || 0) !== (wMeta.power || 0)) out.weaponBonus = a.weaponBonus || 0;
+      if (a.weaponDur !== undefined && a.weaponDur !== 100) out.weaponDur = a.weaponDur;
+
+      var aId = a.armorId || "a_cloth";
+      var aMeta = LS.Data.getArmorMeta(aId);
+      if (aId !== "a_cloth") out.armorId = aId;
+      if (a.armorName && a.armorName !== aMeta.name) out.armorName = a.armorName;
+      if ((a.armorBonus || 0) !== (aMeta.def || 0)) out.armorBonus = a.armorBonus || 0;
+      if (a.armorDur !== undefined && a.armorDur !== 100) out.armorDur = a.armorDur;
+      if (a.weaponPoison) out.weaponPoison = a.weaponPoison;
+
+      if (a.partyLeaderId) out.partyLeaderId = a.partyLeaderId;
+      if (Array.isArray(a.partyMembers) && a.partyMembers.length > 0) out.partyMembers = a.partyMembers;
+      if (a.partyRole) out.partyRole = a.partyRole;
+      if (a.partyWageWen > 0) out.partyWageWen = a.partyWageWen;
+      if (a.pregnancy) out.pregnancy = a.pregnancy;
+      if (a.birthParentId) out.birthParentId = a.birthParentId;
+      if (a.birthParentName) out.birthParentName = a.birthParentName;
+      if (a.secretKillerId) out.secretKillerId = a.secretKillerId;
+      if (a.adoptedById) out.adoptedById = a.adoptedById;
+      if (a.truthRevealed) out.truthRevealed = true;
+
+      out.attrs = a.attrs;
+      var skFlat = [];
+      for (var si = 0; si < skIds.length; si++) {
+        var skObj = (a.skills && a.skills[skIds[si]]) || { apt: 30, lv: 0 };
+        skFlat.push(skObj.apt || 0, skObj.lv || 0);
+      }
+      out._sk = skFlat;
+
+      if (a.skillExp && typeof a.skillExp === "object") {
+        var pExp = {};
+        var hasExp = false;
+        Object.keys(a.skillExp).forEach(function (ek) {
+          var ev = Math.round(Number(a.skillExp[ek]) || 0);
+          if (ev > 0) { pExp[ek] = ev; hasExp = true; }
+        });
+        if (hasExp) out.skillExp = pExp;
+      }
+
+      var bpKeys = a.bookProgress ? Object.keys(a.bookProgress) : [];
+      if (bpKeys.length > 0) {
+        var pBooks = {};
+        for (var bi = 0; bi < bpKeys.length; bi++) {
+          var bid = bpKeys[bi];
+          var bst = a.bookProgress[bid];
+          if (!bst) continue;
+          var bExp = Math.max(0, Math.round(Number(bst.exp) || 0));
+          var bFl = (bst.stolen ? 1 : 0) | (bst.secretTaught ? 2 : 0);
+          pBooks[bid] = bFl ? [bExp, bFl] : bExp;
+        }
+        out.bookProgress = pBooks;
+      }
+      if (Array.isArray(a.manuals) && a.manuals.length > 0) {
+        var derivedM = [];
+        for (var mi = 0; mi < bpKeys.length; mi++) {
+          var mMeta = LS.Data.getManualMeta(bpKeys[mi]);
+          if (mMeta && derivedM.indexOf(mMeta.name) === -1) derivedM.push(mMeta.name);
+        }
+        var sameM = (derivedM.length === a.manuals.length);
+        if (sameM) {
+          for (var mj = 0; mj < derivedM.length; mj++) {
+            if (derivedM[mj] !== a.manuals[mj]) { sameM = false; break; }
+          }
+        }
+        if (!sameM) out.manuals = a.manuals;
+      }
+
+      if (a.wounds && typeof a.wounds === "object") {
+        var pWounds = {};
+        var hasWound = false;
+        LS.Data.BODY_PARTS.forEach(function (bp) {
+          var wv = a.wounds[bp.id];
+          if (wv && (wv.ext > 0 || wv.int > 0)) {
+            pWounds[bp.id] = [wv.ext || 0, wv.int || 0];
+            hasWound = true;
+          }
+        });
+        if (hasWound) out.wounds = pWounds;
+      }
+
+      if (a.poisons && typeof a.poisons === "object") {
+        var pPoisons = {};
+        var hasPoison = false;
+        LS.Data.POISONS.forEach(function (po) {
+          var pv = a.poisons[po.id] || 0;
+          if (pv > 0) { pPoisons[po.id] = pv; hasPoison = true; }
+        });
+        if (hasPoison) out.poisons = pPoisons;
+      }
+
+      if (Array.isArray(a.chronics) && a.chronics.length > 0) out.chronics = a.chronics;
+      if (Array.isArray(a.traits) && a.traits.length > 0) out.traits = a.traits;
+      if (a.bag && Object.keys(a.bag).length > 0) out.bag = a.bag;
+
+      if (a.hidden && typeof a.hidden === "object") {
+        var ph = {};
+        Object.keys(a.hidden).forEach(function (hk) {
+          if (hk === "greed") return;
+          var hv = a.hidden[hk];
+          if ((hk === "chronicProg" || hk === "karma" || hk === "lecherCount") && !hv) return;
+          ph[hk] = hv;
+        });
+        out.hidden = ph;
+      }
+
+      if (Array.isArray(a.lifeLedger) && a.lifeLedger.length > 0) {
+        out.lifeLedger = a.lifeLedger.map(function (e) {
+          if (!e) return null;
+          if (self.tickToDate(e.tick) === e.date) {
+            return e.major ? [e.tick, e.text, 1] : [e.tick, e.text];
+          }
+          return e;
+        }).filter(Boolean);
+      }
+
+      if (a.relLedger && typeof a.relLedger === "object") {
+        var pRel = {};
+        var hasRel = false;
+        Object.keys(a.relLedger).forEach(function (rid) {
+          var rv = a.relLedger[rid];
+          if (!rv) return;
+          var fv = rv.favor || 0;
+          var hv = rv.hatred || 0;
+          var ev = rv.fear || 0;
+          var gv = rv.grace || 0;
+          var tv = rv.title || "";
+          if (!fv && !hv && !ev && !gv && !tv) return;
+          var item = {};
+          if (fv) item.f = fv;
+          if (hv) item.h = hv;
+          if (ev) item.e = ev;
+          if (gv) item.g = gv;
+          if (tv) item.t = tv;
+          if (!actorNameMap[rid] && rv.name) item.n = rv.name;
+          pRel[rid] = item;
+          hasRel = true;
+        });
+        if (hasRel) out.relLedger = pRel;
+      }
+
+      return out;
+    },
+
+    packWorldForSave: function (world) {
+      var s = world || this.current;
+      if (!s) return null;
+      var self = this;
+      var skIds = this.getCanonicalSkillIds();
+      var curTick = s.tick || 1;
+      var actorNameMap = {};
+      if (s.player && s.player.id) actorNameMap[s.player.id] = s.player.name;
+      (s.npcs || []).forEach(function (n) {
+        if (n && n.id) actorNameMap[n.id] = n.name;
+      });
+
+      var packedLogs = (s.logs || []).map(function (lg) {
+        if (!lg) return null;
+        if (self.tickToDate(lg.tick) === lg.time) {
+          return lg.check ? [lg.tick, lg.tag || "normal", lg.text || "", lg.check] : [lg.tick, lg.tag || "normal", lg.text || ""];
+        }
+        return lg;
+      }).filter(Boolean);
+
+      var packed = {
+        version: s.version || "ea_v2_1_3_5",
+        _fmt: 1,
+        _skIds: skIds,
+        gen: s.gen || 1,
+        npcSeq: s.npcSeq || 360,
+        tick: curTick,
+        year: s.year || 1,
+        month: s.month || 1,
+        day: s.day || 1,
+        speed: 0,
+        autoPauseUrgent: !!s.autoPauseUrgent
+      };
+      if (s.nextDivineWeaponTick) packed.nextDivineWeaponTick = s.nextDivineWeaponTick;
+      packed.player = this.packActorForSave(s.player, skIds, actorNameMap, curTick);
+      packed.npcs = (s.npcs || []).map(function (n) {
+        return self.packActorForSave(n, skIds, actorNameMap, curTick);
+      }).filter(Boolean);
+      packed.factions = s.factions || [];
+      packed.nodes = s.nodes || {};
+      packed.industries = s.industries || [];
+      packed.rumors = s.rumors || [];
+      packed.seizedMarketPool = s.seizedMarketPool || [];
+      packed.auditStats = s.auditStats || this.defaultAuditStats();
+      packed.graves = s.graves || [];
+      packed.urgentBox = s.urgentBox || [];
+      packed.auction = s.auction || null;
+      packed.logs = packedLogs;
+      return packed;
+    },
+
+    formatPackedWorldJson: function (packed) {
+      if (!packed) return "";
+      var lineArrayKeys = {
+        npcs: true,
+        factions: true,
+        industries: true,
+        rumors: true,
+        seizedMarketPool: true,
+        graves: true,
+        urgentBox: true,
+        logs: true
+      };
+      var keys = Object.keys(packed).filter(function (k) { return packed[k] !== undefined; });
+      var lines = ["{"];
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        var v = packed[k];
+        var comma = (i < keys.length - 1) ? "," : "";
+        var keyPrefix = "  " + JSON.stringify(k) + ": ";
+        if (lineArrayKeys[k] && Array.isArray(v)) {
+          if (v.length === 0) {
+            lines.push(keyPrefix + "[]" + comma);
+          } else {
+            lines.push(keyPrefix + "[");
+            for (var j = 0; j < v.length; j++) {
+              var itemComma = (j < v.length - 1) ? "," : "";
+              lines.push("    " + JSON.stringify(v[j]) + itemComma);
+            }
+            lines.push("  ]" + comma);
+          }
+        } else if (k === "nodes" && v && typeof v === "object" && !Array.isArray(v)) {
+          var nKeys = Object.keys(v);
+          if (nKeys.length === 0) {
+            lines.push(keyPrefix + "{}" + comma);
+          } else {
+            lines.push(keyPrefix + "{");
+            for (var ni = 0; ni < nKeys.length; ni++) {
+              var nk = nKeys[ni];
+              var nComma = (ni < nKeys.length - 1) ? "," : "";
+              lines.push("    " + JSON.stringify(nk) + ": " + JSON.stringify(v[nk]) + nComma);
+            }
+            lines.push("  }" + comma);
+          }
+        } else {
+          lines.push(keyPrefix + JSON.stringify(v) + comma);
+        }
+      }
+      lines.push("}");
+      return lines.join("\n");
+    },
+
+    getApproxSaveBytes: function () {
+      if (this._lastSavedBytes) return this._lastSavedBytes;
+      try {
+        var raw = localStorage.getItem(LS.Data.SAVE_KEY);
+        if (raw) return raw.length;
+      } catch (e) {}
+      return 0;
     },
 
     loadOrInit: function () {
@@ -788,16 +1352,27 @@
     },
 
     save: function () {
+      if (!this.current) return false;
       try {
-        if (this.current) {
-          localStorage.setItem(LS.Data.SAVE_KEY, JSON.stringify(this.current));
+        var json = JSON.stringify(this.packWorldForSave(this.current));
+        this._lastSavedBytes = json.length;
+        localStorage.setItem(LS.Data.SAVE_KEY, json);
+        this._quotaWarned = false;
+        return true;
+      } catch (e) {
+        if (!this._quotaWarned && this.current) {
+          this._quotaWarned = true;
+          if (LS.World && LS.World.setSpeed) LS.World.setSpeed(0);
+          this.addLog("combat", "【本地存储告警】浏览器 localStorage 存储空间接近上限，时间已自动暂停！请点击右上角【存档/备份】下载 .json 存档文件妥善备份。");
+          if (LS.UI && LS.UI.renderAll) LS.UI.renderAll();
         }
-      } catch (e) {}
+        return false;
+      }
     },
 
     exportSaveBase64: function () {
       if (!this.current) return "";
-      var json = JSON.stringify(this.current);
+      var json = JSON.stringify(this.packWorldForSave(this.current));
       return window.btoa(unescape(encodeURIComponent(json)));
     },
 
@@ -810,7 +1385,7 @@
 
     exportSaveJson: function () {
       if (!this.current) return "";
-      return JSON.stringify(this.current, null, 2);
+      return this.formatPackedWorldJson(this.packWorldForSave(this.current));
     },
 
     importSaveJson: function (jsonStr) {
@@ -843,7 +1418,7 @@
       var jailedNpcs = aliveNpcs.filter(function (n) { return !!n.prison; });
       var ownedInd = (s.industries || []).filter(function (sl) { return !!sl.ownerId; }).length;
       var lines = [
-        "=== 《乱世》" + (LS.Data.VERSION || "EA v2.1.3_4") + " 洛州界世界与角色简报 ===",
+        "=== 《乱世》" + (LS.Data.VERSION || "EA v2.1.3_5") + " 洛州界世界与角色简报 ===",
         "时间：" + this.formatDate(s) + " (第" + s.gen + "世 / Tick " + s.tick + ")",
         "主角：" + p.name + "（" + (p.gender || "男") + " · " + (p.orientation || "异性恋") + " · " + p.age + "岁 · " + p.origin + " · 立场:" + p.stance + "）",
         "坐标：(" + p.x + "," + p.y + "," + p.z + ") | 随身现钱：" + this.fmtWen(p.wen) + " | 钱庄银票：" + this.fmtWen(p.bankWen || 0) +

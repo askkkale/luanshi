@@ -554,10 +554,11 @@
 
     openSaveModal: function () {
       var s = LS.State.current;
-      var verLabel = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.1.3_4";
-      var b64 = LS.State.exportSaveBase64();
+      var verLabel = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.1.3_5";
       var brief = LS.State.buildWorldBriefing();
       var autoChecked = (s && s.autoPauseUrgent) ? "checked" : "";
+      var approxBytes = (LS.State.getApproxSaveBytes ? LS.State.getApproxSaveBytes() : 0);
+      var sizeTag = approxBytes > 0 ? ("本地紧凑存档 ~" + Math.max(1, Math.round(approxBytes / 1024)) + " KB") : "无损脱水存储已启用";
       var html =
         "<div class='card'>" +
         "<div class='card-title'><span>挂机偏好设置</span><span class='tag tag-gold'>" + esc(verLabel) + "</span></div>" +
@@ -566,8 +567,8 @@
         "<span>遇到当面危机/【江湖急报】时自动暂停让我拍板（未勾选时当面危机将按心性与战力伤势当场直决）</span></label>" +
         "</div>" +
         "<div class='card'>" +
-        "<div class='card-title'><span>明文 .json 存档文件 (推荐联调复盘使用)</span></div>" +
-        "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>可一键下载完整明文 JSON 存档文件发给开发者分析经济/人口分布，或随时从本地 JSON 文件恢复进度：</div>" +
+        "<div class='card-title'><span>明文 .json 存档文件 (推荐联调复盘使用)</span><span class='tag'>" + esc(sizeTag) + "</span></div>" +
+        "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>可一键下载无损脱水 .json 存档文件发给开发者分析经济/人口分布，或随时从新旧本地 JSON 文件恢复进度：</div>" +
         "<div class='btn-grid'>" +
         "<button class='btn btn-gold' onclick='LS.UI.downloadSaveJson()'>下载 .json 明文存档</button>" +
         "<label class='btn' style='cursor:pointer'>选择 .json 文件导入<input type='file' accept='.json,application/json' style='display:none' onchange='LS.UI.importSaveFile(this)' /></label>" +
@@ -575,10 +576,10 @@
         "</div></div>" +
         "<div class='card'><div class='card-title'><span>当前世界生态速览</span></div>" +
         "<pre id='txt-world-brief' style='font-size:11px;white-space:pre-wrap;color:var(--text);max-height:150px;overflow-y:auto'>" + esc(brief) + "</pre></div>" +
-        "<div class='card'><div class='card-title'><span>Base64 存档码备份</span></div>" +
-        "<textarea id='txt-save-b64' class='save-box' style='height:75px'>" + esc(b64) + "</textarea>" +
+        "<div class='card'><div class='card-title'><span>Base64 存档码备份（按需生成）</span></div>" +
+        "<textarea id='txt-save-b64' class='save-box' style='height:75px' placeholder='点击下方【生成并复制 Base64 存档码】按需生成，或直接在此粘贴 Base64 / JSON 文本后点击导入...'></textarea>" +
         "<div class='btn-grid'>" +
-        "<button class='btn' onclick='LS.UI.copySaveStr()'>复制 Base64 存档码</button>" +
+        "<button class='btn' onclick='LS.UI.copySaveStr()'>生成并复制 Base64 存档码</button>" +
         "<button class='btn' onclick='LS.UI.importSaveStr()'>从文本框导入 (支持 JSON 或 Base64)</button>" +
         "</div></div>" +
         "<div class='card' style='border-color:#5c2323'>" +
@@ -591,7 +592,7 @@
 
     downloadSaveJson: function () {
       var s = LS.State.current;
-      var verSlug = String((LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "v2.1.3_4").replace(/^EA\s*/i, "").trim();
+      var verSlug = String((LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "v2.1.3_5").replace(/^EA\s*/i, "").trim();
       var json = LS.State.exportSaveJson();
       var blob = new Blob([json], { type: "application/json;charset=utf-8" });
       var url = URL.createObjectURL(blob);
@@ -643,9 +644,20 @@
 
     copySaveStr: function () {
       var el = document.getElementById("txt-save-b64");
-      el.select();
-      document.execCommand("copy");
-      alert("存档码已复制到剪贴板！");
+      var b64 = LS.State.exportSaveBase64();
+      if (el) el.value = b64;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(b64).then(function () {
+          alert("Base64 存档码已生成并复制到剪贴板！");
+        }, function () {
+          if (el) { el.select(); document.execCommand("copy"); }
+          alert("Base64 存档码已生成并复制到剪贴板！");
+        });
+      } else if (el) {
+        el.select();
+        document.execCommand("copy");
+        alert("Base64 存档码已生成并复制到剪贴板！");
+      }
     },
 
     importSaveStr: function () {
