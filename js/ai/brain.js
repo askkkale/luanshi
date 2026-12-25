@@ -628,6 +628,26 @@
       return LS.Combat.redeemFactionManual(actor, cands[0].id);
     },
 
+    findNearestSafeMarketHub: function (actor) {
+      var hubs = (LS.World && LS.World.getMarketHubCoords)
+        ? LS.World.getMarketHubCoords()
+        : [{ x: 0, y: 0 }, { x: 4, y: 3 }, { x: 3, y: -3 }, { x: -4, y: 4 }, { x: 2, y: 0 }];
+      var best = null;
+      var bestScore = 9999;
+      for (var i = 0; i < hubs.length; i++) {
+        var h = hubs[i];
+        var dist = Math.abs(h.x - actor.x) + Math.abs(h.y - actor.y);
+        var heat = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, h.x, h.y, 0) : 0;
+        var wantedTrap = (h.x === 0 && h.y === 0 && (actor.bounty || 0) >= 6 && actor.factionId !== "gov_luozhou");
+        var score = dist + heat * 9 + (wantedTrap ? 24 : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: h.x, y: h.y, dist: dist };
+        }
+      }
+      return best || { x: 2, y: 0, dist: Math.abs(2 - actor.x) + Math.abs(0 - actor.y) };
+    },
+
     // v2.1.3 两段式购置兵刃（900文先配对口九~八品入门粗器，宽裕后再换当地匠师解锁的七~六品良兵）
     tryWealthyUpgrade: function (actor) {
       if (!actor || !actor.alive || LS.State.isChild(actor) || actor.seekingLivelihood) return;
@@ -681,8 +701,16 @@
         }
       }
 
-      // 0 秘籍散人/挂机主角攒够 1500文 后可在坊市书摊购入第一册九品基础秘籍引路（含新补《行伍枪棒术》）
-      if ((!actor.bookProgress || Object.keys(actor.bookProgress).length === 0) && totalW >= 1500 && !isCaravan) {
+      var mainLv = (actor.skills[pool.main] && actor.skills[pool.main].lv) || 0;
+      var bestMainGrade = 10;
+      Object.keys(actor.bookProgress || {}).forEach(function (bid) {
+        var bm = LS.Data.getManualMeta(bid);
+        if (bm && bm.skill === pool.main && bm.grade < bestMainGrade) bestMainGrade = bm.grade;
+      });
+
+      // 主修尚无对口秘籍的散人/挂机主角：可在坊市旧书摊购入九品筑基秘谱引路（已入无谱迷障时门槛放宽至 760文）
+      var starterBookMinW = mainLv >= 22 ? 760 : 1150;
+      if (bestMainGrade > 9 && totalW >= starterBookMinW && !isCaravan) {
         var basicBooks = LS.Data.MANUALS.filter(function (m) {
           return !m.factionId && m.grade === 9 && (m.skill === pool.main || m.skill === "neigong");
         });
@@ -700,36 +728,29 @@
         }
       }
 
-      // 散人进阶求书：无门派散人（含挂机主角）主修过 28 级且攒够银两后，可在商埠书肆淘购 8~6 品对口流落秘谱破境
-      if (!actor.factionId && !isCaravan && totalW >= 2600 && actor.skills[pool.main] && actor.skills[pool.main].lv >= 28) {
-        var bestMainGrade = 10;
-        Object.keys(actor.bookProgress || {}).forEach(function (bid) {
-          var bm = LS.Data.getManualMeta(bid);
-          if (bm && bm.skill === pool.main && bm.grade < bestMainGrade) bestMainGrade = bm.grade;
+      // 散人进阶求书：无门派散人（含挂机主角）主修过 28 级且攒够银两后，可在商埠书肆淘购 8~6 品对口流落秘谱（含军伍流落枪弩谱）破境
+      if (!actor.factionId && !isCaravan && totalW >= 2400 && mainLv >= 28 && bestMainGrade >= 7) {
+        var advBooks = LS.Data.MANUALS.filter(function (m) {
+          if (m.evil || m.grade < 6 || m.grade >= bestMainGrade) return false;
+          if (m.factionId === "sect_shaolin") return false;
+          if (actor.bookProgress && actor.bookProgress[m.id]) return false;
+          if (m.skill !== pool.main && m.skill !== "neigong" && m.skill !== "qinggong") return false;
+          return totalW >= Math.round((m.price || 2400) * 1.55);
         });
-        if (bestMainGrade >= 7) {
-          var advBooks = LS.Data.MANUALS.filter(function (m) {
-            if (m.evil || m.grade < 6 || m.grade >= bestMainGrade) return false;
-            if (m.factionId === "sect_shaolin" || m.factionId === "gov_luozhou") return false;
-            if (actor.bookProgress && actor.bookProgress[m.id]) return false;
-            if (m.skill !== pool.main && m.skill !== "neigong" && m.skill !== "qinggong") return false;
-            return totalW >= Math.round((m.price || 2400) * 1.6);
+        if (advBooks.length > 0) {
+          advBooks.sort(function (a, b) {
+            var ma = a.skill === pool.main ? 0 : 1;
+            var mb = b.skill === pool.main ? 0 : 1;
+            return ma !== mb ? (ma - mb) : (b.grade - a.grade);
           });
-          if (advBooks.length > 0) {
-            advBooks.sort(function (a, b) {
-              var ma = a.skill === pool.main ? 0 : 1;
-              var mb = b.skill === pool.main ? 0 : 1;
-              return ma !== mb ? (ma - mb) : (b.grade - a.grade);
-            });
-            var advPick = advBooks[0];
-            var advCost = advPick.price || (LS.Data.getGradeRule(advPick.grade).price || 2400);
-            if (LS.State.payWen(actor, advCost, true)) {
-              var alr = LS.State.acquireManual(actor, advPick, { initPct: 0 });
-              if (actor.isPlayer) {
-                LS.State.addLog("important", "【书肆淘谱】你斥资 " + LS.State.fmtWen(advCost) + " 于商埠古书肆淘得" + LS.Data.getGradeRule(advPick.grade).name + "秘籍《" + alr.label + "》，武道前路豁然开阔！");
-              }
-              return;
+          var advPick = advBooks[0];
+          var advCost = advPick.price || (LS.Data.getGradeRule(advPick.grade).price || 2400);
+          if (LS.State.payWen(actor, advCost, true)) {
+            var alr = LS.State.acquireManual(actor, advPick, { initPct: 0 });
+            if (actor.isPlayer) {
+              LS.State.addLog("important", "【书肆淘谱】你斥资 " + LS.State.fmtWen(advCost) + " 于商埠古书肆淘得" + LS.Data.getGradeRule(advPick.grade).name + "秘籍《" + alr.label + "》，武道前路豁然开阔！");
             }
+            return;
           }
         }
       }
@@ -932,12 +953,20 @@
         return;
       }
 
-      // 已受聘挂职的 NPC 日常优先留守受聘商埠坐班
-      if (!actor.isPlayer && actor.jobSlotId && !actor.partyLeaderId && LS.Industry && LS.Industry.getIndustryById) {
+      // 已受聘挂职的角色（含挂机主角）在受聘城池无风声与通缉风险时优先返城坐班，避免旷职逾 18 日被除名
+      if ((!actor.isPlayer || (!actor.autoDest && (intent !== "wander" || (actor.jobAbsentDays || 0) >= 11))) &&
+          actor.jobSlotId && !actor.partyLeaderId && LS.Industry && LS.Industry.getIndustryById) {
         var myIndSlot = LS.Industry.getIndustryById(actor.jobSlotId);
         if (myIndSlot && (actor.x !== myIndSlot.x || actor.y !== myIndSlot.y || actor.z !== 0)) {
-          LS.World.moveToward(actor, myIndSlot.x, myIndSlot.y, 0);
-          return;
+          var slotHeat = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, myIndSlot.x, myIndSlot.y, 0) : 0;
+          var slotWanted = (myIndSlot.x === 0 && myIndSlot.y === 0 && (actor.bounty || 0) >= 6 && actor.factionId !== "gov_luozhou");
+          if (slotHeat <= 0 && !slotWanted && (actor.stamina || 0) >= 14) {
+            if (actor.isPlayer && (actor.jobAbsentDays || 0) >= 1 && Math.random() < 0.35) {
+              LS.State.addLog("normal", "【返城复工】外头风声稍定，你动身赶回 " + myIndSlot.cityName + "【" + myIndSlot.name + "】继续坐班当值。");
+            }
+            LS.World.moveToward(actor, myIndSlot.x, myIndSlot.y, 0);
+            return;
+          }
         }
       }
 
@@ -953,8 +982,10 @@
         }
       }
 
+      var upPoolCheck = this.pickSpecializedMartialPool(actor);
+      var lackMainBookNow = (LS.State.getBestBookBonus(actor, upPoolCheck.main) <= 0 && LS.State.getTotalWen(actor) >= 760);
       var needStarterWeapon = (actor.weaponId === "w_dagger" && LS.State.getTotalWen(actor) >= 900);
-      if (Math.random() < (needStarterWeapon ? 0.65 : 0.25)) {
+      if (Math.random() < ((needStarterWeapon || lackMainBookNow) ? 0.72 : 0.28)) {
         this.tryWealthyUpgrade(actor);
       }
 
@@ -1132,6 +1163,30 @@
             var candM = hereNpcs[mi];
             if (candM.alive && (candM.busyUntilTick || candM.busyTick || 0) < (sCur ? sCur.tick : 0) && LS.State.getBookPct(candM, stuckBook.id) > LS.State.getBookPct(actor, stuckBook.id)) {
               if (LS.Combat.askTeachManual(actor, candM, stuckBook.id)) return;
+            }
+          }
+        }
+
+        // v2.1.3_2 无门派散人（含挂机主角）在非商埠格卡入无谱迷障、缺入门兵刃或需入城求书认字时，主动赶赴最近安全商埠
+        if ((!t.hasMarket || actor.z !== 0) && !LS.State.isChild(actor) && !actor.factionId && !actor.partyLeaderId &&
+            (!actor.isPlayer || !actor.autoDest) && (actor.stamina || 0) >= 16) {
+          var mTotalW = LS.State.getTotalWen(actor);
+          var mMainLv = (actor.skills[spec.main] && actor.skills[spec.main].lv) || 0;
+          var mBookBonus = LS.State.getBestBookBonus(actor, spec.main);
+          var needHubForStarterBook = (mBookBonus <= 0 && mMainLv >= 22 && mTotalW >= 800);
+          var needHubForWeapon = (actor.weaponId === "w_dagger" && mTotalW >= 1050);
+          var needHubForLit = (!!needLitBook && (!(actor.bag && actor.bag.primer > 0) || litPct >= 35) && mTotalW >= 850);
+          var needHubForAdvBook = (mBookBonus > 0 && mBookBonus <= 12 && mMainLv >= 36 && mTotalW >= 3800);
+          if (needHubForStarterBook || needHubForWeapon || needHubForLit || needHubForAdvBook) {
+            var safeHub = this.findNearestSafeMarketHub(actor);
+            if (safeHub && (safeHub.x !== actor.x || safeHub.y !== actor.y || actor.z !== 0)) {
+              if (actor.isPlayer && Math.random() < 0.45) {
+                var goReason = needHubForStarterBook
+                  ? ("苦练「" + LS.Data.getSkillName(spec.main) + "」渐入无谱迷障")
+                  : (needHubForLit ? "为赴城中私塾进学参悟秘籍" : "为寻访书肆铁铺添置良兵秘谱");
+                LS.State.addLog("normal", "【入城求道】荒驿无书肆铁坊，" + goReason + "，你动身赶往商埠 (" + safeHub.x + "," + safeHub.y + ")。");
+              }
+              if (LS.World.moveToward(actor, safeHub.x, safeHub.y, 0)) return;
             }
           }
         }
@@ -1424,8 +1479,16 @@
       if (!actor.prison && !actor.cangue && (actor.cangueDays || 0) <= 0) {
         actor.activeOverrideTag = "";
       }
-      if (actor.heatSpot && LS.State.current && LS.State.current.tick > (actor.heatSpot.untilTick || 0)) {
+      var curTick = LS.State.current ? (LS.State.current.tick || 0) : 0;
+      if (actor.heatSpot && curTick > (actor.heatSpot.untilTick || 0)) {
         actor.heatSpot = null;
+      }
+      if (actor.schemingTargetId) {
+        var scRef = LS.State.findActor(actor.schemingTargetId);
+        if (curTick > (actor.schemingUntilTick || 0) || !scRef || !scRef.alive || scRef.prison) {
+          actor.schemingTargetId = null;
+          actor.schemingUntilTick = 0;
+        }
       }
     },
 

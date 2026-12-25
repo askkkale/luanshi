@@ -1091,8 +1091,11 @@
           }
 
           if (myTotalWen >= 22000) {
+            var orthodoxElderDamp = (isRighteousMember && (actor.rankLv || 0) >= 3 && hatred < 80)
+              ? (actor.factionId === "sect_shaolin" ? 0.14 : 0.26)
+              : (isRighteousMember ? 0.55 : 1.0);
             var assW = 5.8 * Math.max(revDrive, rivDrive) * (hasPaved ? 2.6 : 0.78) * viciousUseBias *
-              moralResist * bondResist * (localDet >= 40 ? 1.25 : 0.65) * covertPowM *
+              moralResist * orthodoxElderDamp * bondResist * (localDet >= 40 ? 1.25 : 0.65) * covertPowM *
               getCdM(target.id, "assassin") * peerNorm;
             pool.push({ act: "assassin", target: target, w: assW, cat: "scheme" });
           }

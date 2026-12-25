@@ -269,6 +269,7 @@
       actor.travel = null;
       actor.cangue = { daysLeft: d, reason: reason || "市集滋事" };
       actor.cangueDays = d;
+      actor.activeOverrideTag = "枷号示众 余" + d + "日";
       actor.stamina = Math.max(10, (actor.stamina || 50) - 12);
       actor.fame = Math.max(0, (actor.fame || 0) - 8);
       LS.State.recordLife(actor, "因「" + reason + "」被套上沉重木枷当街示众 " + d + " 日", { social: -4 }, false);
@@ -420,6 +421,9 @@
         embezzledNames: [],
         executionDays: isDeathRow ? 10 : null
       };
+      actor.activeOverrideTag = actor.prison.executionDays
+        ? ("死牢候斩 余" + actor.prison.executionDays + "日")
+        : ("身陷囹圄 余" + actor.prison.daysLeft + "日");
 
       var entryBribe = 260;
       if (!actor.isPlayer && LS.State.getWen(actor) >= entryBribe + 100 && Math.random() < 0.65) {
@@ -980,6 +984,7 @@
           } else {
             if (a.cangue) a.cangue.daysLeft = leftC;
             a.cangueDays = leftC;
+            a.activeOverrideTag = "枷号示众 余" + leftC + "日";
           }
           return;
         }
@@ -1099,6 +1104,10 @@
         pr.daysLeft -= 1;
         if (pr.daysLeft <= 0 && !pr.executionDays) {
           self.releaseFromPrison(a, "熬满刑期开释", 0);
+        } else if (a.prison) {
+          a.activeOverrideTag = pr.executionDays
+            ? ("死牢候斩 余" + pr.executionDays + "日")
+            : ("身陷囹圄 余" + Math.max(1, pr.daysLeft) + "日");
         }
       });
     },

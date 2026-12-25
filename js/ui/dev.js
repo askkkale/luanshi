@@ -7,8 +7,8 @@
   LS.Dev = {
     help: function () {
       var msg = [
-        "=== 《乱世》EA v2.1.3_1 洛州界开发者控制台命令 (window.dev) ===",
-        "dev.audit()                      -> ★ 一键打印五维生态与 v2.1.3_1 硬伤零容忍体检报表",
+        "=== 《乱世》EA v2.1.3_2 洛州界开发者控制台命令 (window.dev) ===",
+        "dev.audit()                      -> ★ 一键打印五维生态与 v2.1.3_2 硬伤零容忍体检报表",
         "dev.skip(360, true)              -> 后台极速推演 N 天（第2参传 true 则主角中途意外殒命时自动轮回接续长线跑档）",
         "dev.arrest(12, false)            -> 将主角锁入【洛州州狱】测试服刑/越狱/证物房（第2参传 true 则打入10日死牢候斩）",
         "dev.industry()                   -> 打印全图 23 处定额实体铺面产权、挂职与每日分红明细",
@@ -218,7 +218,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.1.3_1 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
+      lines.push("【乱世 EA v2.1.3_2 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -358,7 +358,8 @@
         var kc = (a.skills && a.skills.koucai) ? a.skills.koucai.lv : 0;
         if (kc > maxKoucai) maxKoucai = kc;
 
-        if (!a.prison && !a.cangue && (a.cangueDays || 0) <= 0 && /囹圄|死牢|枷号/.test(a.activeOverrideTag || "")) {
+        if ((!a.prison && !a.cangue && (a.cangueDays || 0) <= 0 && /囹圄|死牢|枷号/.test(a.activeOverrideTag || "")) ||
+            ((a.prison || a.cangue || (a.cangueDays || 0) > 0) && !/囹圄|死牢|枷号/.test(a.activeOverrideTag || ""))) {
           staleTagCnt++;
         }
         if (!a.isPlayer && /门派当差/.test(a.activeOverrideTag || "")) {
@@ -427,7 +428,7 @@
         return holders.length > 1;
       }).length;
 
-      lines.push("\n[四、九品兵甲、生理伤毒与 v2.1.3_1 硬伤零容忍监控]");
+      lines.push("\n[四、九品兵甲、生理伤毒与 v2.1.3_2 硬伤零容忍监控]");
       lines.push(
         " · 兵甲与神兵 -> 武人对口持兵率: " + matchedWeaponWarriors + "/" + adultWarriors + "人 (" +
         (adultWarriors ? ((matchedWeaponWarriors / adultWarriors) * 100).toFixed(1) : "0.0") + "%) | 名匠神兵出世: " +
@@ -504,7 +505,7 @@
   window.addEventListener("DOMContentLoaded", function () {
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.1.3_1 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
+      console.info("《乱世》EA v2.1.3_2 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});
