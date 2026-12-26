@@ -771,17 +771,49 @@
       return sum;
     },
 
-    getBestStealableManualGrade: function (target, viewer) {
-      if (!target || !target.bookProgress) return 0;
-      var bestG = 0;
+    // v2.1.5_2 综合评估目标怀揣秘籍的黑市估值与对观察者主辅修/破阶的契合度（消除富豪或外系武人为九品烂大街杂书当街动刀摸包）
+    getBestStealableManualInfo: function (target, viewer) {
+      if (!target || !target.bookProgress) return { grade: 0, valueWen: 0, fitMult: 0, effVal: 0 };
+      var gradeValMap = { 1: 140000, 2: 85000, 3: 46000, 4: 22000, 5: 10500, 6: 4800, 7: 2200, 8: 850, 9: 350 };
+      var vSpec = (viewer && this.pickSpecializedMartialPool) ? this.pickSpecializedMartialPool(viewer) : { main: "quanzhang", sub: "qinggong" };
+      var isCivilian = !!(viewer && (viewer.roleTag === "四方行商" || viewer.roleTag === "坐堂名医" || viewer.roleTag === "铸兵名匠"));
+      var best = { grade: 0, valueWen: 0, fitMult: 0, effVal: 0 };
       var keys = Object.keys(target.bookProgress);
       for (var i = 0; i < keys.length; i++) {
         var m = LS.Data.getManualMeta(keys[i]);
-        if (m && m.grade <= 6 && (!viewer || !viewer.bookProgress || !viewer.bookProgress[m.id])) {
-          if (bestG === 0 || m.grade < bestG) bestG = m.grade;
+        if (!m || (viewer && viewer.bookProgress && viewer.bookProgress[m.id])) continue;
+        var baseVal = gradeValMap[m.grade] || (m.price || 600);
+        var viewerBestG = 10;
+        if (viewer && viewer.bookProgress) {
+          var vks = Object.keys(viewer.bookProgress);
+          for (var j = 0; j < vks.length; j++) {
+            var vm = LS.Data.getManualMeta(vks[j]);
+            if (vm && vm.skill === m.skill && vm.grade < viewerBestG) viewerBestG = vm.grade;
+          }
+        }
+        var improvesGuide = m.grade < viewerBestG;
+        var fitMult;
+        if (isCivilian) {
+          fitMult = m.grade <= 4 ? 0.25 : 0.04;
+        } else if (m.skill === vSpec.main) {
+          var mainUrgent = viewerBestG >= 10 || (LS.State.isAtBreakGate && LS.State.isAtBreakGate(viewer, m.skill));
+          fitMult = improvesGuide ? (mainUrgent ? 1.85 : 1.40) : 0.16;
+        } else if (m.skill === vSpec.sub || m.skill === "neigong" || m.skill === "qinggong" || m.skill === "huti") {
+          fitMult = improvesGuide ? 0.88 : 0.14;
+        } else {
+          fitMult = m.grade <= 4 ? 0.38 : 0.10;
+        }
+        var effVal = Math.round(baseVal * fitMult);
+        if (effVal > best.effVal) {
+          best = { grade: m.grade, valueWen: baseVal, fitMult: fitMult, effVal: effVal };
         }
       }
-      return bestG;
+      return best;
+    },
+
+    getBestStealableManualGrade: function (target, viewer) {
+      var info = this.getBestStealableManualInfo(target, viewer);
+      return info.grade;
     },
 
     hasValuableStealableManual: function (target, viewer) {
@@ -894,32 +926,53 @@
       var myCash = LS.State.getWen(actor);
       var myTotalWen = LS.State.getTotalWen(actor);
       var myEstateCnt = (actor.estates && actor.estates.length) ? actor.estates.length : 0;
-      var myEffectiveWealth = myTotalWen + myEstateCnt * 18000 + (actor.jobSlotId ? 2500 : 0);
+      var myPassiveDaily = (LS.Industry && LS.Industry.getExpectedDailyPassiveWen) ? LS.Industry.getExpectedDailyPassiveWen(actor) : 0;
+      var myJobInd = (actor.jobSlotId && LS.Industry && LS.Industry.getIndustryById) ? LS.Industry.getIndustryById(actor.jobSlotId) : null;
+      var myJobTier = (myJobInd && LS.Industry.getActorStaffTier) ? LS.Industry.getActorStaffTier(actor, myJobInd) : null;
       var isDignifiedOwnerOrMaster = myEstateCnt > 0 || actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠" || actor.roleTag === "隐世术士";
+      var myAnchorWealth = Math.max(
+        320,
+        myTotalWen + myEstateCnt * 24000 + (actor.jobSlotId ? (myJobTier === "formal" ? 3400 : 2100) : 0) + myPassiveDaily * 32 + (isRighteousMember ? 1600 : 0)
+      );
       var myStanceScore = prof.stanceScore;
 
       var x = actor.x, y = actor.y, z = actor.z;
       var t = LS.World.getTerrainAt(x, y, z);
       var turfFac = LS.World.getFactionAt(x, y, z);
       var localHeatLv = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, x, y, z) : 0;
-      var heatCrimeDamp = localHeatLv >= 2 ? 0.12 : (localHeatLv === 1 ? 0.28 : 1.0);
+      var heatCrimeDamp = localHeatLv >= 2 ? 0.10 : (localHeatLv === 1 ? 0.25 : 1.0);
       var turfDet = 0;
       if (x === 0 && y === 0 && z === 0) {
         var nd0 = LS.World.getSparseNode(0, 0, 0, false);
         var sec0 = (nd0 && nd0.security !== undefined) ? nd0.security : 80;
         var cops0 = LS.World.getGovOfficersAt ? LS.World.getGovOfficersAt(0, 0, 0).length : 0;
-        turfDet = LS.State.clamp(Math.round(sec0 * 0.45) + Math.min(4, cops0) * 12, 0, 90);
+        turfDet = LS.State.clamp(Math.round(sec0 * 0.48) + Math.min(5, cops0) * 10, 0, 92);
       } else if (turfFac && turfFac.line === "jianghu") {
-        turfDet = (actor.factionId === turfFac.id) ? 55 : 32;
+        turfDet = (actor.factionId === turfFac.id) ? 58 : (turfFac.righteous ? 48 : 30);
       } else if (t.hasMarket && z === 0) {
         turfDet = 26;
       }
 
+      // v2.1.5_2 将正规铺面挂职（jobSlotId）纳入身份饭碗顾忌，并区分良民审慎自律与无业凶徒贪婪本性
       var statusBag =
-        (isRighteousMember ? 28 : 0) +
-        (myEstateCnt > 0 ? 22 : 0) +
-        (isDignifiedOwnerOrMaster ? 12 : 0) +
-        ((actor.fame || 0) >= 60 ? 12 : 0);
+        (isRighteousMember ? 28 : (actorFac && turfFac && actorFac.id === turfFac.id ? 10 : 0)) +
+        (myEstateCnt > 0 ? 28 : 0) +
+        (actor.jobSlotId ? (myJobTier === "formal" ? 20 : 14) : 0) +
+        (isDignifiedOwnerOrMaster ? 16 : 0) +
+        ((actor.fame || 0) >= 45 ? 12 : 0);
+      var prudence = (((actor.attrs && actor.attrs.int) || 35) * 0.45) + (prof.discipline * 0.55);
+      var prudenceScale = 0.62 + (prudence / 100) * 0.82;
+      var hasSteadyLivelihood = !!(actor.jobSlotId || myEstateCnt > 0 || isDignifiedOwnerOrMaster || isRighteousMember);
+      var focusRestraint = (actor.starveDays || 0) >= 1
+        ? 1.0
+        : (hasSteadyLivelihood && (actor.intent === "martial" || actor.intent === "wealth")
+          ? 0.62
+          : (actor.intent === "survive" ? 0.55 : 0.92));
+      var madnessMult = 1 +
+        ((actor.poisons && actor.poisons.illusion >= 15) ? (actor.poisons.illusion / 32) : 0) +
+        ((actor.hidden && actor.hidden.karma >= 85 && actor.hidden.sensitivity >= 75) ? 0.35 : 0);
+      var lawUseBiasBase = prof.lawBreakBias !== undefined ? prof.lawBreakBias : prof.chaosBias;
+      var myWoundSum = LS.State.totalWounds(actor).sum;
 
       var getCdM = function (tid, act) {
         var last = actor.socialCd[tid + ":" + act];
@@ -954,7 +1007,8 @@
         (0.70 + 0.40 * (prof.calmBias || 1)) * (1 + turfDet / 105) * (1 + statusBag / 85);
       pool.push({ act: "skip", target: null, w: skipW, cat: "skip" });
 
-      var peerNorm = 1 / Math.max(1, sample.length * 0.48);
+      var peerNorm = 1 / Math.max(1, Math.pow(sample.length, 0.65));
+      var crimePeerNorm = 1 / Math.max(1, Math.pow(sample.length, 0.85));
 
       sample.forEach(function (target) {
         var myRel = LS.State.getRel(actor, target.id, target.name);
@@ -973,7 +1027,8 @@
         var tCangue = !!(target.cangue || (target.cangueDays || 0) > 0);
         var tCash = LS.State.getWen(target);
         var tTotalWen = LS.State.getTotalWen(target);
-        var bestStealGrade = self.getBestStealableManualGrade(target, actor);
+        var bookInfo = self.getBestStealableManualInfo(target, actor);
+        var bestStealGrade = bookInfo.grade;
         var hasBook = bestStealGrade > 0;
         var peerColleague = self.hasSameCityShopRivalry(actor, target) ||
           ((actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠") && target.roleTag === actor.roleTag);
@@ -1055,43 +1110,63 @@
           pool.push({ act: "duty", target: target, w: dutyW, cat: "open" });
         }
 
-        // --- C. 敌对与阴谋动作（v2.1.3 边际财富连续衰减 + 拆分图钱/盗书 + 去巧工扒手化 + 局部风声收敛） ---
+        // --- C. 敌对与阴谋动作（v2.1.5_2 有因方起恶：五维作恶动因 + 身家饭碗边际算账 + 恶徒贪婪底色 + 审慎度属地威慑 + 去人头叠票） ---
         var sectRival = false;
         if (sameSect && actorFac && actor.rankLv >= 1 && target.rankLv === actor.rankLv + 1) {
           var slotInfo = LS.World.getRankSlotInfo(actorFac, target.rankLv);
           sectRival = slotInfo.holders.length >= slotInfo.cap;
         }
 
-        var revDrive = hatred >= 20 ? ((0.45 + hatred / 28) * (0.70 + 0.45 * (prof.sensBias || 1))) : 0.04;
+        var revDrive = hatred >= 18
+          ? ((0.34 + Math.pow(hatred / 30, 1.32)) * (0.70 + 0.45 * (prof.sensBias || 1)))
+          : (0.008 + hatred * 0.009);
         var rivDrive = sectRival
-          ? (0.52 * prof.expBias * (0.65 + 0.45 * (prof.sensBias || 1)))
-          : (peerColleague ? (0.18 * prof.greedBias * (0.65 + 0.45 * (prof.sensBias || 1))) : 0.05);
+          ? (0.50 * prof.expBias * (0.65 + 0.45 * (prof.sensBias || 1)))
+          : (peerColleague ? (0.16 * prof.greedBias * (0.65 + 0.45 * (prof.sensBias || 1))) : 0.008);
 
-        // 边际家产连续效用衰减：身家数十两或坐拥老字号铺面的东家，对几百文散碎铜板贪念自然趋近极微
-        var povertyMult = myTotalWen < 350
-          ? 1.65
-          : (myTotalWen < 950 ? 1.15 : (1 / (1 + Math.pow(myEffectiveWealth / 2400, 1.32))));
-        var starveBoost = 1 + Math.min(1.8, (actor.starveDays || 0) * 0.35);
-        var relCashGain = tCash / Math.max(450, myEffectiveWealth * 0.85);
-        var cashGreedDrive = tCash >= 150
-          ? (LS.State.clamp(relCashGain * 1.55 + 0.16, 0.015, 1.85) * povertyMult * starveBoost * prof.greedBias)
+        var stDays = actor.starveDays || 0;
+        var severeWoundNeed = (myWoundSum >= 55 && myTotalWen < 450) ? 1.65 : 1.0;
+        var basePovertyM = stDays >= 1
+          ? (1.65 + Math.min(3.6, stDays * 0.80))
+          : ((myTotalWen < 220 && myPassiveDaily < 15)
+            ? 1.35
+            : (1 / (1 + Math.pow(myAnchorWealth / 2800, 1.32))));
+        var villainGreedFloor = (!hasSteadyLivelihood && prof.kindness < 38)
+          ? LS.State.clamp((38 - prof.kindness) * 0.022, 0, 0.52)
           : 0;
-        var bookAllure = bestStealGrade > 0
-          ? (bestStealGrade <= 3 ? 1.45 : (bestStealGrade <= 5 ? 0.90 : 0.42))
-          : 0;
+        var desperationMult = Math.max(basePovertyM, villainGreedFloor) * severeWoundNeed;
+
+        var relCashRatio = tCash / Math.max(380, myAnchorWealth * (villainGreedFloor > 0 ? 0.55 : 0.90));
+        var cashGreedDrive = tCash >= 130
+          ? LS.State.clamp(
+              (0.014 + Math.pow(LS.State.clamp(relCashRatio, 0, 2.8), 1.15) * 1.55) *
+              (0.22 + 0.95 * desperationMult) * prof.greedBias,
+              0.002,
+              2.25
+            )
+          : 0.002;
+        var effBookRatio = hasBook ? (bookInfo.effVal / Math.max(850, myAnchorWealth * (villainGreedFloor > 0 ? 0.60 : 0.92))) : 0;
         var bookGreedDrive = hasBook
-          ? (bookAllure * (0.45 + 0.55 * prof.expBias) * prof.greedBias)
+          ? LS.State.clamp(
+              Math.pow(LS.State.clamp(effBookRatio, 0, 3.0), 1.25) *
+              (0.38 + 0.65 * prof.expBias) * prof.greedBias *
+              (bestStealGrade >= 8 && myTotalWen >= 850 ? 0.14 : 1.0),
+              0.002,
+              2.15
+            )
           : 0;
 
-        var greedDrive = Math.max(0.02, cashGreedDrive, bookGreedDrive * 0.85);
-        var hostileDrive = Math.max(revDrive, rivDrive, greedDrive);
+        var openGreedDrive = Math.max(0.006, cashGreedDrive, (hasBook && bestStealGrade <= 5) ? bookGreedDrive * 0.45 : bookGreedDrive * 0.08);
+        var greedDrive = Math.max(0.006, cashGreedDrive, bookGreedDrive * 0.88);
+        var hostileDrive = Math.max(revDrive, rivDrive * 0.24, openGreedDrive);
 
-        var inDesperation = hatred >= 70 || (actor.starveDays || 0) >= 4;
-        var viciousUseBias = inDesperation
+        var inDesperation = hatred >= 70 || stDays >= 3;
+        var viciousUseBias = (inDesperation
           ? Math.max(prof.evilBias, 0.32)
-          : (prof.viciousBias !== undefined ? prof.viciousBias : prof.evilBias);
+          : (prof.viciousBias !== undefined ? prof.viciousBias : prof.evilBias)) * madnessMult;
+        var ruleUseBias = inDesperation ? Math.max(lawUseBiasBase, 0.48) : (lawUseBiasBase * focusRestraint);
 
-        var moralResist = (isRighteousMember ? 0.28 : 1.0) * (sameSect ? 0.32 : 1.0);
+        var moralResist = (isRighteousMember ? 0.26 : 1.0) * (sameSect ? 0.30 : 1.0);
         if (hatred >= 75) moralResist = Math.max(moralResist, 0.60);
         var relTitlesBoth = (myRel.title || "") + "|" + (theirRel.title || "");
         var isHeavyBond = /伴侣|义亲|结义|师徒|师父|徒弟|亲子|义子|义父|生父|生母|救命恩人/.test(relTitlesBoth);
@@ -1102,37 +1177,44 @@
         var localDet = turfDet;
         if (t.hasMarket && z === 0 && !(x === 0 && y === 0)) {
           var shopDefs = (LS.Industry && LS.Industry.getActiveShopDefendersAt) ? LS.Industry.getActiveShopDefendersAt(x, y, 0).length : 0;
-          localDet = LS.State.clamp(18 + Math.min(4, shopDefs) * 12, 0, 62);
+          localDet = LS.State.clamp(20 + Math.min(4, shopDefs) * 10, 0, 62);
         }
-        var turfOpenM = Math.max(0.10, 1 - localDet / 105) * Math.max(0.26, 1 - statusBag / 96);
-        var turfCovertM = Math.max(0.24, 1 - localDet / 155) * Math.max(0.32, 1 - statusBag / 108);
+        var crowdWitnesses = Math.min(8, Math.max(0, validPeers.length - 1));
+        var wildBoldness = (z < 0 && (!turfFac || !turfFac.righteous))
+          ? 1.55
+          : ((localDet === 0 && crowdWitnesses <= 1) ? 1.45 : 1.0);
+        var openDetEff = Math.min(96, (localDet + crowdWitnesses * 3.0) * prudenceScale * 0.80);
+        var turfOpenM = Math.max(0.018, Math.pow(1 - openDetEff / 102, 1.85)) * Math.max(0.12, 1 - statusBag / 82) * wildBoldness;
+        if (hatred >= 72) turfOpenM = Math.max(turfOpenM, 0.24);
+        var covertDetEff = Math.min(90, (localDet * 0.66 + crowdWitnesses * 1.5) * prudenceScale * 0.72);
+        var turfCovertM = Math.max(0.07, Math.pow(1 - covertDetEff / 112, 1.38)) * Math.max(0.14, 1 - statusBag / 86) * (z < 0 ? 1.30 : 1.0);
         var vulnM = (tCangue ? 1.85 : 1.0) * (tWounds >= 45 ? 1.40 : 1.0) * (tPoisons >= 25 ? 1.25 : 1.0);
         var powRatio = myTeamPow / Math.max(10, oppTeamPow);
-        var openPowM = LS.State.clamp(powRatio * 0.85, 0.14, 2.1);
-        var covertPowM = powRatio < 1.0 ? 1.38 : 0.72;
+        var openPowM = LS.State.clamp(powRatio * 0.88, 0.14, 2.15);
+        var covertPowM = powRatio < 1.0 ? 1.38 : 0.75;
         var hasPaved = (actor.schemingTargetId === target.id && (actor.schemingUntilTick || 0) >= tick);
 
         // 1) 戴枷落井下石
         if (tCangue && !playerLockedLegal && (hatred >= 20 || sectRival || peerColleague)) {
           var mockW = 8.5 * Math.max(revDrive, rivDrive) * prof.evilBias * (0.65 + 0.55 * (prof.sensBias || 1)) * moralResist * bondResist *
-            getCdM(target.id, "cangue_mock") * peerNorm;
+            getCdM(target.id, "cangue_mock") * crimePeerNorm;
           pool.push({ act: "cangue_mock", target: target, w: mockW, cat: "scheme" });
         }
 
         // 2) 明火执仗
         if (LS.Combat.canInitiateCombat(actor) && (!playerLockedLegal || hatred >= 45)) {
-          var openMotive = (revDrive >= greedDrive) ? "revenge" : "greed";
+          var openMotive = (revDrive >= openGreedDrive) ? "revenge" : "greed";
           var openHeatM = (hatred >= 70) ? 0.65 : heatCrimeDamp;
-          var openW = 11.0 * hostileDrive * viciousUseBias * prof.chaosBias * prof.emoMult *
+          var openW = 11.2 * hostileDrive * viciousUseBias * ruleUseBias * prof.emoMult *
             moralResist * bondResist * turfOpenM * openPowM * vulnM * openHeatM *
-            getCdM(target.id, "open_strike") * peerNorm;
+            getCdM(target.id, "open_strike") * crimePeerNorm;
           pool.push({ act: "open_strike", target: target, motive: openMotive, w: openW, cat: "open" });
         }
 
-        // 3) 顺手牵羊（拆开图钱摸包与江湖盗书，去巧工扒手化，接入高仁善陡降与东家体面顾忌）
+        // 3) 顺手牵羊（拆开图钱摸包与对口秘籍窃取，叠加东家/名家/挂职体面阻尼）
         if ((tCash >= 150 || hasBook) && !playerLockedLegal) {
-          var dignityCashResist = (isDignifiedOwnerOrMaster ? 0.18 : 1.0) * ((actor.fame || 0) >= 60 ? 0.42 : 1.0);
-          var dignityBookResist = (isDignifiedOwnerOrMaster ? 0.52 : 1.0) * ((actor.fame || 0) >= 80 ? 0.65 : 1.0);
+          var dignityCashResist = (isDignifiedOwnerOrMaster ? 0.08 : 1.0) * ((actor.fame || 0) >= 55 ? 0.35 : 1.0);
+          var dignityBookResist = (isDignifiedOwnerOrMaster ? 0.22 : 1.0) * ((actor.fame || 0) >= 75 ? 0.50 : 1.0);
           var stealSpecDrive = Math.max(cashGreedDrive * dignityCashResist, bookGreedDrive * dignityBookResist);
           var stSkillM = self.curve(
             actor.skills.qinggong.lv * 0.55 + actor.attrs.agi * 0.35 + actor.skills.zaxue.lv * 0.22 + actor.skills.qiaogong.lv * 0.08,
@@ -1140,48 +1222,48 @@
             1.75,
             false
           );
-          var stealW = 9.8 * stealSpecDrive * viciousUseBias * prof.chaosBias * (0.65 + 0.45 * prof.expBias) *
+          var stealW = 10.0 * stealSpecDrive * viciousUseBias * ruleUseBias * (0.65 + 0.45 * prof.expBias) *
             moralResist * bondResist * turfCovertM * stSkillM * heatCrimeDamp *
-            getCdM(target.id, "steal") * peerNorm;
+            getCdM(target.id, "steal") * crimePeerNorm;
           pool.push({ act: "steal", target: target, w: stealW, cat: "scheme" });
         }
 
         // 4) 暗中阴谋池
         if (!playerLockedLegal) {
-          var schemeBaseDrive = Math.max(revDrive, rivDrive, greedDrive * 0.45);
+          var schemeBaseDrive = Math.max(revDrive, rivDrive, greedDrive * 0.36);
           var canFollowScheme = !!poisonSrc || (actor.bag && actor.bag.venom > 0) || actor.skills.dushu.lv >= 30 || validPeers.length >= 2 || myTotalWen >= 22000;
 
           var targetWary = ((theirRel.hatred || 0) >= 15 || (theirRel.favor || 0) < 18);
           if (!hasPaved && !actor.schemingTargetId && canFollowScheme && targetWary && myCash >= 120) {
             var paveSkM = self.curve(actor.skills.koucai.lv * 0.55 + actor.attrs.int * 0.45, 0.22, 1.75, false);
-            var paveW = 5.2 * schemeBaseDrive * viciousUseBias * (0.55 + 0.55 * (prof.calmBias || 1)) *
+            var paveW = 5.2 * schemeBaseDrive * viciousUseBias * ruleUseBias * (0.55 + 0.55 * (prof.calmBias || 1)) *
               moralResist * bondResist * turfCovertM * covertPowM * paveSkM *
-              getCdM(target.id, "pave_toast") * peerNorm;
+              getCdM(target.id, "pave_toast") * crimePeerNorm;
             pool.push({ act: "pave_toast", target: target, w: paveW, cat: "scheme" });
           }
 
           if (poisonSrc && LS.Combat.canInitiateSpar(actor) && LS.Combat.canAcceptSpar(target, actor)) {
             var spSkM = self.curve(actor.skills.dushu.lv * 0.65 + actor.attrs.int * 0.35, 0.28, 1.90, false);
-            var spW = 7.2 * schemeBaseDrive * (hasPaved ? 3.5 : 0.68) * viciousUseBias *
+            var spW = 7.2 * schemeBaseDrive * (hasPaved ? 3.5 : 0.68) * viciousUseBias * ruleUseBias *
               moralResist * bondResist * turfCovertM * spSkM * heatCrimeDamp *
-              getCdM(target.id, "scheme_spar") * peerNorm;
+              getCdM(target.id, "scheme_spar") * crimePeerNorm;
             pool.push({ act: "scheme_spar", target: target, w: spW, cat: "scheme" });
           }
 
           if ((actor.bag && actor.bag.venom > 0) || actor.skills.dushu.lv >= 30) {
             var tpSkM = self.curve(actor.skills.dushu.lv * 0.70 + ((actor.bag && actor.bag.venom > 0) ? 25 : 0), 0.28, 1.90, false);
-            var tpW = 6.5 * schemeBaseDrive * (hasPaved ? 3.6 : 0.72) * viciousUseBias * prof.chaosBias *
+            var tpW = 6.5 * schemeBaseDrive * (hasPaved ? 3.6 : 0.72) * viciousUseBias * ruleUseBias *
               moralResist * bondResist * turfCovertM * covertPowM * tpSkM * heatCrimeDamp *
-              getCdM(target.id, "tea_poison") * peerNorm;
+              getCdM(target.id, "tea_poison") * crimePeerNorm;
             pool.push({ act: "tea_poison", target: target, w: tpW, cat: "scheme" });
           }
 
           if (validPeers.length >= 2 && (hatred >= 15 || sectRival || peerColleague)) {
             var disSkM = self.curve(actor.skills.koucai.lv * 0.70 + actor.attrs.int * 0.30, 0.18, 1.65, false);
             var colleagueGossipM = (peerColleague && hatred < 35) ? 1.75 : 1.0;
-            var disW = 5.2 * Math.max(revDrive, rivDrive) * (hasPaved ? 2.8 : 0.85) * prof.evilBias * prof.socBias * colleagueGossipM *
+            var disW = 5.4 * Math.max(revDrive, rivDrive) * (hasPaved ? 2.8 : 0.85) * prof.evilBias * prof.socBias * colleagueGossipM *
               moralResist * bondResist * turfCovertM * disSkM *
-              getCdM(target.id, "discord") * peerNorm;
+              getCdM(target.id, "discord") * crimePeerNorm;
             pool.push({ act: "discord", target: target, w: disW, cat: "scheme" });
           }
 
@@ -1190,9 +1272,9 @@
             var orthodoxElderDamp = (isRighteousMember && (actor.rankLv || 0) >= 3 && hatred < 80)
               ? (actor.factionId === "sect_shaolin" ? 0.14 : 0.26)
               : (isRighteousMember ? 0.55 : 1.0);
-            var assW = 5.8 * Math.max(revDrive, rivDrive) * (hasPaved ? 2.6 : 0.78) * viciousUseBias *
+            var assW = 6.0 * Math.max(revDrive, rivDrive) * (hasPaved ? 2.6 : 0.78) * viciousUseBias *
               moralResist * orthodoxElderDamp * bondResist * (localDet >= 40 ? 1.25 : 0.65) * covertPowM *
-              getCdM(target.id, "assassin") * peerNorm;
+              getCdM(target.id, "assassin") * crimePeerNorm;
             pool.push({ act: "assassin", target: target, w: assW, cat: "scheme" });
           }
         }
@@ -1512,7 +1594,7 @@
       return false;
     },
 
-    runSocialTrigger: function (actor, hereNpcs) {
+    runSocialTrigger: function (actor, hereNpcs, passiveOnly) {
       if (!hereNpcs || !hereNpcs.length || actor.prison || actor.cangue || (actor.cangueDays || 0) > 0) return false;
       var other = LS.State.pick(hereNpcs);
       var myRel = LS.State.getRel(actor, other.id, other.name);
@@ -1601,10 +1683,10 @@
         }
       }
 
-      if (this.deduceSocialAction(actor, hereNpcs)) {
+      if (!passiveOnly && this.deduceSocialAction(actor, hereNpcs)) {
         return true;
       }
-      if (actor.isPlayer && !LS.State.isChild(other) && Math.random() < 0.36) {
+      if (actor.isPlayer && !LS.State.isChild(other) && Math.random() < (passiveOnly ? 0.58 : 0.36)) {
         return this.deduceSocialAction(other, [actor].concat(hereNpcs.filter(function (x) { return x.id !== other.id; })));
       }
       return false;

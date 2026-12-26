@@ -45,6 +45,7 @@
       // 彻底淘汰独立 hidden.greed：贪财倾向由低自律、低仁善与探索求变联合衍生
       var greedComposite = LS.State.clamp((100 - disc) * 0.42 + (100 - kind) * 0.38 + exp * 0.20, 0, 100);
       var invK = 1 - kind / 100;
+      var invD = 1 - disc / 100;
       var score = (LS.State && LS.State.calcStanceScore) ? LS.State.calcStanceScore(h) : 50;
       return {
         kindness: kind,
@@ -58,9 +59,10 @@
         e: exp / 100,
         n: sens / 100,
         goodBias: this.curve(kind, 0.14, 1.90, false),
-        // 高仁善区间引入非线性陡降压制：体面好人平时极难被底噪抽中阴招，唯血仇或断粮绝境可顶穿
-        evilBias: 0.025 + 2.15 * Math.pow(invK, 1.75),
-        viciousBias: 0.008 + 2.25 * Math.pow(invK, 2.35),
+        // v2.1.5_2 拉陡中善与守纪区间非线性阻尼，同时保留低仁善低自律恶徒的强攻击性（全域>0零硬开关）
+        evilBias: 0.018 + 2.25 * Math.pow(invK, 2.20),
+        viciousBias: 0.005 + 2.55 * Math.pow(invK, 3.00),
+        lawBreakBias: 0.028 + 2.20 * Math.pow(invD, 2.20),
         orderBias: this.curve(disc, 0.25, 1.82, false),
         chaosBias: this.curve(disc, 0.22, 1.88, true),
         socBias: this.curve(soc, 0.30, 1.85, false),

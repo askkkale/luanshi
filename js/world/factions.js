@@ -490,16 +490,24 @@
         members.push(freshLeader);
       }
 
+      var topLv = fac.isHQ ? 5 : (fac.maxRankLv || 3);
       var elecPool = members.map(function (m) {
-        var sc = Math.max(5, LS.Combat.calcPower(m) + m.skills.tongyu.lv * 0.8 + (m.merit || 0) * 0.25 + Math.max(0, m.rankLv || 0) * 28);
-        return { member: m, w: Math.pow(sc / 30, 2.2) };
+        var ngLv = (m.skills && m.skills.neigong) ? (m.skills.neigong.lv || 0) : 0;
+        var ngFit = (topLv >= 3 && ngLv < 45) ? 0.18 : 1.0;
+        var sc = Math.max(5, LS.Combat.calcPower(m) + ngLv * 0.65 + m.skills.tongyu.lv * 0.8 + (m.merit || 0) * 0.25 + Math.max(0, m.rankLv || 0) * 28);
+        return { member: m, w: Math.pow(sc / 30, 2.2) * ngFit };
       });
       var picked = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(elecPool) : elecPool[0];
       var winner = picked ? picked.member : members[0];
-      var topLv = fac.isHQ ? 5 : (fac.maxRankLv || 3);
       fac.leaderId = winner.id;
       winner.rankLv = topLv;
       winner.rank = LS.Data.getRankTitle(fac, topLv);
+      if (!winner.isPlayer && topLv >= 3 && winner.skills && winner.skills.neigong) {
+        var floorChiefNg = topLv >= 5 ? 115 : (topLv === 4 ? 80 : 50);
+        if ((winner.skills.neigong.lv || 0) < floorChiefNg) {
+          LS.State.ensureSkillLvWithAptFloor(winner, "neigong", floorChiefNg);
+        }
+      }
       if (LS.State.deriveOccupationId) winner.occupationId = LS.State.deriveOccupationId(winner);
       LS.State.recordLife(winner, "接掌【" + fac.name + "】成为" + winner.rank, { discipline: 4, social: 5 }, true);
       LS.State.addLog("world", "【势力更迭】" + reasonStr + "，【" + winner.name + "】凭实力与威望接掌【" + fac.name + "】，位登" + winner.rank + "！");
@@ -1036,6 +1044,16 @@
 
       var curPow = LS.Combat ? LS.Combat.calcPower(actor) : 30;
       if (nextLv >= 1 && curPow < (nextMeta.needPower || 0)) return false;
+      if (nextLv >= 3) {
+        var reqNg = nextLv >= 5 ? 110 : (nextLv === 4 ? 75 : 45);
+        var curNg = (actor.skills && actor.skills.neigong) ? (actor.skills.neigong.lv || 0) : 0;
+        if (curNg < reqNg) {
+          if (actor.isPlayer) {
+            LS.State.addLog("martial", "【内息未固】晋升「" + LS.Data.getRankTitle(fac, nextLv) + "」须内功造诣达 " + reqNg + " 级以上方可镇服堂口（当前 " + curNg + " 级）。");
+          }
+          return false;
+        }
+      }
 
       var s = LS.State.current;
       var slot = this.getRankSlotInfo(fac, nextLv);
@@ -1152,6 +1170,12 @@
         fac.leaderId = actor.id;
         actor.rankLv = topLv;
         actor.rank = LS.Data.getRankTitle(fac, topLv);
+        if (!actor.isPlayer && topLv >= 3 && actor.skills && actor.skills.neigong) {
+          var coupNgFloor = topLv >= 5 ? 115 : (topLv === 4 ? 80 : 50);
+          if ((actor.skills.neigong.lv || 0) < coupNgFloor) {
+            LS.State.ensureSkillLvWithAptFloor(actor, "neigong", coupNgFloor);
+          }
+        }
         actor.fame += 65;
         if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
         LS.State.recordLife(actor, "击败【" + leader.name + "】，夺取【" + fac.name + "】掌权大位", { explore: 4, kindness: -4 }, true);

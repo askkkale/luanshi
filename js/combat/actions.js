@@ -123,7 +123,7 @@
         // 极低概率被同格第三者撞破；若无人瞥见则彻底神不知鬼不觉（不泄真名、不加定向仇恨、不挂悬赏）
         var spottedByThird = this.checkThirdPartySpotted(thief, target, 0.038);
         if (!spottedByThird) {
-          LS.State.recordLife(thief, "神不知鬼不觉暗窃【" + target.name + "】财物秘籍得手", { discipline: -2, kindness: -2 }, false);
+          LS.State.recordLife(thief, "神不知鬼不觉暗窃【" + target.name + "】财物秘籍得手", null, false);
           if (thief.isPlayer) {
             LS.State.addLog("important", "【顺手牵羊·无人察觉】你悄无声息摸走【" + target.name + "】怀中的" + (got.length ? got.join("与") : "几枚铜钱") + "，对方浑然未觉！", chk.tag);
           } else if (target.isPlayer) {

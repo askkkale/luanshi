@@ -578,7 +578,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v2_1_4",
+        version: "ea_v2_1_5_2",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -1096,8 +1096,10 @@
           var maxAB = LS.Data.getGearForgeMaxBonus(a.armorId || "a_cloth", true);
           if ((a.armorBonus || 0) > maxAB) a.armorBonus = maxAB;
         }
-        if (isPre215 && !a.isPlayer && a.alive && a.factionId && a.rankLv >= 3 && a.skills && a.skills.neigong) {
-          var floorNg = a.rankLv >= 5 ? 148 : (a.rankLv === 4 ? 112 : 78);
+        if (!a.isPlayer && a.alive && a.factionId && a.rankLv >= 3 && a.skills && a.skills.neigong) {
+          var floorNg = isPre215
+            ? (a.rankLv >= 5 ? 148 : (a.rankLv === 4 ? 112 : 78))
+            : (a.rankLv >= 5 ? 115 : (a.rankLv === 4 ? 80 : 50));
           if ((a.skills.neigong.lv || 0) < floorNg) {
             if (a.factionId === "gov_luozhou") {
               var govNgM = LS.Data.getManualMeta(a.rankLv >= 4 ? "m_gov_ng4" : "m_gov_ng6");
@@ -1125,7 +1127,7 @@
         parsed.player.autoDest = null;
       }
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_5_1";
+      parsed.version = "ea_v2_1_5_2";
     },
 
     // v2.1.4 无损脱水序列化（支持双名字 sn、关系积淀 l/m/k/c、玩家坐标手札 mapNotes 与探知 intelLocs）
@@ -1452,7 +1454,7 @@
       }).filter(Boolean);
 
       var packed = {
-        version: s.version || "ea_v2_1_4",
+        version: s.version || "ea_v2_1_5_2",
         _fmt: 1,
         _skIds: skIds,
         gen: s.gen || 1,

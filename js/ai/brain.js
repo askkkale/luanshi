@@ -325,12 +325,16 @@
         return LS.State.getWen(o) >= 180;
       });
 
+      var stDaysSurv = actor.starveDays || 0;
+      var survEvil = stDaysSurv >= 2 ? sProf.evilBias : (sProf.viciousBias !== undefined ? sProf.viciousBias : sProf.evilBias);
+      var survLaw = stDaysSurv >= 2 ? sProf.chaosBias : (sProf.lawBreakBias !== undefined ? sProf.lawBreakBias : sProf.chaosBias);
+
       if (inMarket) {
         var ndSec = LS.World.getSparseNode(actor.x, actor.y, 0, false);
         var localSec = (ndSec && ndSec.security !== undefined) ? ndSec.security : 75;
-        var secDamp = Math.max(0.20, 1 - localSec / 135);
+        var secDamp = Math.max(0.16, 1 - localSec / 125);
         var localCampWen = LS.World.calcLodgingCost("camp", actor.x, actor.y, true);
-        var starvePush = 0.65 + Math.min(2.4, (actor.starveDays || 0) * 0.38);
+        var starvePush = stDaysSurv === 0 ? 0.22 : (0.60 + Math.min(2.6, stDaysSurv * 0.55));
         var wantedB = actor.bounty || 0;
         var zAllow = LS.World.getAllowedZRange(actor.x, actor.y);
         var bestCraft = Math.max(actor.skills.yishu.lv || 0, actor.skills.duanzao.lv || 0, actor.skills.zaxue.lv || 0);
@@ -380,7 +384,7 @@
           var stealSkillM = 0.65 + Math.min(1.2, ((actor.skills.qinggong.lv || 0) + (actor.skills.zaxue.lv || 0)) / 90);
           survPool.push({
             act: "crime",
-            w: 10 * sProf.evilBias * sProf.chaosBias * sProf.emoMult * starvePush * secDamp * sectResist * stealSkillM * heatDamp
+            w: 10 * survEvil * survLaw * sProf.emoMult * starvePush * secDamp * sectResist * stealSkillM * heatDamp
           });
         }
 
@@ -420,7 +424,8 @@
           return;
         }
         if (adultTargets.length > 0) {
-          var uwCrimeP = LS.State.clamp(0.08 * sProf.evilBias * sProf.chaosBias * sectResist * heatDamp * (0.7 + (actor.starveDays || 0) * 0.3), 0.005, 0.48);
+          var uwPush = stDaysSurv === 0 ? 0.38 : (0.75 + stDaysSurv * 0.35);
+          var uwCrimeP = LS.State.clamp(0.08 * survEvil * survLaw * sectResist * heatDamp * uwPush, 0.004, 0.48);
           if (Math.random() < uwCrimeP) {
             var uwVic = LS.State.pick(adultTargets);
             if (LS.Combat.canInitiateCombat(actor) && LS.Combat.calcPower(actor) >= LS.Combat.calcPower(uwVic) && Math.random() < 0.45) {
@@ -439,8 +444,8 @@
       }
 
       if (adultTargets.length > 0) {
-        var wildStarvePush = 0.65 + Math.min(2.2, (actor.starveDays || 0) * 0.35);
-        var wildCrimeProb = LS.State.clamp(0.09 * sProf.evilBias * sProf.chaosBias * sectResist * heatDamp * wildStarvePush, 0.004, 0.52);
+        var wildStarvePush = stDaysSurv === 0 ? 0.34 : (0.65 + Math.min(2.4, stDaysSurv * 0.45));
+        var wildCrimeProb = LS.State.clamp(0.09 * survEvil * survLaw * sectResist * heatDamp * wildStarvePush, 0.004, 0.52);
         if (Math.random() < wildCrimeProb) {
           var victim = LS.State.pick(adultTargets);
           var robProb = LS.State.clamp(0.32 * sProf.evilBias, 0.06, 0.82);
@@ -1723,7 +1728,17 @@
       var triggered = false;
       if (!skipPlayerIntent && p.alive && !playerInSurvivalEmergency) {
         triggered = this.runInternalTrigger(p, hereNpcs);
-        if (!triggered && p.alive && Math.random() < 0.30) triggered = this.runSocialTrigger(p, hereNpcs);
+        if (!triggered && p.alive) {
+          // v2.1.5_2 玩家与后台 NPC 4日步长时间守恒：非「结交」意图下主动发起人际推演压至 9.5%/日（年均~34次，对齐 NPC 的 30.6次/年），另保留 12.5%/日 被动奇遇/他人来访
+          var sRoll = Math.random();
+          if (p.intent === "social") {
+            if (sRoll < 0.30) triggered = this.runSocialTrigger(p, hereNpcs, false);
+          } else if (sRoll < 0.095) {
+            triggered = this.runSocialTrigger(p, hereNpcs, false);
+          } else if (sRoll < 0.22) {
+            triggered = this.runSocialTrigger(p, hereNpcs, true);
+          }
+        }
         if (!triggered && p.alive && !p.prison) triggered = this.runEnvironmentTrigger(p);
       }
       if (!skipPlayerIntent && p.alive && !triggered) {
