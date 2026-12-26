@@ -71,7 +71,7 @@
 
     needsPoisonRecovery: function (actor) {
       if (!actor || !actor.poisons) return false;
-      return (actor.poisons.stagnant || 0) >= 15 || LS.State.totalPoisons(actor) >= 25;
+      return (actor.poisons.stagnant || 0) >= 15 || (actor.poisons.erode || 0) >= 6 || LS.State.totalPoisons(actor) >= 25;
     },
 
     hasCriticalWoundOrPoison: function (actor) {
@@ -1002,8 +1002,19 @@
         return;
       }
 
-      // 已受聘挂职的角色（含挂机主角）在受聘城池无风声与通缉风险时优先返城坐班，避免旷职逾 18 日被除名
-      if ((!actor.isPlayer || (!actor.autoDest && (intent !== "wander" || (actor.jobAbsentDays || 0) >= 11))) &&
+      // 已受聘挂职的角色（含挂机主角）在受聘城池无风声与通缉风险时优先返城坐班，避免旷职逾 18 日被除名（玩家携本金商货跑商或敛财期未临近除名时不抢方向盘）
+      var playerCarryingTradeCargo = false;
+      if (actor.isPlayer && actor.cargo) {
+        playerCarryingTradeCargo = Object.keys(actor.cargo).some(function (gid) {
+          return actor.cargo[gid] && actor.cargo[gid].qty > 0 && (actor.cargo[gid].avgCost || 0) > 0;
+        });
+      }
+      var allowPlayerReturnWork = !actor.isPlayer || (
+        !actor.autoDest &&
+        (!playerCarryingTradeCargo || (actor.jobAbsentDays || 0) >= 15) &&
+        ((intent !== "wander" && intent !== "wealth") || (actor.jobAbsentDays || 0) >= 12)
+      );
+      if (allowPlayerReturnWork &&
           actor.jobSlotId && !actor.partyLeaderId && LS.Industry && LS.Industry.getIndustryById) {
         var myIndSlot = LS.Industry.getIndustryById(actor.jobSlotId);
         if (myIndSlot && (actor.x !== myIndSlot.x || actor.y !== myIndSlot.y || actor.z !== 0)) {

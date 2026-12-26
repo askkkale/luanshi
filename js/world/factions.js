@@ -446,12 +446,16 @@
         var needWen = troopWen + gearWen;
 
         if (LS.State.payWen(a, needWen, true)) {
+          if (gearWen > 0) {
+            if (a.weaponDur !== undefined) a.weaponDur = Math.min(100, a.weaponDur + 25);
+            if (a.armorDur !== undefined) a.armorDur = Math.min(100, a.armorDur + 25);
+          }
           if (a.isPlayer && (salaryWen > 0 || troopWen > 0 || gearWen >= 60)) {
             LS.State.addLog(
               "normal",
               "【月度账目】" +
               (salaryWen > 0 ? ("上月当差 " + dutyDone + " 日，领势力月俸 +" + LS.State.fmtWen(salaryWen) + "；") : "") +
-              "兵甲油石保养耗 " + LS.State.fmtWen(gearWen) +
+              "兵甲油石保养耗 " + LS.State.fmtWen(gearWen) + "（耐久回补）" +
               (troopWen > 0 ? ("，发放部曲月饷 " + LS.State.fmtWen(troopWen)) : "") + "。"
             );
           }

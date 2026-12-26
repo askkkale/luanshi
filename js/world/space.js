@@ -587,6 +587,14 @@
           (dis ? ("（此地正逢【" + dis.name + "】！）") : "。")
         );
       }
+      if (actor.isPlayer && actor.autoDest &&
+          actor.x === actor.autoDest.x && actor.y === actor.autoDest.y && actor.z === actor.autoDest.z) {
+        actor.autoDest = null;
+        LS.State.addLog("important", "【行旅抵达】你已按路引抵达 (" + actor.x + "," + actor.y + "," + actor.z + ") · " + this.getZoneTitle(actor.x, actor.y, actor.z) + "。");
+        if (this.timer && LS.State.current && LS.State.current.speed > 0) {
+          this.setSpeed(0);
+        }
+      }
       if (actor.isPlayer && isManual) {
         this.stepDay(true);
       }

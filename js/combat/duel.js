@@ -608,7 +608,10 @@
 
       // 先写交锋日志再触发 killActor 立冢日志，确保时间流「先见交锋败亡、后见命陨立冢」顺序自然
       if (!silentNpcDuel && (attacker.isPlayer || defender.isPlayer)) {
-        var checkTag = "[" + wSkill.name + " vs " + lSkill.name + "：" + (attacker === winner ? "胜" : "败") + "·" + tierLabel + "]";
+        var playerWon = attacker.isPlayer ? (attacker === winner) : (defender === winner);
+        var mySkTag = attacker.isPlayer ? (attacker === winner ? wSkill : lSkill) : (defender === winner ? wSkill : lSkill);
+        var oppSkTag = attacker.isPlayer ? (attacker === winner ? lSkill : wSkill) : (defender === winner ? lSkill : wSkill);
+        var checkTag = "[" + mySkTag.name + " vs " + oppSkTag.name + "：" + (playerWon ? "胜" : "败") + "·" + tierLabel + "]";
         var msg;
         if (isCapture) {
           msg =

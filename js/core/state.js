@@ -1076,8 +1076,14 @@
       allActors.forEach(function (a) {
         if (a && self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
       });
+      if (parsed.player && parsed.player.autoDest &&
+          parsed.player.x === parsed.player.autoDest.x &&
+          parsed.player.y === parsed.player.autoDest.y &&
+          parsed.player.z === parsed.player.autoDest.z) {
+        parsed.player.autoDest = null;
+      }
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_4_1";
+      parsed.version = "ea_v2_1_4_3";
     },
 
     // v2.1.4 无损脱水序列化（支持双名字 sn、关系积淀 l/m/k/c、玩家坐标手札 mapNotes 与探知 intelLocs）

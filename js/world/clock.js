@@ -30,6 +30,11 @@
           p.travel = null;
           LS.State.syncPartyPosition(p);
           LS.State.addLog("normal", "跋涉抵达 (" + p.x + "," + p.y + "," + p.z + ") · " + this.getZoneTitle(p.x, p.y, p.z) + "。");
+          if (p.autoDest && p.x === p.autoDest.x && p.y === p.autoDest.y && p.z === p.autoDest.z) {
+            p.autoDest = null;
+            LS.State.addLog("important", "【行旅抵达】你已按路引抵达 (" + p.x + "," + p.y + "," + p.z + ") · " + this.getZoneTitle(p.x, p.y, p.z) + "。");
+            if (this.timer && s.speed > 0) this.setSpeed(0);
+          }
         } else if (!skipPlayerAction) {
           LS.State.addLog("normal", "行旅跋涉途中（距目的地尚余 " + p.travel.daysLeft + " 日）...");
         }

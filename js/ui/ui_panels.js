@@ -709,10 +709,12 @@
     getFoldLogSignature: function (entry) {
       if (!entry || entry.tag !== "normal") return "";
       var txt = String(entry.text || "");
-      if (!txt || /【(行旅抵达|路引定向|手札记标|生计稍缓|入城求道|茶肆相交|闲聊打听|把酒言欢|以茶代酒|投其所好|赠礼结欢|雪中送炭|指点后进)】/.test(txt)) {
+      if (!txt || /【(行旅抵达|路引定向|手札记标|生计稍缓|入城求道|茶肆相交|闲聊打听|把酒言欢|以茶代酒|投其所好|赠礼结欢|雪中送炭|指点后进|商行进货|商行出货)】/.test(txt)) {
         return "";
       }
-      return txt.replace(/\d+两\d+文|\d+文|\d+\/\d+\s*级|熟练度\s*\+\d+|进度\s*\d+\/\d+/g, "#");
+      return txt
+        .replace(/^（[^）]{2,6}）|(】)（[^）]{2,6}）/g, "$1")
+        .replace(/\d+两\d+文|\d+文|\d+(?:\.\d+)?%|\d+\/\d+\s*级|熟练度\s*\+\d+|进度\s*\d+\/\d+/g, "#");
     },
 
     renderCenterWaypointsHtml: function (s, p) {
