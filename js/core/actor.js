@@ -1007,11 +1007,12 @@
     updateRelNote: function (r, noteStr, forceHigh) {
       if (!r || !noteStr) return;
       var clean = String(noteStr).slice(0, 18);
-      if (!r.note || forceHigh) {
+      var staleFeudNote = ((r.hatred || 0) === 0 && (r.favor || 0) > 0 && /交恶|深隙|结怨|芥蒂/.test(r.note || ""));
+      if (!r.note || forceHigh || staleFeudNote) {
         r.note = clean;
         return;
       }
-      var heavyRe = /救命|代赎|劫狱|血仇|杀父|死仇|叛徒|结义|白首|拜师|授徒|赐兵|赐甲|传功|赠药|接济/;
+      var heavyRe = /救命|代赎|劫狱|血仇|杀父|死仇|叛徒|结义|白首|拜师|授徒|师徒|伴侣|同门|赐兵|赐甲|传功|赠药|接济|因果/;
       if (!heavyRe.test(r.note) || heavyRe.test(clean)) {
         r.note = clean;
       }
@@ -1069,7 +1070,7 @@
 
       if (opts && opts.note) {
         this.updateRelNote(r, opts.note, !!(opts.heavyNote || newTitle || (delta && (delta.grace >= 8 || delta.hatred >= 25))));
-      } else if (newTitle && curTick > 1) {
+      } else if (newTitle) {
         this.updateRelNote(r, "结下「" + newTitle + "」因果", true);
       } else if (delta && curTick > 1) {
         if (delta.grace >= 10) this.updateRelNote(r, "曾蒙仗义施援之恩", true);

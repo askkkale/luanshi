@@ -827,6 +827,12 @@
           var gv = Number(rv.grace !== undefined ? rv.grace : rv.g) || 0;
           var tv = rv.title || rv.t || "";
           var estMet = clamp(1 + Math.floor((Math.abs(fv) + hv + gv) / 12), 1, 8);
+          var noteVal = rv.note || rv.k || (tv ? ("结下「" + tv + "」因果") : "");
+          if (tv && /师徒|伴侣|义亲/.test(tv) && /茶肆|点到为止|闲话/.test(noteVal)) {
+            noteVal = "结下「" + tv + "」因果";
+          } else if (hv === 0 && fv > 5 && /交恶|深隙/.test(noteVal)) {
+            noteVal = "前嫌渐消重归和睦";
+          }
           normRel[rid] = {
             id: rid,
             name: rv.name || rv.n || (actorNameMap && actorNameMap[rid]) || "故人",
@@ -837,7 +843,7 @@
             title: tv,
             lastTick: Number(rv.lastTick !== undefined ? rv.lastTick : rv.l) || defLastT,
             met: Number(rv.met !== undefined ? rv.met : rv.m) || estMet,
-            note: rv.note || rv.k || (tv ? ("结下「" + tv + "」因果") : ""),
+            note: noteVal,
             loc: Array.isArray(rv.loc || rv.c) ? (rv.loc || rv.c) : null
           };
         });
@@ -1071,7 +1077,7 @@
         if (a && self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
       });
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_4";
+      parsed.version = "ea_v2_1_4_1";
     },
 
     // v2.1.4 无损脱水序列化（支持双名字 sn、关系积淀 l/m/k/c、玩家坐标手札 mapNotes 与探知 intelLocs）
@@ -1578,7 +1584,7 @@
         "--- 洛州势力格局 ---"
       ];
       s.factions.forEach(function (f) {
-        var hqCount = aliveNpcs.filter(function (n) { return n.x === f.x && n.y === f.y; }).length;
+        var hqCount = aliveNpcs.filter(function (n) { return n.x === f.x && n.y === f.y && n.z === f.z; }).length;
         lines.push("【" + f.name + "】(" + f.x + "," + f.y + "," + f.z + ") 公库:" + self.fmtWen(self.getFactionTotalWen(f)) + " 战力:" + f.power + " 外门/丁口:" + (f.basePop || 0) + " 驻地具名:" + hqCount + "人");
       });
       return lines.join("\n");

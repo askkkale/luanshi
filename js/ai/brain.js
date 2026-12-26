@@ -301,6 +301,9 @@
       }
 
       if (actor.isPlayer && actor.jobId && actor.jobId !== "auto") {
+        if (actor.intent !== "wealth" && !actor.jobSlotId && !actor.factionId && LS.Industry && LS.Industry.tryAutoApplyLocalStaff) {
+          if (LS.Industry.tryAutoApplyLocalStaff(actor)) return;
+        }
         if (t.hasMarket || t.id === "water") {
           this.runWealthWork(actor, hereNpcs, prefix, false, mult);
           return;
@@ -715,7 +718,7 @@
         }
       }
 
-      if ((!actor.isPlayer || actor.jobId === "auto") && !actor.factionId && !actor.jobSlotId &&
+      if ((!actor.isPlayer || actor.intent !== "wealth" || actor.jobId === "auto") && !actor.factionId && !actor.jobSlotId &&
           !(actor.estates && actor.estates.length) && !isCaravan && totalW < 6500 && LS.Industry && LS.Industry.tryAutoApplyLocalStaff) {
         var sProfU = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { orderBias: 1 };
         if (Math.random() < LS.State.clamp(0.28 * sProfU.orderBias, 0.08, 0.55)) {
@@ -728,8 +731,9 @@
       var hasMainMatchWeapon = !!(curWMeta && actor.weaponId !== "w_dagger" && LS.Data.getWeaponSkillMatchRatio(curWMeta, pool.main) >= 0.99);
       var smithCtx = (this.Economy && this.Economy.getLocalSmithContext) ? this.Economy.getLocalSmithContext(actor) : { shelfDuanzao: 25 };
 
-      // 第一段：手里还没有对口兵器时，攒满 900 文即优先在铁匠铺配一把百文级九~八品对口入门兵刃（白蜡棍/粗铁剑/护腕/短弓等）
-      if (!hasMainMatchWeapon && !isCaravan && totalW >= 900) {
+      // 第一段：手里还没有对口兵器时，攒满 900 文即优先在铁匠铺配一把百文级九~八品对口入门兵刃（粗钢腰刀/白蜡棍/粗铁剑/护腕/短弓等；身家丰厚的行商亦配一把防身）
+      var canBuyStarter = !hasMainMatchWeapon && ((!isCaravan && totalW >= 900) || (isCaravan && actor.weaponId === "w_dagger" && totalW >= 6500));
+      if (canBuyStarter) {
         var starterCands = LS.Data.WEAPONS.filter(function (w) {
           if (w.smithySold === false || w.id === "w_dagger" || (w.reqDuanzao || 0) > smithCtx.shelfDuanzao) return false;
           if (LS.Data.getWeaponSkillMatchRatio(w, pool.main) < 0.99) return false;

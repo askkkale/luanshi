@@ -629,12 +629,22 @@
         }
         LS.State.addLog("combat", msg, checkTag);
       } else if (playerWatching) {
-        var watchMsg = isCapture
-          ? ("【同格目击】街角突发拿人风波：【" + attacker.name + "】（" + capLabel + "）出手擒拿【" + defender.name + "】，最终【" + winner.name + "】以「" + wSkill.name + "」" + (win ? "将其制伏拿下。" : "拒捕震退对方。"))
-          : ("【同格目击】" + (lethal ? "街角突发血斗！" : "不远处有人切磋过招：") +
-             "【" + attacker.name + "】与【" + defender.name + "】交手，最终【" + winner.name + "】以「" + wSkill.name + "」" + tierLabel +
-             (willDieNow ? ("，【" + loser.name + "】竟当场横死！") : ("，伤及对方" + hitRes.part.name + "。")));
-        LS.State.addLog("combat", watchMsg);
+        // v2.1.4_1 降噪：无关路人之间的普通无死伤切磋不再刷入玩家日志流（仅保留当街缉捕、生死血斗/命案、或玩家同道/至亲名分参与的交手）
+        var pRef = sCur.player;
+        var isCloseToPlayer = function (npc) {
+          if (!npc || !pRef) return false;
+          if (npc.partyLeaderId === pRef.id || pRef.partyLeaderId === npc.id) return true;
+          var rl = pRef.relLedger && pRef.relLedger[npc.id];
+          return !!(rl && /义亲|结义|伴侣|师徒|亲子|义子|义父|生父|生母/.test(rl.title || ""));
+        };
+        if (isCapture || lethal || willDieNow || isCloseToPlayer(attacker) || isCloseToPlayer(defender)) {
+          var watchMsg = isCapture
+            ? ("【同格目击】街角突发拿人风波：【" + attacker.name + "】（" + capLabel + "）出手擒拿【" + defender.name + "】，最终【" + winner.name + "】以「" + wSkill.name + "」" + (win ? "将其制伏拿下。" : "拒捕震退对方。"))
+            : ("【同格目击】" + (lethal ? "街角突发血斗！" : "同道故交切磋：") +
+               "【" + attacker.name + "】与【" + defender.name + "】交手，最终【" + winner.name + "】以「" + wSkill.name + "」" + tierLabel +
+               (willDieNow ? ("，【" + loser.name + "】竟当场横死！") : ("，伤及对方" + hitRes.part.name + "。")));
+          LS.State.addLog("combat", watchMsg);
+        }
       }
 
       if (hitRes.fatalPending && loser.alive) {

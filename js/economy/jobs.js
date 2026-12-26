@@ -126,7 +126,8 @@
       }
 
       var avail = this.getAvailableJobs(actor);
-      var rawJobId = forcedPrefix ? "auto" : (actor.jobId || "auto");
+      var hasExplicitPlayerJob = !!(actor.isPlayer && actor.jobId && actor.jobId !== "auto");
+      var rawJobId = hasExplicitPlayerJob ? actor.jobId : (forcedPrefix ? "auto" : (actor.jobId || "auto"));
       var chosenId = rawJobId === "auto_merchant" ? "merchant_run" : rawJobId;
       var matched = avail.filter(function (x) { return x.meta.id === chosenId && x.enabled; })[0];
       if (!matched || chosenId === "auto") {

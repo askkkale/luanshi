@@ -119,6 +119,7 @@
     WEAPONS: [
       // --- 九～八品（市井凡铁粗器，无锻造门槛，穷侠客起步配齐对口家伙） ---
       { id: "w_dagger", name: "粗铁短刃", skill: "daofa", power: 4, price: 240, grade: 9, tier: 0, reqDuanzao: 0, smithySold: true, style: "sharp", desc: "九品凡铁·市井防身铁刃，轻便但易卷口" },
+      { id: "w_coarse_blade", name: "粗钢腰刀", skill: "daofa", power: 7, price: 460, grade: 8, tier: 0, reqDuanzao: 0, smithySold: true, style: "sharp", desc: "八品凡铁·厚背窄刃腰刀，寒门刀客起步趁手兵刃" },
       { id: "w_coarse_sword", name: "粗铁佩剑", skill: "jianfa", power: 6, price: 450, grade: 9, tier: 0, reqDuanzao: 0, smithySold: true, style: "sharp", desc: "九品凡铁·寒门剑客起步佩剑，胜在对路趁手" },
       { id: "w_wax_staff", name: "白蜡齐眉棍", skill: "changbing", power: 7, price: 460, grade: 8, tier: 0, reqDuanzao: 0, smithySold: true, style: "blunt", desc: "八品木铁·坚韧白蜡长棍，武僧与枪棒散人起步良器" },
       { id: "w_iron_mace", name: "熟铁骨朵", skill: "zhongbing", power: 7, price: 550, grade: 8, tier: 0, reqDuanzao: 0, smithySold: true, style: "blunt", desc: "八品凡铁·蒜头铁骨朵，沉实破甲，重兵初学趁手家伙" },
