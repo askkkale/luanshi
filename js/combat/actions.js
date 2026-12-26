@@ -797,7 +797,9 @@
       var score = rel.favor + actor.skills.koucai.lv * 0.4 + actor.fame * 0.2 - rel.hatred;
       var chk = LS.Events.rollCheck(actor, Math.round(score), 46, "招揽入幕");
       if (chk.ok && fac) {
-        LS.World.joinFaction(target, fac.id);
+        if (!LS.World.joinFaction(target, fac.id, { invitedByElder: actor.rankLv >= 3 })) {
+          return false;
+        }
         var pCapR = (LS.World && LS.World.calcFactionPowerCap) ? LS.World.calcFactionPowerCap(fac) : 600;
         if (fac.power < pCapR) fac.power = Math.min(pCapR, fac.power + 4);
         actor.merit += 15;

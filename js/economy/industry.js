@@ -151,7 +151,9 @@
             ownerName: "官府牙行",
             managerId: null,
             staffIds: [],
+            apprenticeIds: [],
             maxStaff: tMeta.maxStaff || 2,
+            maxApprentices: tMeta.maxApprentices || 3,
             deedPriceTaels: tpl.deedPriceTaels || tMeta.deedPriceTaels,
             baseDailyWen: tpl.baseDailyWen || tMeta.baseDailyWen,
             inAuction: false,
@@ -164,7 +166,9 @@
           cur.x = tpl.x;
           cur.y = tpl.y;
           cur.maxStaff = cur.maxStaff || tMeta.maxStaff || 2;
+          cur.maxApprentices = cur.maxApprentices || tMeta.maxApprentices || 3;
           if (!Array.isArray(cur.staffIds)) cur.staffIds = [];
+          if (!Array.isArray(cur.apprenticeIds)) cur.apprenticeIds = [];
           if (!cur.stock) cur.stock = {};
         }
         built.push(cur);
@@ -268,7 +272,7 @@
           ind.ownerName = ind.inAuction ? "官府罚没待拍" : "官府牙行";
         }
 
-        // v2.1.3 现役门派/官府人员（!st.factionId 除外）不得兼职私人铺面雇工（个人东家红契保留）
+        // v2.1.4_2 现役门派/官府人员不得兼职私人铺面雇工，同步对账正式席 staffIds 与小工席 apprenticeIds
         var cleanStaff = [];
         (ind.staffIds || []).forEach(function (sid) {
           var st = actorMap[sid];
@@ -279,6 +283,17 @@
           }
         });
         ind.staffIds = cleanStaff;
+
+        var cleanApps = [];
+        (ind.apprenticeIds || []).forEach(function (aid) {
+          var ap = actorMap[aid];
+          if (ap && ap.alive && !ap.factionId && ap.id !== ind.ownerId && cleanApps.indexOf(aid) === -1 && !validStaffSlot[aid]) {
+            cleanApps.push(aid);
+            validStaffSlot[aid] = ind.id;
+            ap.jobSlotId = ind.id;
+          }
+        });
+        ind.apprenticeIds = cleanApps;
       });
 
       allActors.forEach(function (a) {
@@ -357,7 +372,12 @@
         var st = LS.State.findActor(sid);
         if (st && st.alive && !st.prison && st.x === ind.x && st.y === ind.y && st.z === 0) onSiteStaff++;
       });
-      var staffBoost = 1 + onSiteStaff * 0.08;
+      var onSiteApp = 0;
+      (ind.apprenticeIds || []).forEach(function (aid) {
+        var ap = LS.State.findActor(aid);
+        if (ap && ap.alive && !ap.prison && ap.x === ind.x && ap.y === ind.y && ap.z === 0) onSiteApp++;
+      });
+      var staffBoost = 1 + onSiteStaff * 0.08 + onSiteApp * 0.03;
 
       var gross = Math.round((ind.baseDailyWen || tMeta.baseDailyWen) * prosperity * disMult * staffBoost);
       var gov = LS.State.getFaction("gov_luozhou");
@@ -374,14 +394,59 @@
       };
     },
 
+    getActorStaffTier: function (actor, ind) {
+      if (!actor || !ind) return "";
+      if (Array.isArray(ind.staffIds) && ind.staffIds.indexOf(actor.id) !== -1) return "formal";
+      if (Array.isArray(ind.apprenticeIds) && ind.apprenticeIds.indexOf(actor.id) !== -1) return "apprentice";
+      return "";
+    },
+
+    getActorJobRoleTitle: function (actor) {
+      if (!actor || !actor.jobSlotId) return "";
+      var ind = this.getIndustryById(actor.jobSlotId);
+      if (!ind) return "";
+      var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
+      var tier = this.getActorStaffTier(actor, ind);
+      return tier === "apprentice" ? (tMeta.apprenticeRole || "铺面小工") : (tMeta.staffRole || "铺面把式");
+    },
+
+    calcApprenticeDailyWage: function (ind, actor) {
+      var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
+      var base = tMeta.apprenticeWageWen || 34;
+      var skId = tMeta.apprenticeSkill || "zaxue";
+      var skLv = (actor && actor.skills && actor.skills[skId]) ? actor.skills[skId].lv : 0;
+      var bonus = Math.min(9, Math.floor(skLv / 5));
+      var dis = LS.World.getDisasterAt(ind.x, ind.y);
+      var disMult = (dis && tMeta.boomDis && tMeta.boomDis.indexOf(dis.id) !== -1) ? 1.15 : 1.0;
+      return Math.round((base + bonus) * disMult);
+    },
+
     calcStaffDailyWage: function (ind, actor) {
+      var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
+      if (this.getActorStaffTier(actor, ind) === "apprentice") {
+        return this.calcApprenticeDailyWage(ind, actor);
+      }
+      var base = tMeta.staffWageWen || 58;
+      var bonus = 0;
+      if (tMeta.staffSkill === "combat") {
+        var pwr = LS.Combat ? LS.Combat.calcPower(actor) : 42;
+        bonus = Math.min(28, Math.max(0, Math.round((pwr - 42) * 0.35)));
+      } else if (actor.skills && actor.skills[tMeta.staffSkill]) {
+        bonus = Math.min(32, Math.max(0, Math.round((actor.skills[tMeta.staffSkill].lv - (tMeta.staffMinLv || 20)) * 0.4)));
+      }
+      var dis = LS.World.getDisasterAt(ind.x, ind.y);
+      var disMult = (dis && tMeta.boomDis && tMeta.boomDis.indexOf(dis.id) !== -1) ? 1.25 : 1.0;
+      return Math.round((base + bonus) * disMult);
+    },
+
+    calcFormalDailyWageEst: function (ind, actor) {
       var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
       var base = tMeta.staffWageWen || 58;
       var bonus = 0;
       if (tMeta.staffSkill === "combat") {
-        var pwr = LS.Combat ? LS.Combat.calcPower(actor) : 36;
-        bonus = Math.min(28, Math.max(0, Math.round((pwr - 36) * 0.35)));
-      } else if (actor.skills && actor.skills[tMeta.staffSkill]) {
+        var pwr = LS.Combat ? LS.Combat.calcPower(actor) : 42;
+        bonus = Math.min(28, Math.max(0, Math.round((pwr - 42) * 0.35)));
+      } else if (actor && actor.skills && actor.skills[tMeta.staffSkill]) {
         bonus = Math.min(32, Math.max(0, Math.round((actor.skills[tMeta.staffSkill].lv - (tMeta.staffMinLv || 20)) * 0.4)));
       }
       var dis = LS.World.getDisasterAt(ind.x, ind.y);
@@ -501,24 +566,94 @@
           }
         });
         ind.staffIds = keptStaff;
+
+        var keptApps = [];
+        (ind.apprenticeIds || []).forEach(function (aid) {
+          var ap = LS.State.findActor(aid);
+          if (!ap || !ap.alive || ap.id === ind.ownerId || ap.factionId) {
+            if (ap && ap.jobSlotId === ind.id) ap.jobSlotId = null;
+            return;
+          }
+          if (ap.prison || (ap.bounty || 0) >= 12) {
+            ap.jobSlotId = null;
+            if (ap.isPlayer) {
+              LS.State.addLog("combat", "【铺面解雇】因你身陷官司刑名，【" + ind.name + "】掌柜已将你的「" + (tMeta.apprenticeRole || "小工") + "」差事辞退。");
+            }
+            return;
+          }
+          if (ap.x === ind.x && ap.y === ind.y && ap.z === 0 && !ap.travel) {
+            ap.jobAbsentDays = 0;
+            var aWage = self.calcApprenticeDailyWage(ind, ap);
+            LS.State.addWen(ap, aWage);
+            ap._todayJobSlotWen = (ap._todayJobSlotWen || 0) + aWage;
+            var appSk = tMeta.apprenticeSkill || "zaxue";
+            LS.State.gainSkillExp(ap, appSk, ap.isPlayer ? 22 : 16);
+
+            // 学徒技艺或战力达标且本铺正式席位有空缺时，当场自动转正升任正式把式/护院
+            var canPromoteFormal = ind.staffIds.length < (ind.maxStaff || 2);
+            if (canPromoteFormal) {
+              if (tMeta.staffSkill === "combat") {
+                canPromoteFormal = (LS.Combat ? LS.Combat.calcPower(ap) : 0) >= (tMeta.staffMinPower || 42);
+              } else {
+                canPromoteFormal = ((ap.skills && ap.skills[tMeta.staffSkill]) ? ap.skills[tMeta.staffSkill].lv : 0) >= (tMeta.staffMinLv || 20);
+              }
+            }
+            if (canPromoteFormal) {
+              ind.staffIds.push(aid);
+              LS.State.recordLife(ap, "于" + ind.cityName + "【" + ind.name + "】历练成材，由「" + tMeta.apprenticeRole + "」转正升任「" + tMeta.staffRole + "」", { discipline: 2 }, false);
+              if (ap.isPlayer) {
+                LS.State.addLog("important", "【学成转正】你在【" + ind.name + "】勤谨帮工、技艺达标，获掌柜提拔由「" + tMeta.apprenticeRole + "」正式升任高薪「" + tMeta.staffRole + "」！");
+              }
+            } else {
+              keptApps.push(aid);
+            }
+          } else {
+            ap.jobAbsentDays = (ap.jobAbsentDays || 0) + 1;
+            if (ap.jobAbsentDays > 15) {
+              ap.jobSlotId = null;
+              ap.jobAbsentDays = 0;
+              if (ap.isPlayer) {
+                LS.State.addLog("normal", "【小工除名】你离城旷工逾十五日，【" + ind.name + "】已另招他人顶替「" + (tMeta.apprenticeRole || "小工") + "」一职。");
+              }
+            } else {
+              keptApps.push(aid);
+            }
+          }
+        });
+        ind.apprenticeIds = keptApps;
       });
     },
 
-    checkStaffEligibility: function (actor, ind) {
+    checkApprenticeEligibility: function (actor, ind) {
       if (!actor || !actor.alive || !ind) return { ok: false, reason: "铺面不存在" };
+      if (LS.State.isChild(actor)) return { ok: false, reason: "年未及冠" };
       if (actor.factionId) return { ok: false, reason: "已有宗门或官职在身，不便受雇私人字号" };
       if (actor.prison || (actor.cangueDays || 0) > 0) return { ok: false, reason: "戴罪受刑之身" };
       if ((actor.bounty || 0) >= 3) return { ok: false, reason: "海捕通缉在身，铺面不敢收留" };
       if (Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1) return { ok: false, reason: "面上刺有罪印，正经字号拒聘" };
       if (ind.ownerId === actor.id) return { ok: false, reason: "你已是本铺东家" };
-      if ((ind.staffIds || []).indexOf(actor.id) !== -1) return { ok: false, reason: "已在此受聘挂职" };
-      if ((ind.staffIds || []).length >= (ind.maxStaff || 2)) return { ok: false, reason: "挂职席位已满" };
+      if ((ind.staffIds || []).indexOf(actor.id) !== -1) return { ok: false, reason: "已是本铺正式把式" };
+      if ((ind.apprenticeIds || []).indexOf(actor.id) !== -1) return { ok: false, reason: "已在此当小工/学徒" };
+      if ((ind.apprenticeIds || []).length >= (ind.maxApprentices || 3)) return { ok: false, reason: "小工/学徒席已满" };
+      return { ok: true, reason: "" };
+    },
+
+    checkStaffEligibility: function (actor, ind) {
+      if (!actor || !actor.alive || !ind) return { ok: false, reason: "铺面不存在" };
+      if (LS.State.isChild(actor)) return { ok: false, reason: "年未及冠" };
+      if (actor.factionId) return { ok: false, reason: "已有宗门或官职在身，不便受雇私人字号" };
+      if (actor.prison || (actor.cangueDays || 0) > 0) return { ok: false, reason: "戴罪受刑之身" };
+      if ((actor.bounty || 0) >= 3) return { ok: false, reason: "海捕通缉在身，铺面不敢收留" };
+      if (Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1) return { ok: false, reason: "面上刺有罪印，正经字号拒聘" };
+      if (ind.ownerId === actor.id) return { ok: false, reason: "你已是本铺东家" };
+      if ((ind.staffIds || []).indexOf(actor.id) !== -1) return { ok: false, reason: "已在此受聘正式席" };
+      if ((ind.staffIds || []).length >= (ind.maxStaff || 2)) return { ok: false, reason: "正式席位已满" };
 
       var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
       if (tMeta.staffSkill === "combat") {
         var pwr = LS.Combat ? LS.Combat.calcPower(actor) : 0;
-        if (pwr < (tMeta.staffMinPower || 36)) {
-          return { ok: false, reason: "需综合战力≥" + (tMeta.staffMinPower || 36) };
+        if (pwr < (tMeta.staffMinPower || 42)) {
+          return { ok: false, reason: "需综合战力≥" + (tMeta.staffMinPower || 42) };
         }
       } else {
         var lv = (actor.skills && actor.skills[tMeta.staffSkill]) ? actor.skills[tMeta.staffSkill].lv : 0;
@@ -529,14 +664,15 @@
       return { ok: true, reason: "" };
     },
 
-    applyStaff: function (actor, indId) {
+    applyStaff: function (actor, indId, asApprentice) {
       var ind = this.getIndustryById(indId);
       if (!actor || !ind) return false;
       if (actor.x !== ind.x || actor.y !== ind.y || actor.z !== 0) {
         if (actor.isPlayer) LS.State.addLog("normal", "须亲赴 (" + ind.x + "," + ind.y + ",0) " + ind.cityName + " 方可登门应聘。");
         return false;
       }
-      var chk = this.checkStaffEligibility(actor, ind);
+      var wantApp = !!asApprentice;
+      var chk = wantApp ? this.checkApprenticeEligibility(actor, ind) : this.checkStaffEligibility(actor, ind);
       if (!chk.ok) {
         if (actor.isPlayer) LS.State.addLog("normal", "【应聘未果】【" + ind.name + "】掌柜拱手婉拒：" + chk.reason + "。");
         return false;
@@ -544,10 +680,26 @@
       if (actor.jobSlotId) {
         this.resignStaff(actor, true);
       }
+      var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
+      if (wantApp) {
+        if (!Array.isArray(ind.apprenticeIds)) ind.apprenticeIds = [];
+        ind.apprenticeIds.push(actor.id);
+        actor.jobSlotId = ind.id;
+        actor.jobAbsentDays = 0;
+        var aWage = this.calcApprenticeDailyWage(ind, actor);
+        LS.State.recordLife(actor, "入" + ind.cityName + "【" + ind.name + "】充任「" + tMeta.apprenticeRole + "」学艺谋生", null, false);
+        if (actor.isPlayer) {
+          LS.State.addLog(
+            "important",
+            "【入铺帮工】你受雇为【" + ind.name + "】的「" + tMeta.apprenticeRole +
+            "」（零门槛稳拿日例约 " + LS.State.fmtWen(aWage) + " 糊口，每晚固定习练「" + LS.Data.getSkillName(tMeta.apprenticeSkill) + "」技艺，达标且有空缺时可自动转正为高薪「" + tMeta.staffRole + "」）！"
+          );
+        }
+        return true;
+      }
       ind.staffIds.push(actor.id);
       actor.jobSlotId = ind.id;
       actor.jobAbsentDays = 0;
-      var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
       var wage = this.calcStaffDailyWage(ind, actor);
       LS.State.recordLife(actor, "受聘于" + ind.cityName + "【" + ind.name + "】任「" + tMeta.staffRole + "」", { discipline: 2 }, false);
       if (actor.isPlayer) {
@@ -564,14 +716,19 @@
       if (!actor || !actor.jobSlotId) return false;
       var ind = this.getIndustryById(actor.jobSlotId);
       var oldName = ind ? ind.name : "原铺面";
+      var oldRole = this.getActorJobRoleTitle(actor) || "挂职差事";
       if (ind && Array.isArray(ind.staffIds)) {
         var idx = ind.staffIds.indexOf(actor.id);
         if (idx !== -1) ind.staffIds.splice(idx, 1);
       }
+      if (ind && Array.isArray(ind.apprenticeIds)) {
+        var aIdx = ind.apprenticeIds.indexOf(actor.id);
+        if (aIdx !== -1) ind.apprenticeIds.splice(aIdx, 1);
+      }
       actor.jobSlotId = null;
       actor.jobAbsentDays = 0;
       if (actor.isPlayer && !silent) {
-        LS.State.addLog("normal", "【辞去挂职】你向【" + oldName + "】辞去挂职差事，恢复全天自由修行之身。");
+        LS.State.addLog("normal", "【辞去差事】你向【" + oldName + "】辞去「" + oldRole + "」，恢复全天自由修行之身。");
       }
       return true;
     },
@@ -737,15 +894,24 @@
       var self = this;
       var pool = [];
       localInds.forEach(function (ind) {
-        var chk = self.checkStaffEligibility(actor, ind);
-        if (!chk.ok) return;
-        var wage = self.calcStaffDailyWage(ind, actor);
-        var ownerBoost = ind.ownerId ? 1.45 : 0.85;
-        pool.push({ ind: ind, w: wage * ownerBoost });
+        var chkF = self.checkStaffEligibility(actor, ind);
+        if (chkF.ok) {
+          var wage = self.calcFormalDailyWageEst(ind, actor);
+          var ownerBoost = ind.ownerId ? 1.45 : 0.90;
+          pool.push({ ind: ind, asApp: false, w: wage * ownerBoost * 1.4 });
+          return;
+        }
+        var chkA = self.checkApprenticeEligibility(actor, ind);
+        if (chkA.ok) {
+          var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
+          var appWage = self.calcApprenticeDailyWage(ind, actor);
+          var skFit = (actor.skills && actor.skills[tMeta.apprenticeSkill] && actor.skills[tMeta.apprenticeSkill].apt >= 60) ? 1.35 : 1.0;
+          pool.push({ ind: ind, asApp: true, w: appWage * skFit * (ind.ownerId ? 1.2 : 0.85) });
+        }
       });
       if (!pool.length) return false;
       var picked = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(pool) : pool[0];
-      return picked && picked.ind ? this.applyStaff(actor, picked.ind.id) : false;
+      return picked && picked.ind ? this.applyStaff(actor, picked.ind.id, picked.asApp) : false;
     },
 
     tryNpcBuyVacantDeed: function (actor) {
@@ -788,8 +954,12 @@
     },
     getSlot: function (id) { return this.getIndustryById(id); },
     getSlotsAt: function (x, y) { return this.getIndustriesAt(x, y); },
-    applyStaffJob: function (actor, id) { return this.applyStaff(actor, id); },
+    applyStaffJob: function (actor, id, asApp) { return this.applyStaff(actor, id, asApp); },
     resignStaffJob: function (actor, silent) { return this.resignStaff(actor, silent); },
-    getActiveStaffTrainMult: function (actor) { return this.isWorkingRetainerToday(actor) ? 0.78 : 1.0; }
+    getActiveStaffTrainMult: function (actor) {
+      if (!this.isWorkingRetainerToday(actor)) return 1.0;
+      var ind = this.getIndustryById(actor.jobSlotId);
+      return this.getActorStaffTier(actor, ind) === "apprentice" ? 0.75 : 0.78;
+    }
   });
 })(window.LS = window.LS || {});

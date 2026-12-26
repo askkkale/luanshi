@@ -286,7 +286,7 @@
             furnaceTitle = "自家【" + sm.name + "】百炼大炉";
             break;
           }
-          if (actor.jobSlotId === sm.id) {
+          if (actor.jobSlotId === sm.id && Array.isArray(sm.staffIds) && sm.staffIds.indexOf(actor.id) !== -1) {
             ownBigFurnace = true;
             furnaceTitle = "在职【" + sm.name + "】官炉";
             break;

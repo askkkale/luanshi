@@ -501,7 +501,7 @@
       LS.State.addLog("world", "【势力更迭】" + reasonStr + "，【" + winner.name + "】凭实力与威望接掌【" + fac.name + "】，位登" + winner.rank + "！");
     },
 
-    getRankSlotInfo: function (fac, lv) {
+      getRankSlotInfo: function (fac, lv) {
       var s = LS.State.current;
       var capTable = fac.line === "court" ? LS.Data.RANK_CAPS.court : (fac.isHQ ? LS.Data.RANK_CAPS.hq : LS.Data.RANK_CAPS.branch);
       var cap = capTable[lv] !== undefined ? capTable[lv] : 99;
@@ -509,10 +509,60 @@
       if (s) {
         var all = [s.player].concat(s.npcs);
         all.forEach(function (a) {
-          if (a && a.alive && a.factionId === fac.id && a.rankLv === lv && !a.isInspector) holders.push(a);
+          if (!a || !a.alive || a.factionId !== fac.id || a.rankLv !== lv || a.isInspector) return;
+          if (lv === 0 && LS.State.isChild(a)) return;
+          holders.push(a);
         });
       }
       return { cap: cap, holders: holders };
+    },
+
+    getFactionEntryReqDesc: function (fac) {
+      if (!fac) return "";
+      if (fac.id === "gov_luozhou" || fac.line === "court") return "战力≥48 或 长兵/弓弩/统御≥20";
+      if (fac.id === "sect_shaolin") return "男身 · 拳掌/长兵/护体/内功≥20 或 根骨+定力≥115";
+      if (fac.id === "sect_wudang") return "剑法/拳掌/内功≥20 或 悟性+定力≥115";
+      if (fac.id === "sect_zhujian") return "剑法/刀法/重兵≥20 或 锻造≥16";
+      if (fac.id === "sect_baihua") return "医术/毒术≥16 或 指爪/暗器≥20";
+      if (fac.id === "sect_jieqing") return "轻功/暗器/剑法≥20";
+      if (fac.id === "sect_xuehou") return "战力≥50 或 刀法/腿脚≥22 或 恶名≥20";
+      var cs = (fac.coreSkills && fac.coreSkills[0]) ? LS.Data.getSkillName(fac.coreSkills[0]) : "武艺";
+      return "战力≥45 或 " + cs + "≥20";
+    },
+
+    checkFactionSkillThreshold: function (actor, fac) {
+      if (!actor || !fac) return false;
+      if (LS.State.isChild(actor)) {
+        return ((actor.attrs.bon || 30) + (actor.attrs.int || 30)) >= 115;
+      }
+      var sk = actor.skills || {};
+      var pwr = LS.Combat ? LS.Combat.calcPower(actor) : 30;
+      var lv = function (id) { return (sk[id] && sk[id].lv) || 0; };
+      if (fac.id === "gov_luozhou" || fac.line === "court") {
+        return pwr >= 48 || lv("changbing") >= 20 || lv("gongnu") >= 20 || lv("tongyu") >= 20;
+      }
+      if (fac.id === "sect_shaolin") {
+        return lv("quanzhang") >= 20 || lv("changbing") >= 20 || lv("huti") >= 20 || lv("neigong") >= 20 ||
+          ((actor.attrs.bon || 30) + (actor.attrs.wil || 30) >= 115);
+      }
+      if (fac.id === "sect_wudang") {
+        return lv("jianfa") >= 20 || lv("quanzhang") >= 20 || lv("neigong") >= 20 ||
+          ((actor.attrs.int || 30) + (actor.attrs.wil || 30) >= 115);
+      }
+      if (fac.id === "sect_zhujian") {
+        return lv("jianfa") >= 20 || lv("daofa") >= 20 || lv("zhongbing") >= 20 || lv("duanzao") >= 16;
+      }
+      if (fac.id === "sect_baihua") {
+        return lv("yishu") >= 16 || lv("dushu") >= 16 || lv("zhizhua") >= 20 || lv("anqi") >= 20;
+      }
+      if (fac.id === "sect_jieqing") {
+        return lv("qinggong") >= 20 || lv("anqi") >= 20 || lv("jianfa") >= 20;
+      }
+      if (fac.id === "sect_xuehou") {
+        return pwr >= 50 || lv("daofa") >= 22 || lv("tuijiao") >= 22 || (actor.infamy || 0) >= 20;
+      }
+      var mainCore = (fac.coreSkills && fac.coreSkills[0]) || "quanzhang";
+      return pwr >= 45 || lv(mainCore) >= 20;
     },
 
     // v2.1.3 巡察长老生成校准：过滤违和出身、校准心性、补齐本门高阶武艺造诣与对口名兵轻甲
@@ -709,6 +759,30 @@
           fac.power = Math.max(pCap, fac.power - retire);
         }
 
+        // v2.1.4_2 旧档超编具名外门/白役月度温和轮换裁汰（平滑消解旧档洛州镇守府 58 人超编拥堵，不伤玩家与同道）
+        var slot0M = this.getRankSlotInfo(fac, 0);
+        if (slot0M.holders.length > slot0M.cap + 2) {
+          var trimCands = slot0M.holders.filter(function (h) {
+            return !h.isPlayer && !h.partyLeaderId && !(h.partyMembers && h.partyMembers.length) && !h.prison;
+          });
+          trimCands.sort(function (a, b) {
+            return ((a.contrib || 0) + LS.Combat.calcPower(a)) - ((b.contrib || 0) + LS.Combat.calcPower(b));
+          });
+          var trimCnt = Math.min(3, slot0M.holders.length - slot0M.cap, trimCands.length);
+          for (var ti = 0; ti < trimCnt; ti++) {
+            var tr = trimCands[ti];
+            var wasSlT = fac.id === "sect_shaolin";
+            tr.factionId = null;
+            tr.rankLv = -1;
+            tr.rank = "散人";
+            tr.consecutiveNoDutyMonths = 0;
+            if (wasSlT && LS.State.returnMonkToSecular) LS.State.returnMonkToSecular(tr, true);
+            if (LS.State.deriveOccupationId) tr.occupationId = LS.State.deriveOccupationId(tr);
+            fac.basePop = Math.min(1800, (fac.basePop || 200) + 1);
+            if (s.auditStats) s.auditStats.peacefulLeftSect = (s.auditStats.peacefulLeftSect || 0) + 1;
+          }
+        }
+
         var upkeepWen = Math.round(fac.power * (fac.line === "court" ? 45 : 28));
         var netWen = inflowWen - upkeepWen;
         var curPoolWen = LS.State.getFactionTotalWen(fac);
@@ -793,12 +867,13 @@
     },
 
     // =========================================================================
-    // 玩家与 NPC 拜入势力（v2.1.3 自动辞去私人铺面受聘挂职、清空旧外州游侠头衔，保留东家红契）
+    // 玩家与 NPC 拜入势力（v2.1.4_2 增设各派入门校考硬门槛、Lv0 具名定员上限与满编演武夺额）
     // =========================================================================
-    joinFaction: function (actor, factionId) {
+    joinFaction: function (actor, factionId, opts) {
       var fac = LS.State.getFaction(factionId);
       if (!actor || !fac) return false;
       if (actor.factionId === fac.id) return false;
+      var invitedByElder = !!(opts && opts.invitedByElder);
 
       if (fac.maleOnly && actor.gender === "女") {
         if (actor.isPlayer) LS.State.addLog("normal", "【门规婉拒】【" + fac.name + "】乃佛门清净僧院，历来仅收男弟子剃度，恕难录用女施主。");
@@ -830,6 +905,57 @@
         if ((actor.infamy || 0) >= 45) {
           if (actor.isPlayer) LS.State.addLog("normal", "【恶名拒录】你江湖恶名过盛（恶名 " + actor.infamy + " ≥ 45），【" + fac.name + "】爱惜清誉不予收录。");
           return false;
+        }
+      }
+
+      if (!invitedByElder && !this.checkFactionSkillThreshold(actor, fac)) {
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", "【校考未过】【" + fac.name + "】考校执事摇头道：「本门不收毫无根基之辈（入门需：" + this.getFactionEntryReqDesc(fac) + "，或获本门堂主以上高层特许引荐）。」");
+        }
+        return false;
+      }
+
+      var s = LS.State.current;
+      var slot0 = this.getRankSlotInfo(fac, 0);
+      if (!LS.State.isChild(actor) && slot0.holders.length >= slot0.cap && !invitedByElder) {
+        var replaceable = slot0.holders.filter(function (h) {
+          return h && h.alive && !h.isPlayer && !h.prison && !h.partyLeaderId && (h.promoteCdTick || 0) <= (s ? s.tick : 0);
+        });
+        if (!replaceable.length || (s && (actor.promoteCdTick || 0) > s.tick)) {
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", "【满编停招】【" + fac.name + "】当前在册「" + LS.Data.getRankTitle(fac, 0) + "」编制已满（" + slot0.holders.length + "/" + slot0.cap + "人），近期暂不扩招。");
+          }
+          return false;
+        }
+        replaceable.sort(function (a, b) { return LS.Combat.calcPower(a) - LS.Combat.calcPower(b); });
+        var weakest0 = replaceable[0];
+        var myPwr0 = LS.Combat.calcPower(actor);
+        var needPwr0 = Math.ceil(LS.Combat.calcPower(weakest0) * 1.15);
+        if (myPwr0 < needPwr0) {
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", "【满编停招】【" + fac.name + "】在册「" + LS.Data.getRankTitle(fac, 0) + "」已满编（" + slot0.holders.length + "/" + slot0.cap + "人）；欲校场夺额顶替末席【" + weakest0.name + "】，须战力 ≥ " + needPwr0 + "（当前 " + myPwr0 + "）。");
+          }
+          return false;
+        }
+        if (!actor.isPlayer && Math.random() >= 0.22) return false;
+        if (s) actor.promoteCdTick = s.tick + 20;
+        var trialRes = LS.Combat.resolveDuel(actor, weakest0, false, !actor.isPlayer && !weakest0.isPlayer, { skipDefenderCheck: true });
+        if (!trialRes.win || !actor.alive) {
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", "【夺额失利】你在【" + fac.name + "】入门夺额较艺中未能胜过守席【" + weakest0.name + "】，暂未获录用。");
+          }
+          return false;
+        }
+        if (weakest0.alive) {
+          var wasSl0 = fac.id === "sect_shaolin";
+          weakest0.factionId = null;
+          weakest0.rankLv = -1;
+          weakest0.rank = "散人";
+          weakest0.consecutiveNoDutyMonths = 0;
+          if (wasSl0 && LS.State.returnMonkToSecular) LS.State.returnMonkToSecular(weakest0, false);
+          if (LS.State.deriveOccupationId) weakest0.occupationId = LS.State.deriveOccupationId(weakest0);
+          fac.basePop = Math.min(1800, (fac.basePop || 200) + 1);
+          LS.State.recordLife(weakest0, "于【" + fac.name + "】满编校考中败于新锐【" + actor.name + "】，退回外院复归散人", null, false);
         }
       }
 

@@ -257,10 +257,10 @@
       } else if (urg.type === "faction_invite") {
         var fac = LS.State.getFaction(urg.factionId);
         if (optIdx === 0 && fac) {
-          if (LS.World.joinFaction(p, fac.id)) {
+          if (LS.World.joinFaction(p, fac.id, { invitedByElder: true })) {
             LS.State.addWen(p, 2000);
             p.merit += 20;
-            LS.State.addLog("important", prefix + "你应允招揽加入【" + fac.name + "】，获安家费 2 两与初功 20 点。");
+            LS.State.addLog("important", prefix + "你应允招揽特许拜入【" + fac.name + "】，获安家费 2 两与初功 20 点。");
           }
         } else {
           LS.State.recordLife(p, "婉拒【" + (fac ? fac.name : "大派") + "】招揽，坚守自在之身", { explore: 3, social: -2 }, false);

@@ -340,11 +340,12 @@
         var laborMarginM = LS.State.clamp(estLaborNet / 14, 0.36, 1.35);
         if (!actor.jobSlotId && !actor.factionId && LS.Industry && LS.Industry.getIndustriesAt) {
           var canStaff = LS.Industry.getIndustriesAt(actor.x, actor.y).some(function (ind) {
-            return LS.Industry.checkStaffEligibility(actor, ind).ok;
+            return LS.Industry.checkStaffEligibility(actor, ind).ok ||
+              (LS.Industry.checkApprenticeEligibility && LS.Industry.checkApprenticeEligibility(actor, ind).ok);
           });
           if (canStaff) {
-            var staffGrainBoost = localCampWen >= 24 ? 1.45 : 1.05;
-            survPool.push({ act: "apply_staff", w: 30 * sProf.orderBias * (0.65 + 0.45 * sProf.goodBias) * staffGrainBoost });
+            var staffGrainBoost = localCampWen >= 24 ? 1.55 : 1.15;
+            survPool.push({ act: "apply_staff", w: 32 * sProf.orderBias * (0.65 + 0.45 * sProf.goodBias) * staffGrainBoost });
           }
         }
         if (wantedB < 35) {
@@ -1459,6 +1460,17 @@
               if (Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1) return false;
               if ((actor.bounty || 0) >= 3 || (actor.infamy || 0) >= 45) return false;
             }
+            if (LS.World.checkFactionSkillThreshold && !LS.World.checkFactionSkillThreshold(actor, f)) return false;
+            if (LS.World.getRankSlotInfo) {
+              var sl0 = LS.World.getRankSlotInfo(f, 0);
+              if (sl0.holders.length >= sl0.cap) {
+                var minP = 9999;
+                sl0.holders.forEach(function (h) {
+                  if (!h.isPlayer) minP = Math.min(minP, LS.Combat.calcPower(h));
+                });
+                if (LS.Combat.calcPower(actor) < Math.ceil(minP * 1.15)) return false;
+              }
+            }
             return true;
           };
           var hereFac = LS.World.getFactionAt(actor.x, actor.y, actor.z);
@@ -1468,8 +1480,12 @@
             LS.World.foundOrClaimEmpire(actor, "", false);
           } else {
             var eligibleFacs = (LS.State.current.factions || []).filter(canJoinFac);
-            var targetFac = LS.State.pick(eligibleFacs.length > 0 ? eligibleFacs : LS.State.current.factions);
-            if (targetFac) LS.World.moveToward(actor, targetFac.x, targetFac.y, targetFac.z);
+            if (eligibleFacs.length > 0) {
+              var targetFac = LS.State.pick(eligibleFacs);
+              LS.World.moveToward(actor, targetFac.x, targetFac.y, targetFac.z);
+            } else if (!actor.isPlayer) {
+              actor.intent = "martial";
+            }
           }
           return;
         }

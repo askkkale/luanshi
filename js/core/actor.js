@@ -1607,10 +1607,17 @@
         if (actor.isPlayer) this.addLog("normal", "需至少位列执事/都尉或消耗 20 点功劳，方可自外门选拔良才。");
         return false;
       }
+      var sl0Check = (LS.World && LS.World.getRankSlotInfo) ? LS.World.getRankSlotInfo(fac, 0) : { cap: 16, holders: [] };
+      var facKids = (s.npcs || []).filter(function (n) { return n && n.alive && n.factionId === fac.id && LS.State.isChild(n); }).length;
+      var adultFull = sl0Check.holders.length >= sl0Check.cap;
+      if (adultFull && facKids >= 6) {
+        if (actor.isPlayer) this.addLog("normal", "【编制已满】【" + fac.name + "】当前在册外门（" + sl0Check.holders.length + "/" + sl0Check.cap + "人）与少年学徒（" + facKids + "人）均已满额，暂无需再从外门抽调。");
+        return false;
+      }
       if (actor.rankLv < 2) actor.merit -= 20;
       fac.basePop -= 1;
       s.npcSeq = (s.npcSeq || 400) + 1;
-      var isYoung = Math.random() < 0.45;
+      var isYoung = adultFull ? true : (facKids >= 6 ? false : (Math.random() < 0.45));
       var forcedG = fac.maleOnly ? "男" : null;
       var recruit = this.createActor("npc_" + s.npcSeq, isYoung ? randInt(12, 15) : randInt(16, 22), false, isYoung ? "child" : (fac.id === "sect_shaolin" ? "monk" : null), forcedG);
       if (fac.id === "sect_shaolin") this.ordainShaolinMonk(recruit, null, true);
@@ -1707,8 +1714,14 @@
           fresh.y = randInt(-6, 6);
           fresh.z = 0;
         }
-        if (!preset && Math.random() < 0.34 && s.factions.length > 0) {
-          var eligible = s.factions.filter(function (f) { return !f.maleOnly || fresh.gender === "男"; });
+        if (!preset && Math.random() < 0.30 && s.factions.length > 0) {
+          var eligible = s.factions.filter(function (f) {
+            if (f.maleOnly && fresh.gender !== "男") return false;
+            var capTbl = f.line === "court" ? LS.Data.RANK_CAPS.court : (f.isHQ ? LS.Data.RANK_CAPS.hq : LS.Data.RANK_CAPS.branch);
+            var cap0 = capTbl[0] !== undefined ? capTbl[0] : 16;
+            var cur0 = aliveList.filter(function (x) { return x.factionId === f.id && x.rankLv === 0 && x.age >= 16; }).length;
+            return cur0 < cap0;
+          });
           if (eligible.length) {
             var fac = pick(eligible);
             if (fac.id === "sect_shaolin") this.ordainShaolinMonk(fresh, null, true);
@@ -1724,7 +1737,11 @@
             }
           }
         } else if (preset === "child" && Math.random() < 0.25 && s.factions.length > 0) {
-          var kElig = s.factions.filter(function (f) { return !f.maleOnly || fresh.gender === "男"; });
+          var kElig = s.factions.filter(function (f) {
+            if (f.maleOnly && fresh.gender !== "男") return false;
+            var kidCnt = aliveList.filter(function (x) { return x.factionId === f.id && x.age < 16; }).length;
+            return kidCnt < 5;
+          });
           if (kElig.length) {
             var kFac = pick(kElig);
             if (kFac.id === "sect_shaolin") this.ordainShaolinMonk(fresh, null, true);

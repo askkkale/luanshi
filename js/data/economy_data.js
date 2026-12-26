@@ -91,37 +91,42 @@
       { id: "grandmaster",      grade: 2, name: "宗师权贵", baseWen: 260, industryKind: "sect",  targetLodging: "deluxe", desc: "首座长老、方丈掌门、洛州镇守使，公库供养家资雄厚" }
     ],
 
-    // 城镇定额实体产业类型与各城固定槽位配置表
+    // 城镇定额实体产业类型与各城固定槽位配置表（v2.1.4_2 增设零门槛「小工/学徒 → 正式把式/护院」双层雇佣阶梯）
     INDUSTRY_TYPES: [
       {
-        id: "farm", name: "城郊良田", deedPriceTaels: 28, baseDailyWen: 115, maxStaff: 2,
-        staffRole: "田庄护院", staffSkill: "combat", staffMinLv: 0, staffMinPower: 36, staffWageWen: 56,
+        id: "farm", name: "城郊良田", deedPriceTaels: 28, baseDailyWen: 115, maxStaff: 2, maxApprentices: 3,
+        staffRole: "田庄护院", staffSkill: "combat", staffMinLv: 0, staffMinPower: 42, staffWageWen: 56,
+        apprenticeRole: "田庄短工", apprenticeSkill: "cailie", apprenticeWageWen: 33,
         ownerRoles: ["merchant", null], boomDis: ["famine"], slumpDis: ["blizzard"],
-        desc: "雇佃耕作旱涝有收；逢【大饥荒】粮价高企时田租折价翻倍"
+        desc: "雇佃耕作旱涝有收；短工零门槛糊口兼练采猎，战力达标可转正护院；逢【大饥荒】田租翻倍"
       },
       {
-        id: "clinic", name: "济世药庐", deedPriceTaels: 42, baseDailyWen: 165, maxStaff: 2,
+        id: "clinic", name: "济世药庐", deedPriceTaels: 42, baseDailyWen: 165, maxStaff: 2, maxApprentices: 3,
         staffRole: "坐堂郎中", staffSkill: "yishu", staffMinLv: 22, staffMinPower: 0, staffWageWen: 72,
+        apprenticeRole: "捣药学徒", apprenticeSkill: "yishu", apprenticeWageWen: 35,
         ownerRoles: ["doctor"], boomDis: ["plague"], slumpDis: [],
-        desc: "吃城池民户求医客流；逢【瘴疫流行】诊金流水翻倍"
+        desc: "捣药学徒零门槛稳领日例并日夜耳濡目染习练医术，医术≥22可转正坐堂郎中；逢【瘴疫】流水翻倍"
       },
       {
-        id: "smithy", name: "百炼铁坊", deedPriceTaels: 40, baseDailyWen: 158, maxStaff: 2,
+        id: "smithy", name: "百炼铁坊", deedPriceTaels: 40, baseDailyWen: 158, maxStaff: 2, maxApprentices: 3,
         staffRole: "掌炉匠师", staffSkill: "duanzao", staffMinLv: 20, staffMinPower: 0, staffWageWen: 70,
+        apprenticeRole: "司炉小工", apprenticeSkill: "duanzao", apprenticeWageWen: 35,
         ownerRoles: ["smith"], boomDis: ["war"], slumpDis: ["famine"],
-        desc: "锻造农具兵甲流水稳健（东家或掌炉可免租炉费自锻高品兵甲）；逢【兵祸过境】军械订单暴涨"
+        desc: "司炉小工零门槛拉风箱糊口并日增锻造熟练，锻造≥20可转正掌炉（东家与正式掌炉享免租大炉）"
       },
       {
-        id: "tavern", name: "客栈酒肆", deedPriceTaels: 35, baseDailyWen: 140, maxStaff: 2,
-        staffRole: "酒楼护院", staffSkill: "combat", staffMinLv: 0, staffMinPower: 36, staffWageWen: 58,
+        id: "tavern", name: "客栈酒肆", deedPriceTaels: 35, baseDailyWen: 140, maxStaff: 2, maxApprentices: 3,
+        staffRole: "酒楼护院", staffSkill: "combat", staffMinLv: 0, staffMinPower: 42, staffWageWen: 58,
+        apprenticeRole: "跑堂伙计", apprenticeSkill: "koucai", apprenticeWageWen: 34,
         ownerRoles: ["seer", "charlatan", null], boomDis: [], slumpDis: ["famine", "war"],
-        desc: "迎往送来酒水进项稳当，兼通坊间茶肆耳目风声"
+        desc: "跑堂伙计零门槛迎客糊口兼练口才，战力达标可转正护院；兼通坊间茶肆耳目风声"
       },
       {
-        id: "trade_depot", name: "货栈盐庄", deedPriceTaels: 32, baseDailyWen: 132, maxStaff: 2,
-        staffRole: "货栈护院", staffSkill: "combat", staffMinLv: 0, staffMinPower: 36, staffWageWen: 58,
+        id: "trade_depot", name: "货栈盐庄", deedPriceTaels: 32, baseDailyWen: 132, maxStaff: 2, maxApprentices: 3,
+        staffRole: "货栈护院", staffSkill: "combat", staffMinLv: 0, staffMinPower: 42, staffWageWen: 58,
+        apprenticeRole: "栈房小工", apprenticeSkill: "shangjia", apprenticeWageWen: 34,
         ownerRoles: ["merchant", null], boomDis: ["blizzard"], slumpDis: ["war"],
-        desc: "边集皮货与漕渡鱼盐集散栈房，商旅往来抽成不断"
+        desc: "栈房小工零门槛理货记账兼练商贾，战力达标可转正护院；商旅往来抽成不断"
       }
     ],
 

@@ -202,7 +202,8 @@
       var rows = inds.map(function (ind) {
         var div = LS.Industry.calcEstateDailyNetWen(ind);
         return "[" + ind.cityName + "] " + ind.name + " (" + ind.type + ") | 东家:" + (ind.ownerName || "官牙待售") +
-          " | 挂职:" + (ind.staffIds || []).length + "/" + ind.maxStaff +
+          " | 把式:" + (ind.staffIds || []).length + "/" + ind.maxStaff +
+          " | 小工:" + (ind.apprenticeIds || []).length + "/" + (ind.maxApprentices || 3) +
           " | 契价:" + ind.deedPriceTaels + "两 | 日净利:" + div.netWen + "文(税" + div.taxWen + "文)";
       });
       var out = "=== 洛州 23 处定额实体铺面运营总表 ===\n" + rows.join("\n");
@@ -218,7 +219,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.1.4 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
+      lines.push("【乱世 EA v2.1.4_2 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -303,13 +304,14 @@
       var aucCnt = inds.filter(function (x) { return !!x.inAuction; }).length;
       var vacantCnt = inds.length - ownedCnt - aucCnt;
       var staffCnt = inds.reduce(function (acc, x) { return acc + (x.staffIds ? x.staffIds.length : 0); }, 0);
+      var appCnt = inds.reduce(function (acc, x) { return acc + (x.apprenticeIds ? x.apprenticeIds.length : 0); }, 0);
       var nets = inds.map(function (x) { return LS.Industry.calcEstateDailyNetWen(x).netWen; });
       var minNet = nets.length ? Math.min.apply(null, nets) : 0;
       var maxNet = nets.length ? Math.max.apply(null, nets) : 0;
       lines.push("\n[三、五大商埠收敛、定额铺面与五城实时粮价]");
       lines.push(
         " · 全图商埠总数: " + totalMarketCells + "处 (目标恒为5处) | 极简官道/塞外驿站: " + postStationCells + "处" +
-        " | 铺面: 有主" + ownedCnt + "/空置" + vacantCnt + "/待拍" + aucCnt + " | 在岗挂职: " + staffCnt + "人 | 日净利: " + minNet + "~" + maxNet + "文"
+        " | 铺面: 有主" + ownedCnt + "/空置" + vacantCnt + "/待拍" + aucCnt + " | 正式把式:" + staffCnt + "人 / 学徒小工:" + appCnt + "人 | 日净利: " + minNet + "~" + maxNet + "文"
       );
       var grainLine = (LS.Data.MARKET_HUBS || []).map(function (xy) {
         var parts = xy.split(",");

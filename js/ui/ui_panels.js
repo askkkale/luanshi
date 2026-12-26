@@ -504,7 +504,7 @@
       var litPct = LS.State.getLiteracyPct(p);
       var litTitle = LS.State.getLiteracyTitle(litPct);
       var myJobSlot = (p.jobSlotId && LS.Industry) ? LS.Industry.getIndustryById(p.jobSlotId) : null;
-      var myJobMeta = myJobSlot ? LS.Data.getIndustryTypeMeta(myJobSlot.type) : null;
+      var myJobRole = (myJobSlot && LS.Industry.getActorJobRoleTitle) ? LS.Industry.getActorJobRoleTitle(p) : (myJobSlot ? LS.Data.getIndustryTypeMeta(myJobSlot.type).staffRole : "");
       var myEstateCount = Array.isArray(p.estates) ? p.estates.length : 0;
       var myPassiveWen = (LS.Industry && LS.Industry.getExpectedDailyPassiveWen) ? LS.Industry.getExpectedDailyPassiveWen(p) : 0;
       var hasTattoo = Array.isArray(p.tattoos) && p.tattoos.indexOf("黥面罪徒") !== -1;
@@ -545,7 +545,7 @@
         "<div>身份：" + esc(p.rank) + (p.factionId ? " <span class='muted'>(贡献" + (p.contrib || 0) + ")</span>" : "") + "</div>" +
         "<div>实业/挂职：" + (myEstateCount > 0
           ? ("<span class='gold'>东家(" + myEstateCount + "处)</span>")
-          : (myJobSlot ? ("<span class='green'>" + esc(myJobMeta.staffRole) + "</span>") : "<span class='muted'>无恒产</span>")) +
+          : (myJobSlot ? ("<span class='green'>" + esc(myJobRole) + "</span>") : "<span class='muted'>无恒产</span>")) +
           (myPassiveWen > 0 ? (" <span class='muted'>(日进" + LS.State.fmtWen(myPassiveWen) + ")</span>") : "") + "</div>" +
         "<div>识字文理：<span class='blue'>" + litPct.toFixed(1) + "% (" + litTitle + ")</span></div>" +
         dutyHtml +
@@ -696,19 +696,204 @@
     },
 
     // =========================================================================
-    // 中栏：半透明日志流与联动工作台
+    // 中栏：半透明日志流（连续日常自动折叠 ×N日）+ 独立【坐标手札】视图 + 联动工作台
     // =========================================================================
-    renderLogs: function () {
-      var f = this.logFilter;
-      var list = LS.State.current.logs.filter(function (l) {
-        return f === "all" || l.tag === f;
+    switchCenterLogTab: function (filterId) {
+      this.logFilter = filterId || "all";
+      document.querySelectorAll(".log-filters .chip").forEach(function (c) {
+        c.classList.toggle("active", c.getAttribute("data-filter") === filterId);
       });
-      var html = list.map(function (l) {
-        return "<div class='log-item " + esc(l.tag) + "'><span class='log-time'>[" + esc(l.time || ("Day " + l.tick)) + "]</span>" +
-          esc(l.text) + (l.check ? (" <span class='log-check'>" + esc(l.check) + "</span>") : "") + "</div>";
+      this.renderLogs();
+    },
+
+    getFoldLogSignature: function (entry) {
+      if (!entry || entry.tag !== "normal") return "";
+      var txt = String(entry.text || "");
+      if (!txt || /【(行旅抵达|路引定向|手札记标|生计稍缓|入城求道|茶肆相交|闲聊打听|把酒言欢|以茶代酒|投其所好|赠礼结欢|雪中送炭|指点后进)】/.test(txt)) {
+        return "";
+      }
+      return txt.replace(/\d+两\d+文|\d+文|\d+\/\d+\s*级|熟练度\s*\+\d+|进度\s*\d+\/\d+/g, "#");
+    },
+
+    renderCenterWaypointsHtml: function (s, p) {
+      var self = this;
+      var pubList = LS.Data.PUBLIC_WAYPOINTS || [];
+      var myNotes = Array.isArray(p.mapNotes) ? p.mapNotes : [];
+      var hasDepleted = myNotes.some(function (n) { return n && n.depleted; });
+      var zoneTitle = LS.World.getZoneTitle(p.x, p.y, p.z);
+
+      var intelEntries = [];
+      if (p.intelLocs && typeof p.intelLocs === "object") {
+        Object.keys(p.intelLocs).forEach(function (tid) {
+          var il = p.intelLocs[tid];
+          if (!il || s.tick - (il.tick || 0) > 20) return;
+          var tn = LS.State.findActor(tid);
+          if (!tn || !tn.alive) return;
+          intelEntries.push({ npc: tn, il: il, ago: Math.max(0, s.tick - (il.tick || 0)) });
+        });
+      }
+
+      var topRecordCard =
+        "<div class='card' style='border-color:var(--gold)'>" +
+        "<div class='card-title'><span>随身舆图坐标手札 · 当前身处 (" + p.x + ", " + p.y + ", " + p.z + ") " + esc(zoneTitle) + "</span>" +
+        (p.autoDest
+          ? ("<span><span class='gold'>正赶往 (" + p.autoDest.x + "," + p.autoDest.y + "," + p.autoDest.z + ")</span> <button class='btn btn-sm btn-danger' onclick='LS.UI.setAutoDest(null)'>停步</button></span>")
+          : "<span class='muted'>点击任一坐标前往不会篡改当前挂机意图</span>") +
+        "</div>" +
+        "<div style='display:flex;flex-wrap:wrap;gap:5px;align-items:center'>" +
+        "<input id='inp-center-mapnote' class='search-inp' style='min-width:140px' maxlength='16' placeholder='输入备注（如：富铁矿、老猎户、便宜粮仓）...' />" +
+        "<button class='btn btn-sm btn-gold' " + (!p.alive ? "disabled" : "") + " onclick='LS.UI.addCenterCurrentNote()'>+ 记入当前坐标 (" + p.x + "," + p.y + "," + p.z + ")</button>" +
+        "<span class='muted' style='font-size:11px'>或记指定格：</span>" +
+        "<input id='inp-way-x' class='coord-mini-inp' type='number' min='-6' max='6' value='" + p.x + "' title='X (-6~6)' />" +
+        "<input id='inp-way-y' class='coord-mini-inp' type='number' min='-6' max='6' value='" + p.y + "' title='Y (-6~6)' />" +
+        "<input id='inp-way-z' class='coord-mini-inp' type='number' min='-2' max='2' value='" + p.z + "' title='Z (-2~2)' />" +
+        "<button class='btn btn-sm' " + (!p.alive ? "disabled" : "") + " onclick='LS.UI.addCenterCustomCoordNote()'>存坐标</button>" +
+        "</div></div>";
+
+      var hubCards = pubList.map(function (w) {
+        var here = (p.x === w.x && p.y === w.y && p.z === (w.z || 0));
+        var going = (p.autoDest && p.autoDest.x === w.x && p.autoDest.y === w.y && p.autoDest.z === (w.z || 0));
+        return "<div class='job-card " + ((here || going) ? "selected" : "") + "'>" +
+          "<div><div style='display:flex;justify-content:space-between;align-items:center'>" +
+          "<strong class='" + (w.isHub ? "gold" : "blue") + "'>" + esc(w.name) + " (" + w.x + "," + w.y + (w.z ? ("," + w.z) : "") + ")</strong>" +
+          "<span class='tag " + (w.isHub ? "tag-gold" : "") + "'>" + (w.isHub ? "五大商埠" : "名山山门") + "</span></div>" +
+          "<div class='muted' style='font-size:11px;margin-top:3px'>" + esc(w.spec) + "</div></div>" +
+          "<div style='text-align:right;margin-top:4px'>" +
+          "<button class='btn btn-sm " + (going ? "btn-gold" : "") + "' " + (here || !p.alive ? "disabled" : "") +
+          " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + "," + (w.z || 0) + ",\"" + esc(w.name) + "\")'>" +
+          (here ? "当前所在" : (going ? "正在赶赴..." : "动身前往 ▸")) + "</button></div></div>";
       }).join("");
+
+      var noteRows = myNotes.length ? myNotes.map(function (mn, idx) {
+        if (!mn) return "";
+        var here = (p.x === mn.x && p.y === mn.y && p.z === mn.z);
+        var going = (p.autoDest && p.autoDest.x === mn.x && p.autoDest.y === mn.y && p.autoDest.z === mn.z);
+        var kindBadge = mn.kind === "resource" ? "<span class='tag tag-blue'>勘破资源</span>" : (mn.kind === "tomb" ? "<span class='tag tag-purple'>古墓入口</span>" : (mn.kind === "secret_spot" ? "<span class='tag tag-gold'>隐秘据点</span>" : "<span class='tag'>手札标点</span>"));
+        var stockTag = mn.depleted
+          ? " <span class='tag tag-red'>已枯竭</span>"
+          : (mn.stock !== null && mn.stock !== undefined ? (" <span class='tag tag-green'>余量 " + mn.stock + "</span>") : "");
+        return "<div class='way-row'>" +
+          "<div>" + kindBadge + " <strong class='" + (mn.depleted ? "muted" : "") + "'>" + esc(mn.label) + "</strong> " +
+          "<span class='gold'>(" + mn.x + ", " + mn.y + ", " + mn.z + ")</span>" + stockTag + "</div>" +
+          "<div style='display:flex;gap:4px;flex-shrink:0'>" +
+          "<button class='btn btn-sm " + (going ? "btn-gold" : "") + "' " + (here || !p.alive ? "disabled" : "") +
+          " onclick='LS.UI.navToCoord(" + mn.x + "," + mn.y + "," + mn.z + ",\"" + esc(mn.label) + "\")'>" + (here ? "在此" : (going ? "赶赴中" : "前往 ▸")) + "</button>" +
+          "<button class='btn btn-sm' onclick='LS.UI.delMapNote(" + idx + ")'>删除</button></div></div>";
+      }).join("") : "<div class='muted' style='font-size:11.5px;padding:4px 0'>暂未记录个人坐标。凡你亲自「勘测此地」破隐的玄铁矿脉/灵药圃/古墓、购得老山客残图、亲身踏足的城底暗渠/秘坛，均会自动收录于此（绝不透视未知点）；亦可在上方随手记录坐标。</div>";
+
+      var intelRows = intelEntries.length ? intelEntries.map(function (it) {
+        var tn = it.npc;
+        var il = it.il;
+        var tx = il.prison ? 0 : il.x;
+        var ty = il.prison ? 0 : il.y;
+        var tz = il.prison ? 0 : il.z;
+        var here = (p.x === tx && p.y === ty && p.z === tz);
+        return "<div class='way-row'>" +
+          "<div><strong>【" + esc(tn.name) + "】</strong> <span class='muted'>(" + esc(tn.rank) + ")</span> · " +
+          "<span class='blue'>" + esc(il.via) + "(" + (it.ago === 0 ? "今日" : (it.ago + "日前")) + ")：</span>" +
+          (il.prison ? "<span class='red'>(0,0,0) 洛州州狱在押</span>" : ("<span class='gold'>(" + tx + ", " + ty + ", " + tz + ")</span>")) + "</div>" +
+          "<div style='display:flex;gap:4px;flex-shrink:0'>" +
+          "<button class='btn btn-sm' " + (here || !p.alive ? "disabled" : "") + " onclick='LS.UI.navToCoord(" + tx + "," + ty + "," + tz + ",\"" + esc(tn.name) + "\")'>" + (here ? "同处" : "追访 ▸") + "</button>" +
+          "<button class='btn btn-sm btn-gold' onclick='LS.UI.openNpcModal(\"" + tn.id + "\")'>名刺</button></div></div>";
+      }).join("") : "<div class='muted' style='font-size:11.5px;padding:4px 0'>暂无近期飞鸽回信或茶肆眼线查明的人物落脚点（可在【众生】名刺中对亲友飞鸽问讯，或在商埠茶肆/官驿向眼线打听）。</div>";
+
+      return topRecordCard +
+        "<div class='card'><div class='card-title'><span>一、天下通衢 · 五大商埠原产低价货与名山路引</span><span class='muted'>仅标原产地，实时物价须进城察看</span></div>" +
+        "<div class='way-hub-grid'>" + hubCards + "</div></div>" +
+        "<div class='card'><div class='card-title'><span>二、亲历秘境与随手坐标记录 (" + myNotes.length + "/28)</span>" +
+        (hasDepleted ? "<button class='btn btn-sm' onclick='LS.UI.doClearDepletedNotes()'>一键清理已枯竭点</button>" : "<span class='muted'>亲手勘破自动归档</span>") +
+        "</div>" + noteRows + "</div>" +
+        "<div class='card'><div class='card-title'><span>三、近期打听获知的人物行踪 (" + intelEntries.length + ")</span><span class='muted'>保留近20日情报</span></div>" +
+        intelRows + "</div>";
+    },
+
+    addCenterCurrentNote: function () {
+      var p = LS.State.current.player;
+      if (!p || !p.alive) return;
+      var inp = document.getElementById("inp-center-mapnote");
+      var raw = inp ? inp.value.trim() : "";
+      var label = (raw || LS.World.getZoneTitle(p.x, p.y, p.z)).slice(0, 16);
+      this.act(function () {
+        LS.State.recordMapNote(p, p.x, p.y, p.z, label, "custom");
+        LS.State.addLog("normal", "【手札记标】已将当前坐标 (" + p.x + "," + p.y + "," + p.z + ")「" + label + "」收入坐标手札。");
+      });
+    },
+
+    addCenterCustomCoordNote: function () {
+      var p = LS.State.current.player;
+      if (!p || !p.alive) return;
+      var inp = document.getElementById("inp-center-mapnote");
+      var ix = document.getElementById("inp-way-x");
+      var iy = document.getElementById("inp-way-y");
+      var iz = document.getElementById("inp-way-z");
+      var tx = LS.State.clamp(Number(ix ? ix.value : p.x) || 0, -6, 6);
+      var ty = LS.State.clamp(Number(iy ? iy.value : p.y) || 0, -6, 6);
+      var tz = LS.State.clamp(Number(iz ? iz.value : p.z) || 0, -2, 2);
+      var raw = inp ? inp.value.trim() : "";
+      var label = (raw || ("手记坐标(" + tx + "," + ty + ")")).slice(0, 16);
+      this.act(function () {
+        LS.State.recordMapNote(p, tx, ty, tz, label, "custom");
+        LS.State.addLog("normal", "【手札记标】已将坐标 (" + tx + "," + ty + "," + tz + ")「" + label + "」收入坐标手札。");
+      });
+    },
+
+    renderLogs: function () {
+      var s = LS.State.current;
+      if (!s || !s.player) return;
+      var p = s.player;
+      var wayChip = document.getElementById("chip-center-waypoints");
+      if (wayChip) {
+        var noteCnt = Array.isArray(p.mapNotes) ? p.mapNotes.length : 0;
+        wayChip.textContent = (!this.isMobile() && noteCnt > 0) ? ("坐标手札(" + noteCnt + ")") : "坐标手札";
+      }
+
       var stream = document.getElementById("log-stream");
       if (!stream) return;
+
+      var f = this.logFilter;
+      if (f === "waypoints") {
+        var activeInp = document.activeElement;
+        if (activeInp && (activeInp.id === "inp-center-mapnote" || activeInp.id === "inp-way-x" || activeInp.id === "inp-way-y" || activeInp.id === "inp-way-z")) {
+          return;
+        }
+        var prevWTop = stream.scrollTop;
+        stream.innerHTML = this.renderCenterWaypointsHtml(s, p);
+        if (prevWTop > 0) stream.scrollTop = prevWTop;
+        return;
+      }
+
+      var list = s.logs.filter(function (l) {
+        return f === "all" || l.tag === f;
+      });
+      var folded = [];
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        var sig = this.getFoldLogSignature(item);
+        var prev = folded.length > 0 ? folded[folded.length - 1] : null;
+        if (sig && prev && prev._sig === sig) {
+          prev._cnt += 1;
+          prev._oldestTime = item.time || ("Day " + item.tick);
+        } else {
+          folded.push({
+            entry: item,
+            _sig: sig,
+            _cnt: 1,
+            _newestTime: item.time || ("Day " + item.tick),
+            _oldestTime: item.time || ("Day " + item.tick)
+          });
+        }
+      }
+
+      var html = folded.map(function (g) {
+        var l = g.entry;
+        var timeLabel = g._cnt > 1 && g._oldestTime !== g._newestTime
+          ? (g._oldestTime.replace(/^乱世\d+年/, "") + "～" + g._newestTime)
+          : g._newestTime;
+        var foldBadge = g._cnt > 1 ? ("<span class='log-fold-badge'>连续 ×" + g._cnt + " 日</span>") : "";
+        return "<div class='log-item " + esc(l.tag) + "'><span class='log-time'>[" + esc(timeLabel) + "]</span>" +
+          esc(l.text) + (l.check ? (" <span class='log-check'>" + esc(l.check) + "</span>") : "") + foldBadge + "</div>";
+      }).join("");
+
       var prevTop = stream.scrollTop;
       stream.innerHTML = html;
       if (prevTop > 24) stream.scrollTop = prevTop;
@@ -853,16 +1038,21 @@
         if (curTab === "industry") {
           var mySlot = p.jobSlotId ? LS.Industry.getIndustryById(p.jobSlotId) : null;
           var myEstates = (p.estates || []).map(function (eid) { return LS.Industry.getIndustryById(eid); }).filter(Boolean);
-          var statusTopHtml = "<div class='card'><div class='card-title'><span>我的常业挂职与家族恒产</span><span class='muted'>半工半武 → 置契全脱产</span></div>";
+          var statusTopHtml = "<div class='card'><div class='card-title'><span>我的常业挂职与家族恒产</span><span class='muted'>零门槛小工偷师 → 正式把式/护院 → 置契东家</span></div>";
           if (mySlot) {
             var sm = LS.Data.getIndustryTypeMeta(mySlot.type);
+            var myTier = LS.Industry.getActorStaffTier(p, mySlot);
+            var myRoleTitle = myTier === "apprentice" ? sm.apprenticeRole : sm.staffRole;
             var sw = LS.Industry.calcStaffDailyWage(mySlot, p);
             var onDutyHere = (p.x === mySlot.x && p.y === mySlot.y && p.z === 0);
-            statusTopHtml += "<div style='font-size:12px;margin-bottom:5px'>受聘岗位：<strong class='green'>" + esc(mySlot.cityName + "·" + mySlot.name) + "「" + esc(sm.staffRole) + "」</strong> " +
-              (onDutyHere ? ("<span class='tag tag-green'>在岗 · 日例约" + LS.State.fmtWen(sw) + " · 修炼78%</span>") : "<span class='tag tag-gold'>离城暂休 (逾18日除名)</span>") +
-              " <button class='btn btn-sm' onclick='LS.UI.doResignStaff()'>辞去挂职</button></div>";
+            var trainNote = myTier === "apprentice"
+              ? (" · 每晚长「" + LS.Data.getSkillName(sm.apprenticeSkill) + "」熟练 · 达标自动转正")
+              : " · 武学修炼78%";
+            statusTopHtml += "<div style='font-size:12px;margin-bottom:5px'>受雇岗位：<strong class='green'>" + esc(mySlot.cityName + "·" + mySlot.name) + "「" + esc(myRoleTitle) + "」</strong> " +
+              (onDutyHere ? ("<span class='tag tag-green'>在岗 · 日例约" + LS.State.fmtWen(sw) + trainNote + "</span>") : "<span class='tag tag-gold'>离城暂休 (逾" + (myTier === "apprentice" ? "15" : "18") + "日除名)</span>") +
+              " <button class='btn btn-sm' onclick='LS.UI.doResignStaff()'>辞去差事</button></div>";
           } else {
-            statusTopHtml += "<div class='muted' style='font-size:11.5px;margin-bottom:4px'>当前未在任何铺面挂职（自由散人受聘挂职后即使切回【练武】挂机，每晚亦稳领日例保住食宿；拜入门派或入仕后须辞去私人挂职）。</div>";
+            statusTopHtml += "<div class='muted' style='font-size:11.5px;margin-bottom:4px'>当前未在任何铺面受雇。初出江湖技艺未精或护院满员时，可先入铺当零门槛「小工/学徒」（稳拿日例糊口并每晚习练医术/锻造/口才/商贾/采猎，达标自动转正为高薪把式/护院）。</div>";
           }
           if (myEstates.length > 0) {
             statusTopHtml += "<div>名下红契恒产：" + myEstates.map(function (es) {
@@ -886,31 +1076,42 @@
             var div = LS.Industry.calcEstateDailyNetWen(ind);
             var isMyDeed = ind.ownerId === p.id;
             var isMyJob = p.jobSlotId === ind.id;
-            var elig = LS.Industry.checkStaffEligibility(p, ind);
-            var wageEst = LS.Industry.calcStaffDailyWage(ind, p);
+            var myJobTier = isMyJob ? LS.Industry.getActorStaffTier(p, ind) : "";
+            var eligF = LS.Industry.checkStaffEligibility(p, ind);
+            var eligA = LS.Industry.checkApprenticeEligibility(p, ind);
+            var wageEstF = LS.Industry.calcFormalDailyWageEst(ind, p);
+            var wageEstA = LS.Industry.calcApprenticeDailyWage(ind, p);
             var hereNow = (p.x === ind.x && p.y === ind.y && p.z === 0);
             var ownerTag = isMyDeed
               ? "<span class='tag tag-gold'>我的恒产</span>"
               : (ind.ownerId
                 ? ("<span class='tag'>东家：" + esc(ind.ownerName) + "</span>")
                 : (ind.inAuction ? "<span class='tag tag-purple'>罚没雅拍中</span>" : ("<span class='tag tag-green'>官牙待售 · " + ind.deedPriceTaels + "两</span>")));
+            var actionBtns = "";
+            if (!hereNow) {
+              actionBtns = "<button class='btn btn-sm' onclick='LS.UI.goIndustryCity(" + ind.x + "," + ind.y + ")'>自动赶赴该城</button>";
+            } else {
+              if (isMyJob) {
+                if (myJobTier === "apprentice" && eligF.ok) {
+                  actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doApplyStaff(\"" + ind.id + "\", false)'>转正升任" + esc(tm.staffRole) + "</button>";
+                }
+                actionBtns += "<button class='btn btn-sm' onclick='LS.UI.doResignStaff()'>辞去" + esc(myJobTier === "apprentice" ? tm.apprenticeRole : tm.staffRole) + "</button>";
+              } else if (!isMyDeed) {
+                actionBtns += "<button class='btn btn-sm " + (eligF.ok ? "btn-gold" : "") + "' " + (!eligF.ok ? "disabled" : "") + " onclick='LS.UI.doApplyStaff(\"" + ind.id + "\", false)'>应聘" + esc(tm.staffRole) + "</button>";
+                actionBtns += "<button class='btn btn-sm' " + (!eligA.ok ? "disabled" : "") + " onclick='LS.UI.doApplyStaff(\"" + ind.id + "\", true)'>当" + esc(tm.apprenticeRole) + "(零门槛)</button>";
+              }
+              if (!ind.ownerId && !ind.inAuction) {
+                actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doBuyDeed(\"" + ind.id + "\")'>认购红契 (" + ind.deedPriceTaels + "两)</button>";
+              } else if (ind.inAuction) {
+                actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.setWealthTab(\"auction\")'>赴拍卖席竞买</button>";
+              }
+            }
             return "<div class='job-card " + ((isMyDeed || isMyJob) ? "selected" : "") + "'>" +
               "<div><div style='display:flex;justify-content:space-between;align-items:center;gap:4px'>" +
               "<strong class='" + (isMyDeed ? "gold" : "") + "'>[" + esc(ind.cityName) + "] " + esc(ind.name) + "</strong>" + ownerTag + "</div>" +
-              "<div class='muted' style='font-size:11px;margin-top:3px'>" + esc(tm.name) + " · 东家日净分红约 <span class='gold'>" + LS.State.fmtWen(div.netWen) + "</span> (税" + div.taxWen + "文) ｜ 挂职「" + esc(tm.staffRole) + "」(" + (ind.staffIds || []).length + "/" + ind.maxStaff + "席 · 日例约" + wageEst + "文)</div>" +
-              "<div class='muted' style='font-size:10.5px;margin-top:2px'>" + esc(tm.desc) + (!elig.ok && !isMyJob && !isMyDeed ? (" · <span class='red'>" + esc(elig.reason) + "</span>") : "") + "</div></div>" +
-              "<div class='btn-grid' style='justify-content:flex-end;margin-top:5px'>" +
-              (!hereNow
-                ? ("<button class='btn btn-sm' onclick='LS.UI.goIndustryCity(" + ind.x + "," + ind.y + ")'>自动赶赴该城</button>")
-                : (
-                  (isMyJob
-                    ? "<button class='btn btn-sm' onclick='LS.UI.doResignStaff()'>辞去挂职</button>"
-                    : (!isMyDeed ? ("<button class='btn btn-sm' " + (!elig.ok ? "disabled" : "") + " onclick='LS.UI.doApplyStaff(\"" + ind.id + "\")'>应聘" + esc(tm.staffRole) + "</button>") : "")) +
-                  (!ind.ownerId && !ind.inAuction
-                    ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doBuyDeed(\"" + ind.id + "\")'>认购红契 (" + ind.deedPriceTaels + "两)</button>")
-                    : (ind.inAuction ? "<button class='btn btn-sm btn-gold' onclick='LS.UI.setWealthTab(\"auction\")'>赴拍卖席竞买</button>" : ""))
-                )) +
-              "</div></div>";
+              "<div class='muted' style='font-size:11px;margin-top:3px'>" + esc(tm.name) + " · 东家日净 <span class='gold'>" + LS.State.fmtWen(div.netWen) + "</span> ｜ 正式「" + esc(tm.staffRole) + "」(" + (ind.staffIds || []).length + "/" + ind.maxStaff + "席·" + wageEstF + "文)" + (!eligF.ok && !isMyJob && !isMyDeed ? (" <span class='red'>[" + esc(eligF.reason) + "]</span>") : "") + "</div>" +
+              "<div class='muted' style='font-size:11px;margin-top:2px'>小工「<span class='green'>" + esc(tm.apprenticeRole) + "</span>」(" + (ind.apprenticeIds || []).length + "/" + (ind.maxApprentices || 3) + "席·约" + wageEstA + "文/日 · 练" + esc(LS.Data.getSkillName(tm.apprenticeSkill)) + ")</div></div>" +
+              "<div class='btn-grid' style='justify-content:flex-end;margin-top:5px'>" + actionBtns + "</div></div>";
           }).join("");
 
           body.innerHTML = cangueNoticeHtml + statusTopHtml +
@@ -1461,6 +1662,13 @@
     buildWaypointCardHtml: function (s, p) {
       var pubList = LS.Data.PUBLIC_WAYPOINTS || [];
       var myNotes = Array.isArray(p.mapNotes) ? p.mapNotes : [];
+      if (!this.isMobile()) {
+        return "<div class='card' style='padding:6px 9px'>" +
+          "<div style='display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap'>" +
+          "<span style='font-size:11.5px'>坐标路引：通衢 <strong class='gold'>" + pubList.length + "</strong> 处 · 亲历记录 <strong class='blue'>" + myNotes.length + "</strong> 条</span>" +
+          "<button class='btn btn-sm btn-gold' onclick='LS.UI.switchCenterLogTab(\"waypoints\")'>在中栏展开坐标手札 ▸</button>" +
+          "</div></div>";
+      }
       var hasDepleted = myNotes.some(function (n) { return n && n.depleted; });
       var collapsed = !!this.wayCollapsed;
       var head =
@@ -1614,9 +1822,9 @@
       LS.Combat.expelPoisonByQi(p, false);
       LS.World.stepDay(true);
     },
-    doApplyStaff: function (indId) {
+    doApplyStaff: function (indId, asApprentice) {
       this.act(function () {
-        LS.Industry.applyStaff(LS.State.current.player, indId);
+        LS.Industry.applyStaff(LS.State.current.player, indId, !!asApprentice);
       });
     },
     doResignStaff: function () {
@@ -1947,10 +2155,13 @@
           return ef ? ef.name : "";
         }).filter(Boolean);
 
+        var slot0Info = LS.World.getRankSlotInfo ? LS.World.getRankSlotInfo(f, 0) : { cap: 16, holders: [] };
+        var entryReqDesc = LS.World.getFactionEntryReqDesc ? LS.World.getFactionEntryReqDesc(f) : "";
+        var meetSkill = LS.World.checkFactionSkillThreshold ? LS.World.checkFactionSkillThreshold(p, f) : true;
         var btns = "";
         if (p.alive && p.factionId !== f.id) {
           if (p.x === f.x && p.y === f.y) {
-            btns += "<button class='btn btn-sm' onclick='LS.UI.doJoinFac(\"" + f.id + "\")'>登门投效</button> ";
+            btns += "<button class='btn btn-sm " + (meetSkill ? "btn-gold" : "") + "' onclick='LS.UI.doJoinFac(\"" + f.id + "\")'>" + (slot0Info.holders.length >= slot0Info.cap ? "校场夺额投效" : "登门考校投效") + "</button> ";
           }
           if (p.x === f.x && p.y === f.y && p.z === f.z) {
             btns += "<button class='btn btn-sm btn-danger' onclick='LS.UI.doChallengeFac(\"" + f.id + "\")'>踢馆夺位</button>";
@@ -1960,7 +2171,8 @@
           "<div class='card-title'><span>" + esc(f.name) + "</span>" +
           "<span class='tag " + (f.line === "court" ? "tag-gold" : "tag-blue") + "'>" + esc(f.tag) + "</span></div>" +
           "<div style='font-size:11.5px'>掌权者：" + esc(leader ? leader.name : "空缺") + " ｜ 驻地 (" + f.x + "," + f.y + "," + f.z + ") · 常驻具名 " + hqCount + " 人</div>" +
-          "<div class='muted' style='font-size:11.5px'>公库 " + LS.State.fmtWen(LS.State.getFactionTotalWen(f)) + " ｜ 兵威 " + f.power + "/" + (LS.World.calcFactionPowerCap ? LS.World.calcFactionPowerCap(f) : f.power) + " ｜ 外门/丁口 " + (f.basePop || 0) + "</div>" +
+          "<div class='muted' style='font-size:11.5px'>公库 " + LS.State.fmtWen(LS.State.getFactionTotalWen(f)) + " ｜ 兵威 " + f.power + "/" + (LS.World.calcFactionPowerCap ? LS.World.calcFactionPowerCap(f) : f.power) + " ｜ 基层定员 " + slot0Info.holders.length + "/" + slot0Info.cap + "席 · 外院丁口 " + (f.basePop || 0) + "</div>" +
+          (entryReqDesc ? ("<div class='muted' style='font-size:11px'>入门校考：<span class='" + (p.factionId === f.id || meetSkill ? "green" : "gold") + "'>" + esc(entryReqDesc) + "</span></div>") : "") +
           (hostiles.length ? ("<div class='red' style='font-size:11px'>敌对：" + esc(hostiles.join("、")) + "</div>") : "") +
           (btns ? ("<div class='btn-grid'>" + btns + "</div>") : "") +
           "</div>";
