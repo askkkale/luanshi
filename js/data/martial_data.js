@@ -74,6 +74,12 @@
     MELEE_BLADE_SKILLS: ["daofa", "jianfa", "changbing", "zhongbing"],
     MARTIAL_ALL_SKILLS: ["neigong", "qinggong", "huti", "quanzhang", "zhizhua", "tuijiao", "daofa", "jianfa", "changbing", "zhongbing", "anqi", "gongnu"],
 
+    // v2.1.5 26项武学与百工统一「前紧后宽」六阶破阶关口（跨度 30 / 30 / 35 / 35 / 40 / 50）
+    SKILL_TIER_GATES: [30, 60, 95, 130, 170],
+    MARTIAL_TIER_NAMES: ["一阶·初窥", "二阶·登堂", "三阶·融通", "四阶·纯青", "五阶·登峰", "六阶·化境"],
+    CRAFT_TIER_NAMES: ["一阶·粗通", "二阶·熟手", "三阶·良师", "四阶·名家", "五阶·宗师", "六阶·国手"],
+    MANUAL_GUIDE_LEVELS: { 10: 20, 9: 36, 8: 56, 7: 78, 6: 102, 5: 128, 4: 152, 3: 178, 2: 200, 1: 220 },
+
     // 识字文理四阶分段表（累计熟练度 -> 0.0% ~ 100.0%）
     LITERACY_TIERS: [
       { minPct: 0, maxPct: 20, expSpan: 400, name: "目不识丁" },
@@ -151,13 +157,13 @@
     // 神兵出世冠名词头库
     DIVINE_PREFIXES: ["赤霄", "龙渊", "太阿", "湛卢", "寒星", "裂云", "惊雷", "破军", "无相", "听雪", "断水", "吞山"],
 
-    // 实体护甲库（九品化，重铠神甲不直售）
+    // 实体护甲库（九品化，重铠神甲不直售；v2.1.5 校准百炼锁子甲基础防御为六品 +15）
     ARMORS: [
       { id: "a_cloth", name: "粗布短打", def: 2, agiPen: 0, price: 120, grade: 9, tier: 0, reqDuanzao: 0, smithySold: true, desc: "九品布衣·寻常百姓衣衫，轻便无阻" },
       { id: "a_leather", name: "熟牛皮甲", def: 9, agiPen: 2, price: 1600, grade: 7, tier: 1, reqDuanzao: 20, smithySold: true, desc: "七品皮甲·猎户与镖师常备，可挡寻常刀锋" },
-      { id: "a_chain", name: "百炼锁子甲", def: 22, agiPen: 8, price: 9500, grade: 5, tier: 2, reqDuanzao: 48, smithySold: true, desc: "五品精甲·防护甚佳，需良匠开炉，略损身法" },
-      { id: "a_soft", name: "金丝软甲", def: 18, agiPen: 1, price: 18500, grade: 4, tier: 2, reqDuanzao: 68, smithySold: true, desc: "四品宝甲·名匠精织贴身轻软不碍轻功，价值不菲" },
-      { id: "a_heavy", name: "玄铁明光重铠", def: 32, agiPen: 16, price: 28000, grade: 3, tier: 3, reqDuanzao: 85, smithySold: false, desc: "三品神铠·刀枪难入，铁铺不直售，极度拖累轻功攀爬" }
+      { id: "a_chain", name: "百炼锁子甲", def: 15, agiPen: 7, price: 7800, grade: 6, tier: 2, reqDuanzao: 45, smithySold: true, desc: "六品精甲·行伍重甲防护稳健，需良匠开炉，略损身法" },
+      { id: "a_soft", name: "金丝软甲", def: 18, agiPen: 1, price: 19500, grade: 4, tier: 2, reqDuanzao: 72, smithySold: true, desc: "四品宝甲·名师精织贴身轻软不碍轻功，价值不菲" },
+      { id: "a_heavy", name: "玄铁明光重铠", def: 30, agiPen: 16, price: 28000, grade: 3, tier: 3, reqDuanzao: 96, smithySold: false, desc: "三品神铠·刀枪难入，铁铺不直售，极度拖累轻功攀爬" }
     ],
 
     // 太吾九品武学秘籍库（grade: 9最浅 ~ 1绝顶；factionId 为 null 表示江湖通传/散人孤本）
@@ -199,6 +205,7 @@
       { id: "m_shaolin_qz7", name: "大慈大悲掌", skill: "quanzhang", grade: 7, factionId: "sect_shaolin", power: 19, poison: null, evil: false },
       { id: "m_baihua_zz7", name: "金针渡劫指", skill: "zhizhua", grade: 7, factionId: "sect_baihua", power: 19, poison: null, evil: false },
       { id: "m_shaolin_tj7", name: "如影随形腿", skill: "tuijiao", grade: 7, factionId: "sect_shaolin", power: 19, poison: null, evil: false },
+      { id: "m_wuhu_df7", name: "五虎断门刀", skill: "daofa", grade: 7, factionId: null, power: 19, poison: null, evil: false },
       { id: "m_xuehou_df7", name: "赤砂断魂刀", skill: "daofa", grade: 7, factionId: "sect_xuehou", power: 19, poison: "blood", evil: true },
       { id: "m_zhujian_jf7", name: "巨阙千钧剑", skill: "jianfa", grade: 7, factionId: "sect_zhujian", power: 19, poison: null, evil: false },
       { id: "m_shaolin_cb7", name: "韦陀伏魔棍", skill: "changbing", grade: 7, factionId: "sect_shaolin", power: 19, poison: null, evil: false },
@@ -208,6 +215,7 @@
 
       // --- 六品（内门执事） ---
       { id: "m_wudang_ng6", name: "纯阳无极功", skill: "neigong", grade: 6, factionId: "sect_wudang", power: 24, poison: null, evil: false },
+      { id: "m_gov_ng6", name: "军阵混元功", skill: "neigong", grade: 6, factionId: "gov_luozhou", power: 24, poison: null, evil: false },
       { id: "m_wudang_qg6", name: "梯云纵", skill: "qinggong", grade: 6, factionId: "sect_wudang", power: 24, poison: null, evil: false },
       { id: "m_yuanshan_ht6", name: "铁壁不动身", skill: "huti", grade: 6, factionId: "sect_yuanshan", power: 24, poison: null, evil: false },
       { id: "m_wudang_qz6", name: "武当绵掌", skill: "quanzhang", grade: 6, factionId: "sect_wudang", power: 25, poison: null, evil: false },
@@ -237,6 +245,7 @@
 
       // --- 四品（分舵主 / 堂主绝艺） ---
       { id: "m_wudang_ng4", name: "紫气东来功", skill: "neigong", grade: 4, factionId: "sect_wudang", power: 37, poison: null, evil: false },
+      { id: "m_gov_ng4", name: "镇岳龙象功", skill: "neigong", grade: 4, factionId: "gov_luozhou", power: 37, poison: null, evil: false },
       { id: "m_xuehou_ng4", name: "血溟蚀心功", skill: "neigong", grade: 4, factionId: "sect_xuehou", power: 37, poison: "erode", evil: true },
       { id: "m_shaolin_qg4", name: "一苇渡江步", skill: "qinggong", grade: 4, factionId: "sect_shaolin", power: 37, poison: null, evil: false },
       { id: "m_shaolin_ht4", name: "菩提护体罡", skill: "huti", grade: 4, factionId: "sect_shaolin", power: 37, poison: null, evil: false },
@@ -426,6 +435,24 @@
         if (this.ARMORS[i].id === id) return this.ARMORS[i];
       }
       return this.ARMORS[0];
+    },
+
+    // v2.1.5 按兵甲底胚 tier 严格限定炉火精锻上限（杜绝凡兵猎弓敲成 +37 神兵）
+    getGearForgeMaxBonus: function (metaOrId, isArmor) {
+      var meta = typeof metaOrId === "string"
+        ? (isArmor ? this.getArmorMeta(metaOrId) : this.getWeaponMeta(metaOrId))
+        : metaOrId;
+      var tier = meta && meta.tier !== undefined ? meta.tier : 0;
+      if (isArmor) {
+        if (tier >= 3) return 36;
+        if (tier === 2) return 23;
+        if (tier === 1) return 15;
+        return 6;
+      }
+      if (tier >= 3) return 36;
+      if (tier === 2) return 23;
+      if (tier === 1) return 20;
+      return 10;
     }
   });
 

@@ -121,10 +121,10 @@
       if (!actor || !actor.skills || !actor.skills[skillId]) return 40;
       var isMartial = LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1;
       if (!isMartial) {
-        return this.clamp(Math.floor((actor.skills[skillId].apt || 30) * 1.6), 28, 200);
+        return this.clamp(Math.floor((actor.skills[skillId].apt || 30) * 1.65 + 18), 36, 210);
       }
       var totalApt = this.getTotalAptitude(actor, skillId);
-      return this.clamp(Math.floor(totalApt * 1.5), 24, 220);
+      return this.clamp(Math.floor(totalApt * 1.55 + 18), 36, 220);
     },
 
     // v2.1.3 预设身份赋级时同步托底对应资质，杜绝出现 lv > getEffectiveSkillCap 的越界数据
@@ -132,17 +132,127 @@
       if (!actor || !actor.skills || !actor.skills[skillId]) return;
       var sk = actor.skills[skillId];
       var isMartial = LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1;
-      var ratio = isMartial ? 1.5 : 1.6;
+      var ratio = isMartial ? 1.55 : 1.65;
       var bookB = isMartial ? this.getBestBookBonus(actor, skillId) : 0;
-      var minApt = Math.max(18, Math.ceil(targetLv / ratio) - bookB + 2);
+      var minApt = Math.max(18, Math.ceil(Math.max(0, targetLv - 18) / ratio) - bookB + 2);
       if (sk.apt < minApt) sk.apt = this.clamp(minApt, 18, 99);
       var cap = this.getEffectiveSkillCap(actor, skillId);
       sk.lv = this.clamp(targetLv, 0, cap);
     },
 
+    // v2.1.5 分段陡增升级经验曲线（60级以后叠加二次方增长，拉开十年武道阶梯）
     getSkillExpReq: function (lv) {
       var L = Math.max(0, Math.floor(lv || 0));
-      return 25 + Math.floor(1.8 * L) + Math.floor((L * L) / 18);
+      var highExtra = L > 60 ? Math.floor(((L - 60) * (L - 60)) / 5) : 0;
+      return 32 + Math.floor(2.6 * L) + Math.floor((L * L) / 9) + highExtra;
+    },
+
+    getSkillTierIndex: function (lv) {
+      var L = Number(lv) || 0;
+      var gates = LS.Data.SKILL_TIER_GATES || [30, 60, 95, 130, 170];
+      for (var i = 0; i < gates.length; i++) {
+        if (L <= gates[i]) return i;
+      }
+      return gates.length;
+    },
+
+    getSkillTierLabel: function (skillId, lv) {
+      var idx = this.getSkillTierIndex(lv);
+      var isMartial = LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1;
+      var names = isMartial ? LS.Data.MARTIAL_TIER_NAMES : LS.Data.CRAFT_TIER_NAMES;
+      return (names && names[idx]) ? names[idx] : ("第" + (idx + 1) + "阶");
+    },
+
+    isAtBreakGate: function (actor, skillId) {
+      if (!actor || !actor.skills || !actor.skills[skillId]) return false;
+      var sk = actor.skills[skillId];
+      var gates = LS.Data.SKILL_TIER_GATES || [30, 60, 95, 130, 170];
+      if (gates.indexOf(sk.lv) === -1) return false;
+      if (sk.lv >= this.getEffectiveSkillCap(actor, skillId)) return false;
+      var curExp = (actor.skillExp && actor.skillExp[skillId]) || 0;
+      return curExp >= this.getSkillExpReq(sk.lv);
+    },
+
+    getBestManualGuideInfo: function (actor, skillId) {
+      var baseNoBook = 20;
+      if (!actor || !actor.bookProgress) return { bestGrade: 10, guideLv: baseNoBook, gradeBoost: 0.85, bestPct: 0 };
+      var bestGuide = baseNoBook;
+      var bestGrade = 10;
+      var bestPct = 0;
+      var table = LS.Data.MANUAL_GUIDE_LEVELS || { 10: 20, 9: 36, 8: 56, 7: 78, 6: 102, 5: 128, 4: 152, 3: 178, 2: 200, 1: 220 };
+      var keys = Object.keys(actor.bookProgress);
+      for (var i = 0; i < keys.length; i++) {
+        var meta = LS.Data.getManualMeta(keys[i]);
+        if (!meta || meta.skill !== skillId) continue;
+        var pct = this.getBookPct(actor, meta.id);
+        var fullGuide = table[meta.grade] || 36;
+        var ratio = pct >= 100
+          ? 1.0
+          : (pct >= 70 ? (0.86 + ((pct - 70) / 30) * 0.14) : (pct >= 30 ? (0.62 + ((pct - 30) / 40) * 0.24) : (0.28 + (pct / 30) * 0.34)));
+        var effGuide = Math.round(baseNoBook + (fullGuide - baseNoBook) * ratio);
+        if (effGuide > bestGuide || (effGuide === bestGuide && meta.grade < bestGrade)) {
+          bestGuide = effGuide;
+          bestGrade = meta.grade;
+          bestPct = pct;
+        }
+      }
+      var boost = bestGrade <= 9 ? (0.98 + (10 - bestGrade) * 0.052) : 0.85;
+      return { bestGrade: bestGrade, guideLv: bestGuide, gradeBoost: boost, bestPct: bestPct };
+    },
+
+    // v2.1.5 多维连续系数连乘经验算子（基准值 × 先天资质 × 六维属性 × 秘籍/识字引路 × 内功托底 × 心神专注 × 身心状态）
+    calcMultipliedSkillExp: function (actor, skillId, baseExp, opts) {
+      if (!actor || !actor.skills || !actor.skills[skillId]) return 0;
+      var o = opts || {};
+      var sk = actor.skills[skillId];
+      var curLv = sk.lv || 0;
+      var isMartial = LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1;
+      var innateApt = sk.apt || 30;
+      var mApt = this.clamp(0.52 + (innateApt / 100) * 0.88, 0.50, 1.42);
+
+      var at = actor.attrs || {};
+      var attrScore = isMartial
+        ? ((at.bon || 40) * 0.44 + (at.int || 40) * 0.34 + ((skillId === "qinggong" || skillId === "anqi") ? (at.agi || 40) : (at.str || 40)) * 0.22)
+        : ((at.int || 40) * 0.54 + ((skillId === "duanzao" || skillId === "yingzao" || skillId === "cailie") ? (at.str || 40) : ((skillId === "koucai" || skillId === "shangjia") ? (at.cha || 40) : (at.bon || 40))) * 0.46);
+      var mAttr = this.clamp(0.74 + (attrScore / 100) * 0.54, 0.72, 1.28);
+
+      var mGuide = 1.0;
+      if (isMartial) {
+        var gInfo = this.getBestManualGuideInfo(actor, skillId);
+        if (curLv <= gInfo.guideLv) {
+          mGuide = gInfo.gradeBoost;
+        } else {
+          mGuide = Math.max(0.08, gInfo.gradeBoost / (1 + Math.pow((curLv - gInfo.guideLv) / 12, 1.75)));
+        }
+      } else {
+        var litPct = this.getLiteracyPct(actor);
+        var litGuide = 26 + litPct * 1.55;
+        var litBoost = 0.92 + (litPct / 100) * 0.32;
+        if (curLv <= litGuide) {
+          mGuide = litBoost;
+        } else {
+          mGuide = Math.max(0.12, litBoost / (1 + Math.pow((curLv - litGuide) / 15, 1.65)));
+        }
+      }
+
+      var mQi = 1.0;
+      if (isMartial && skillId !== "neigong") {
+        var ngLv = (actor.skills.neigong && actor.skills.neigong.lv) || 0;
+        var qiSup = ngLv * 1.35 + 24;
+        if (curLv <= qiSup) {
+          mQi = 1.0 + Math.min(0.16, Math.max(0, ngLv - curLv) * 0.003);
+        } else {
+          mQi = this.clamp(1 / (1 + (curLv - qiSup) / 22), 0.28, 1.0);
+        }
+      }
+
+      var mFocus = o.focusMult !== undefined
+        ? o.focusMult
+        : ((LS.Industry && LS.Industry.getActiveStaffTrainMult) ? LS.Industry.getActiveStaffTrainMult(actor) : 1.0);
+      var mState = o.stateMult !== undefined ? o.stateMult : 1.0;
+      var mult = Math.max(1, Number(o.stepMult) || 1);
+      var raw = (Number(baseExp) || 10) * mApt * mAttr * mGuide * mQi * mFocus * mState * mult;
+      return Math.max(1, Math.round(raw));
     },
 
     acquireManual: function (actor, manualMeta, opts) {
@@ -207,9 +317,10 @@
       if (!actor) return;
       var meta = typeof weaponMetaOrId === "string" ? LS.Data.getWeaponMeta(weaponMetaOrId) : weaponMetaOrId;
       if (!meta) meta = LS.Data.WEAPONS[0];
+      var maxB = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(meta, false) : 36;
       actor.weaponId = meta.id;
       actor.weaponName = customName || meta.name;
-      actor.weaponBonus = customBonus !== undefined ? customBonus : meta.power;
+      actor.weaponBonus = Math.min(maxB, customBonus !== undefined ? customBonus : meta.power);
       actor.weaponDur = 100;
     },
 
@@ -353,9 +464,10 @@
       if (!actor) return;
       var meta = typeof armorMetaOrId === "string" ? LS.Data.getArmorMeta(armorMetaOrId) : armorMetaOrId;
       if (!meta) meta = LS.Data.ARMORS[0];
+      var maxB = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(meta, true) : 36;
       actor.armorId = meta.id;
       actor.armorName = customName || meta.name;
-      actor.armorBonus = customBonus !== undefined ? customBonus : meta.def;
+      actor.armorBonus = Math.min(maxB, customBonus !== undefined ? customBonus : meta.def);
       actor.armorDur = 100;
     },
 
@@ -761,6 +873,9 @@
         attrs: attrs,
         skills: skills,
         skillExp: skillExp,
+        breakAccum: {},
+        breakCd: {},
+        fameDuelCd: {},
         bookProgress: {},
         teachCd: {},
         wounds: wounds,
@@ -804,29 +919,34 @@
         actor.fame += randInt(35, 110);
         if (tier12W.length) this.equipWeapon(actor, pick(tier12W));
         this.equipArmor(actor, "a_leather");
-      } else if (rolePreset === "doctor") {
+      } else if (rolePreset === "doctor" || rolePreset === "grand_doctor") {
+        var isGrandDoc = rolePreset === "grand_doctor";
         actor.roleTag = "坐堂名医";
         actor.intent = "wealth";
         actor.jobId = "master_doctor";
-        actor.skills.yishu.apt = randInt(78, 98);
-        this.ensureSkillLvWithAptFloor(actor, "yishu", randInt(75, 120));
-        actor.literacyExp = this.literacyPctToExp(randInt(45, 72));
+        actor.skills.yishu.apt = isGrandDoc ? randInt(82, 98) : randInt(60, 84);
+        this.ensureSkillLvWithAptFloor(actor, "yishu", isGrandDoc ? randInt(98, 112) : randInt(52, 78));
+        actor.literacyExp = this.literacyPctToExp(isGrandDoc ? randInt(58, 82) : randInt(32, 54));
         actor.hidden.kindness = clamp(actor.hidden.kindness + 18, 45, 95);
-        this.addWen(actor, randInt(12000, 38000));
-      } else if (rolePreset === "smith") {
+        this.addWen(actor, isGrandDoc ? randInt(18000, 42000) : randInt(9000, 22000));
+      } else if (rolePreset === "smith" || rolePreset === "grand_smith") {
+        var isGrandSmith = rolePreset === "grand_smith";
         actor.roleTag = "铸兵名匠";
         actor.intent = "wealth";
         actor.jobId = "master_smith";
-        actor.skills.duanzao.apt = randInt(78, 98);
-        this.ensureSkillLvWithAptFloor(actor, "duanzao", randInt(74, 122));
-        this.addWen(actor, randInt(10000, 32000));
-      } else if (rolePreset === "seer") {
+        actor.skills.duanzao.apt = isGrandSmith ? randInt(84, 98) : randInt(60, 84);
+        this.ensureSkillLvWithAptFloor(actor, "duanzao", isGrandSmith ? randInt(100, 114) : randInt(52, 80));
+        actor.literacyExp = this.literacyPctToExp(isGrandSmith ? randInt(56, 78) : randInt(28, 50));
+        if (isGrandSmith) actor.bag.ore = 1;
+        this.addWen(actor, isGrandSmith ? randInt(18000, 38000) : randInt(8000, 22000));
+      } else if (rolePreset === "seer" || rolePreset === "grand_seer") {
+        var isGrandSeer = rolePreset === "grand_seer";
         actor.roleTag = "隐世术士";
-        actor.skills.xuanshu.apt = randInt(75, 99);
-        this.ensureSkillLvWithAptFloor(actor, "xuanshu", randInt(72, 110));
+        actor.skills.xuanshu.apt = isGrandSeer ? randInt(82, 99) : randInt(60, 85);
+        this.ensureSkillLvWithAptFloor(actor, "xuanshu", isGrandSeer ? randInt(96, 110) : randInt(50, 76));
         actor.attrs.int = clamp(actor.attrs.int + 18, 55, 96);
-        actor.literacyExp = this.literacyPctToExp(randInt(65, 92));
-        this.addWen(actor, randInt(9000, 30000));
+        actor.literacyExp = this.literacyPctToExp(isGrandSeer ? randInt(68, 92) : randInt(42, 66));
+        this.addWen(actor, randInt(9000, 28000));
       } else if (rolePreset === "merchant" || rolePreset === "auto_merchant") {
         actor.roleTag = "四方行商";
         actor.rank = "四方行商";
@@ -1084,52 +1204,247 @@
       }
     },
 
-    gainSkillExp: function (actor, skillId, rawExp) {
-      if (!actor || !actor.skills || !actor.skills[skillId] || rawExp <= 0) return { expAdded: 0, lvGained: 0, capped: false };
+    calcBreakthroughProb: function (actor, skillId, contextMode) {
+      if (!actor || !actor.skills || !actor.skills[skillId]) {
+        return { prob: 0, accumMult: 1, baseP: 0, guideM: 1, foundM: 1, mindM: 1, ctxM: 1, req: 100 };
+      }
+      var sk = actor.skills[skillId];
+      var gateLv = sk.lv || 30;
+      var isMartial = LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1;
+      var baseMap = { 30: 0.36, 60: 0.22, 95: 0.12, 130: 0.065, 170: 0.035 };
+      var baseP = baseMap[gateLv] || 0.15;
+
+      var guideM = 1.0;
+      if (isMartial) {
+        var gInfo = this.getBestManualGuideInfo(actor, skillId);
+        var gap = gInfo.guideLv - gateLv;
+        guideM = gap >= 0
+          ? this.clamp(1.0 + gap * 0.012, 1.0, 1.50)
+          : this.clamp(Math.pow(0.5, Math.abs(gap) / 14), 0.04, 1.0);
+      } else {
+        var litMap = { 30: 10, 60: 24, 95: 40, 130: 58, 170: 78 };
+        var litGap = this.getLiteracyPct(actor) - (litMap[gateLv] || 20);
+        guideM = litGap >= 0
+          ? this.clamp(1.0 + litGap * 0.01, 1.0, 1.45)
+          : this.clamp(Math.pow(0.5, Math.abs(litGap) / 12), 0.08, 1.0);
+      }
+
+      var foundM = 1.0;
+      if (isMartial && skillId !== "neigong") {
+        var targetQi = Math.round((gateLv - 15) * 0.68);
+        var ngLv = (actor.skills.neigong && actor.skills.neigong.lv) || 0;
+        foundM = ngLv >= targetQi
+          ? this.clamp(1.0 + (ngLv - targetQi) * 0.008, 1.0, 1.35)
+          : this.clamp(Math.pow(0.5, (targetQi - ngLv) / 14), 0.12, 1.0);
+      } else {
+        foundM = this.clamp(0.75 + ((sk.apt || 40) / 100) * 0.55, 0.72, 1.30);
+      }
+
+      var at = actor.attrs || {};
+      var disc = (actor.hidden && actor.hidden.discipline !== undefined) ? actor.hidden.discipline : 50;
+      var mindM = this.clamp(0.72 + ((at.int || 40) / 100) * 0.34 + ((at.wil || 40) / 100) * 0.24 + (disc / 100) * 0.14, 0.75, 1.45);
+      var ctxM = contextMode === "lethal_duel"
+        ? 2.60
+        : (contextMode === "master_guide" ? 2.25 : ((contextMode === "strong_spar" || contextMode === "craft_masterwork") ? 1.55 : 1.0));
+      var req = this.getSkillExpReq(gateLv);
+      var accum = (actor.breakAccum && actor.breakAccum[skillId]) || 0;
+      var accumMult = 1.0 + Math.min(1.50, accum / Math.max(1, req));
+      var prob = this.clamp(baseP * guideM * foundM * mindM * ctxM * accumMult, 0.008, 0.92);
+
+      return {
+        prob: prob,
+        accumMult: accumMult,
+        baseP: baseP,
+        guideM: guideM,
+        foundM: foundM,
+        mindM: mindM,
+        ctxM: ctxM,
+        req: req
+      };
+    },
+
+    trySkillBreakthrough: function (actor, skillId, contextMode, opts) {
+      if (!this.isAtBreakGate(actor, skillId)) return { ok: false, notAtGate: true };
+      var sk = actor.skills[skillId];
+      var gateLv = sk.lv;
+      var s = this.current;
+      var tick = s ? s.tick : 1;
+      if (!actor.breakCd) actor.breakCd = {};
+
+      if (contextMode === "seclusion" || contextMode === "craft_practice") {
+        if ((actor.breakCd[skillId] || 0) > tick) {
+          if (actor.isPlayer && !(opts && opts.silentFail)) {
+            this.addLog("normal", "【调息待冲】前次冲击「" + LS.Data.getSkillName(skillId) + "」玄关余劲未平，尚需调息 " + (actor.breakCd[skillId] - tick) + " 日方可再冲。");
+          }
+          return { ok: false, onCd: true };
+        }
+        if (contextMode === "seclusion") {
+          if ((actor.stamina || 0) < 15) {
+            if (actor.isPlayer && !(opts && opts.silentFail)) {
+              this.addLog("normal", "精力不足（闭关冲阶需体力 ≥ 15）。");
+            }
+            return { ok: false, lowStam: true };
+          }
+          actor.stamina = Math.max(0, actor.stamina - 14);
+        }
+        actor.breakCd[skillId] = tick + 4;
+      }
+
+      var info = this.calcBreakthroughProb(actor, skillId, contextMode);
+      var ok = Math.random() < info.prob;
+      var pctTag = "[破阶率 " + Math.max(1, Math.round(info.prob * 100)) + "% · " + (ok ? "成" : "败") + "]";
+
+      if (ok) {
+        sk.lv = Math.min(this.getEffectiveSkillCap(actor, skillId), gateLv + 1);
+        actor.skillExp[skillId] = 0;
+        if (actor.breakAccum) delete actor.breakAccum[skillId];
+        if (actor.breakCd) delete actor.breakCd[skillId];
+
+        var newTierLabel = this.getSkillTierLabel(skillId, sk.lv);
+        var fameAdd = gateLv >= 170 ? 55 : (gateLv >= 130 ? 30 : (gateLv >= 95 ? 15 : (gateLv >= 60 ? 5 : 0)));
+        if (fameAdd > 0) actor.fame = (actor.fame || 0) + fameAdd;
+        if (s && s.auditStats) s.auditStats.tierBreakthroughs = (s.auditStats.tierBreakthroughs || 0) + 1;
+
+        if (gateLv >= 95 || (actor.isPlayer && gateLv >= 60)) {
+          this.recordLife(
+            actor,
+            "「" + LS.Data.getSkillName(skillId) + "」冲破瓶颈迈入【" + newTierLabel + "】之境（" + sk.lv + "级）",
+            gateLv >= 95 ? { discipline: 2 } : null,
+            gateLv >= 95
+          );
+        }
+        if (actor.isPlayer) {
+          var ctxDesc = contextMode === "lethal_duel"
+            ? "生死搏杀间勘破玄关，"
+            : (contextMode === "master_guide" ? "蒙前辈拆解关窍，" : (contextMode === "strong_spar" ? "强敌拆招印证之下灵台顿明，" : ""));
+          this.addLog(
+            "important",
+            "【破阶晋境】" + ctxDesc + "你的「" + LS.Data.getSkillName(skillId) + "」一举冲破 " + gateLv +
+            " 级关隘，正式踏入【" + newTierLabel + "】（升至 " + sk.lv + " 级" + (fameAdd > 0 ? (" · 声望 +" + fameAdd) : "") + "）！",
+            pctTag
+          );
+        }
+        return { ok: true, prob: info.prob, newLv: sk.lv, tierLabel: newTierLabel };
+      }
+
+      var backlashNote = "";
+      if (contextMode === "seclusion" && gateLv >= 95 && info.foundM < 0.60 && Math.random() < 0.24) {
+        actor.wounds.torso.int = this.clamp(actor.wounds.torso.int + 7, 0, 110);
+        actor.poisons.stagnant = this.clamp((actor.poisons.stagnant || 0) + 5, 0, 100);
+        backlashNote = "，且因内功根基虚浮引动真气逆乱（躯干内伤+7/郁毒+5）";
+      }
+      if (actor.isPlayer && !(opts && opts.silentFail)) {
+        var lackHint = info.guideM < 0.65
+          ? "（所参秘籍/文理品阶尚浅，难窥高阶堂奥）"
+          : (info.foundM < 0.65 ? "（内功根基尚浅，真气难继）" : "（火候尚差一线，溢出经验正按20%化为破境积淀）");
+        this.addLog(
+          backlashNote ? "combat" : "normal",
+          "【冲阶未果】你凝神冲击「" + LS.Data.getSkillName(skillId) + "」" + gateLv + " 级玄关未能功成" + backlashNote + lackHint + "。",
+          pctTag
+        );
+      }
+      return { ok: false, prob: info.prob };
+    },
+
+    // v2.1.5 经验注入：逢 [30, 60, 95, 130, 170] 关口满槽停驻待破阶，溢出经验按 20% 转化为下次冲关成功率积淀
+    gainSkillExp: function (actor, skillId, rawExp, opts) {
+      if (!actor || !actor.skills || !actor.skills[skillId] || rawExp <= 0) {
+        return { expAdded: 0, lvGained: 0, capped: false, atGate: false, accumAdded: 0, brokeThrough: false };
+      }
       var sk = actor.skills[skillId];
       var cap = this.getEffectiveSkillCap(actor, skillId);
-      if (sk.lv >= cap) return { expAdded: 0, lvGained: 0, capped: true };
+      if (sk.lv >= cap) return { expAdded: 0, lvGained: 0, capped: true, atGate: false, accumAdded: 0, brokeThrough: false };
       if (!actor.skillExp) actor.skillExp = {};
+      if (!actor.breakAccum) actor.breakAccum = {};
 
       var curveMult = 1.0;
-      if (actor.hidden.curve === "early") {
-        curveMult = actor.age < 24 ? 1.25 : (actor.age > 38 ? 0.80 : 1.0);
-      } else if (actor.hidden.curve === "late") {
-        curveMult = actor.age < 24 ? 0.75 : (actor.age > 32 ? 1.30 : 1.05);
-      } else {
-        curveMult = actor.age >= 45 ? 0.90 : 1.0;
+      if (!(opts && opts.preCurved)) {
+        if (actor.hidden.curve === "early") {
+          curveMult = actor.age < 24 ? 1.20 : (actor.age > 38 ? 0.85 : 1.0);
+        } else if (actor.hidden.curve === "late") {
+          curveMult = actor.age < 24 ? 0.82 : (actor.age > 32 ? 1.25 : 1.05);
+        } else {
+          curveMult = actor.age >= 45 ? 0.92 : 1.0;
+        }
       }
 
       var expAdded = Math.max(1, Math.round(rawExp * curveMult));
-      actor.skillExp[skillId] = (actor.skillExp[skillId] || 0) + expAdded;
+      var remExp = expAdded;
       var lvGained = 0;
-      while (sk.lv < cap) {
+      var accumAdded = 0;
+      var brokeThrough = false;
+      var gates = LS.Data.SKILL_TIER_GATES || [30, 60, 95, 130, 170];
+
+      while (sk.lv < cap && remExp > 0) {
         var req = this.getSkillExpReq(sk.lv);
-        if (actor.skillExp[skillId] >= req) {
-          actor.skillExp[skillId] -= req;
-          sk.lv += 1;
-          lvGained += 1;
+        var curE = actor.skillExp[skillId] || 0;
+        var isGateLv = gates.indexOf(sk.lv) !== -1;
+
+        if (isGateLv) {
+          if (curE + remExp >= req) {
+            var overflow = (curE + remExp) - req;
+            actor.skillExp[skillId] = req;
+            remExp = 0;
+            if (overflow > 0) {
+              var addAcc = Math.max(1, Math.round(overflow * 0.20));
+              actor.breakAccum[skillId] = Math.min(req * 2, (actor.breakAccum[skillId] || 0) + addAcc);
+              accumAdded += addAcc;
+            }
+            break;
+          } else {
+            actor.skillExp[skillId] = curE + remExp;
+            remExp = 0;
+            break;
+          }
         } else {
-          break;
+          if (curE + remExp >= req) {
+            remExp = (curE + remExp) - req;
+            actor.skillExp[skillId] = 0;
+            sk.lv += 1;
+            lvGained += 1;
+          } else {
+            actor.skillExp[skillId] = curE + remExp;
+            remExp = 0;
+            break;
+          }
         }
       }
-      if (sk.lv >= cap) actor.skillExp[skillId] = 0;
-      return { expAdded: expAdded, lvGained: lvGained, capped: sk.lv >= cap };
+
+      if (sk.lv >= cap) {
+        actor.skillExp[skillId] = 0;
+        delete actor.breakAccum[skillId];
+      }
+
+      var atGateNow = this.isAtBreakGate(actor, skillId);
+      if (atGateNow && LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) === -1 && !(opts && opts.noAutoCraftBreak)) {
+        var sCur = this.current;
+        var tickNow = sCur ? sCur.tick : 1;
+        if (!actor.breakCd || (actor.breakCd[skillId] || 0) <= tickNow) {
+          var bRes = this.trySkillBreakthrough(actor, skillId, (opts && opts.breakContext) || "craft_practice", { silentFail: true });
+          if (bRes && bRes.ok) {
+            lvGained += 1;
+            brokeThrough = true;
+            atGateNow = false;
+          }
+        }
+      }
+
+      return {
+        expAdded: expAdded,
+        lvGained: lvGained,
+        capped: sk.lv >= cap,
+        atGate: atGateNow,
+        accumAdded: accumAdded,
+        brokeThrough: brokeThrough
+      };
     },
 
-    gainSkill: function (actor, skillId, baseGain) {
+    gainSkill: function (actor, skillId, baseGain, breakCtx) {
       var sk = actor && actor.skills ? actor.skills[skillId] : null;
       if (!sk) return 0;
-      var isMartial = LS.Data.MARTIAL_ALL_SKILLS.indexOf(skillId) !== -1;
-      var totalApt = this.getTotalAptitude(actor, skillId);
-      var expVal;
-      if (isMartial) {
-        expVal = Math.max(8, Math.round(totalApt * 0.45 * Math.max(1, baseGain || 1)));
-      } else {
-        var intBonus = ((actor.attrs && actor.attrs.int) || 35) * 0.16;
-        expVal = Math.max(6, Math.round((totalApt * 0.36 + intBonus) * Math.max(1, baseGain || 1)));
-      }
-      var res = this.gainSkillExp(actor, skillId, expVal);
+      var units = Math.max(0.5, Number(baseGain) || 1);
+      var expVal = this.calcMultipliedSkillExp(actor, skillId, 5.5 * units, { focusMult: 1.0, stepMult: 1 });
+      var res = this.gainSkillExp(actor, skillId, expVal, { breakContext: breakCtx || "craft_practice" });
       return res.lvGained;
     },
 
@@ -1758,56 +2073,78 @@
       s.npcs = aliveList.concat(importantDead);
     },
 
+    // v2.1.5 全阶门派初始武库与内外修为同步校准（根治镇守使/长老零内功空心化，精准对齐六阶江湖战力金字塔）
     grantInitialFactionManuals: function (actor, fac) {
       if (!actor || !fac) return;
-      var minG = actor.rankLv >= 5 ? 1 : (actor.rankLv >= 4 ? 2 : (actor.rankLv >= 3 ? 4 : (actor.rankLv >= 2 ? 5 : (actor.rankLv >= 1 ? 7 : 8))));
+      var rLv = Math.max(0, actor.rankLv || 0);
+      var minG = rLv >= 5 ? 1 : (rLv >= 4 ? 2 : (rLv >= 3 ? 4 : (rLv >= 2 ? 5 : (rLv >= 1 ? 7 : 8))));
       if (!fac.isHQ && minG < 4) minG = 4;
       var pool = LS.Data.getManualsByFaction(fac.id, minG).slice();
       if (!pool.length) {
         pool = LS.Data.MANUALS.filter(function (m) { return !m.factionId && m.grade >= Math.max(7, minG); });
       }
-      if (actor.rankLv >= 2) {
-        pool.sort(function (a, b) { return a.grade - b.grade; });
-      } else {
-        pool.sort(function (a, b) { return b.grade - a.grade; });
+      if (rLv >= 2) pool.sort(function (a, b) { return a.grade - b.grade; });
+      else pool.sort(function (a, b) { return b.grade - a.grade; });
+
+      var outerPool = pool.filter(function (m) { return LS.Data.COMBAT_SKILLS.indexOf(m.skill) !== -1; });
+      var ngPool = pool.filter(function (m) { return m.skill === "neigong"; });
+      if (!ngPool.length) {
+        ngPool = LS.Data.MANUALS.filter(function (m) {
+          return m.skill === "neigong" && !m.evil && (!m.factionId || (rLv >= 3 && m.grade >= Math.max(4, minG) && m.grade <= 7));
+        }).sort(function (a, b) { return rLv >= 2 ? (a.grade - b.grade) : (b.grade - a.grade); });
       }
+      var bodyPool = pool.filter(function (m) { return m.skill === "qinggong" || m.skill === "huti"; });
+      if (!bodyPool.length) {
+        bodyPool = LS.Data.MANUALS.filter(function (m) { return (m.skill === "qinggong" || m.skill === "huti") && !m.factionId; });
+      }
+
       var chosen = [];
-      var usedSk = {};
-      for (var pi = 0; pi < pool.length; pi++) {
-        if (!usedSk[pool[pi].skill]) {
-          chosen.push(pool[pi]);
-          usedSk[pool[pi].skill] = true;
-        }
-      }
-      for (var pj = 0; pj < pool.length && chosen.length < 4; pj++) {
-        if (chosen.indexOf(pool[pj]) === -1) chosen.push(pool[pj]);
-      }
-      var count = actor.rankLv >= 4 ? 3 : (actor.rankLv >= 2 ? 2 : 1);
-      for (var i = 0; i < Math.min(count, chosen.length); i++) {
-        var m = chosen[i];
-        var initPct = actor.rankLv >= 4 ? this.randInt(75, 100) : (actor.rankLv >= 2 ? this.randInt(45, 85) : this.randInt(20, 55));
-        if (actor.skills[m.skill] && actor.rankLv >= 2) {
+      if (outerPool.length > 0) chosen.push(outerPool[0]);
+      if (ngPool.length > 0 && rLv >= 1) chosen.push(ngPool[0]);
+      if (rLv >= 3 && bodyPool.length > 0) chosen.push(bodyPool[0]);
+      if (rLv >= 4 && outerPool.length > 1) chosen.push(outerPool[1]);
+      if (!chosen.length && pool.length > 0) chosen.push(pool[0]);
+
+      var rankBands = {
+        0: { main: [18, 29], ng: [12, 22], body: [10, 20], pct: [20, 50] },
+        1: { main: [36, 54], ng: [26, 40], body: [22, 36], pct: [35, 68] },
+        2: { main: [63, 84], ng: [48, 66], body: [40, 58], pct: [52, 85] },
+        3: { main: [97, 120], ng: [74, 94], body: [56, 78], pct: [68, 95] },
+        4: { main: [132, 156], ng: [106, 132], body: [82, 108], pct: [78, 100] },
+        5: { main: [171, 194], ng: [142, 174], body: [110, 138], pct: [88, 100] }
+      };
+      var band = rankBands[this.clamp(rLv, 0, 5)] || rankBands[0];
+      var self = this;
+
+      chosen.forEach(function (m) {
+        var initPct = self.randInt(band.pct[0], band.pct[1]);
+        if (actor.skills[m.skill] && rLv >= 2) {
           var gRule = LS.Data.getGradeRule(m.grade);
-          actor.skills[m.skill].apt = Math.max(actor.skills[m.skill].apt, Math.min(96, gRule.aptReq + this.randInt(2, 16)));
+          actor.skills[m.skill].apt = Math.max(actor.skills[m.skill].apt, Math.min(97, gRule.aptReq + self.randInt(2, 14)));
         }
-        this.acquireManual(actor, m, { initPct: initPct });
-        var cap = this.getEffectiveSkillCap(actor, m.skill);
-        if (actor.skills[m.skill]) {
-          actor.skills[m.skill].lv = this.clamp(Math.round(cap * (0.42 + Math.max(0, actor.rankLv) * 0.10)), 10, cap);
-        }
+        self.acquireManual(actor, m, { initPct: initPct });
+        var targetRange = m.skill === "neigong" ? band.ng : ((m.skill === "qinggong" || m.skill === "huti") ? band.body : band.main);
+        self.ensureSkillLvWithAptFloor(actor, m.skill, Math.max(actor.skills[m.skill].lv, self.randInt(targetRange[0], targetRange[1])));
+      });
+
+      // 确保中高层即便本门缺内轻护专属秘谱，内功与轻功/护体根基亦与职级匹配，绝不空心
+      this.ensureSkillLvWithAptFloor(actor, "neigong", Math.max(actor.skills.neigong.lv, this.randInt(band.ng[0], band.ng[1])));
+      if (rLv >= 2) {
+        var bodySk = (fac.id === "sect_shaolin" || fac.line === "court") ? "huti" : "qinggong";
+        this.ensureSkillLvWithAptFloor(actor, bodySk, Math.max(actor.skills[bodySk].lv, this.randInt(band.body[0], band.body[1])));
       }
-      // 同步校准全员门派随身兵甲：少林优先钝器棍杖/护手，中高层严格对齐最高外功，基层弟子亦配对口入门兵刃
-      if (actor.rankLv >= 2) {
-        var maxTier = actor.rankLv >= 5 ? 3 : 2;
+
+      if (rLv >= 2) {
+        var maxTier = rLv >= 5 ? 3 : 2;
         this.equipMatchingStarterWeapon(actor, maxTier);
         var preferLight = (fac.id === "sect_shaolin" || fac.id === "sect_wudang" || fac.id === "sect_baihua" || fac.id === "sect_jieqing" || (actor.skills.qinggong && actor.skills.qinggong.lv >= 55));
-        if (actor.rankLv >= 4) {
+        if (rLv >= 4) {
           this.equipArmor(actor, preferLight ? "a_soft" : "a_chain");
         } else {
           this.equipArmor(actor, "a_leather");
         }
       } else if (!this.isChild(actor)) {
-        this.equipMatchingStarterWeapon(actor, actor.rankLv >= 1 ? 1 : 0);
+        this.equipMatchingStarterWeapon(actor, rLv >= 1 ? 1 : 0);
       }
     }
   });

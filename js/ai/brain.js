@@ -822,11 +822,12 @@
         }
       }
 
-      // 高资产武人（含挂机主角）或携矿匠师在商埠时，小概率委托/亲手开炉淬炼随身良兵
+      // 高资产武人（含挂机主角）或携矿匠师在商埠时，小概率委托/亲手开炉淬炼随身良兵（严格遵从底胚胎骨上限）
       if (!isCaravan && actor.weaponId !== "w_dagger" && totalW >= 5200 && Math.random() < 0.22) {
         var curWB = actor.weaponBonus || 0;
+        var wForgeCap = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(actor.weaponId, false) : 20;
         var canForgeMat = curWB < 15 || (curWB < 24 && ((actor.cargo && actor.cargo.g_iron && actor.cargo.g_iron.qty > 0) || (actor.bag && actor.bag.ore > 0))) || ((actor.bag && actor.bag.ore > 0));
-        if (canForgeMat && curWB < 30) {
+        if (canForgeMat && curWB < wForgeCap) {
           var fMode = (actor.skills.duanzao && actor.skills.duanzao.lv >= 48) ? (smithCtx.ownBigFurnace ? "own" : "rent") : "master";
           if (this.Economy.forgeGear(actor, false, fMode)) return;
         }
@@ -969,7 +970,7 @@
         }
       }
 
-      // 名医与名匠常驻五大商埠坐镇；宗师名匠（duanzao>=85）周期性触发「神兵出世」
+      // 名医与名匠常驻五大商埠坐镇；四阶名匠（duanzao>=100）携真玄铁时周期性触发「神兵出世」
       if (!actor.isPlayer && (actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠")) {
         if (!t.hasMarket || actor.z !== 0) {
           var nearM = LS.World.findNearestMarket(actor.x, actor.y);
@@ -979,11 +980,11 @@
         if (actor.roleTag === "铸兵名匠" && this.Economy && this.Economy.tryMasterForgeDivineWeapon) {
           if (this.Economy.tryMasterForgeDivineWeapon(actor)) return;
         }
-        if (Math.random() < 0.55) {
-          LS.State.gainSkill(actor, actor.roleTag === "坐堂名医" ? "yishu" : "duanzao", 2);
+        if (Math.random() < 0.34) {
+          LS.State.gainSkill(actor, actor.roleTag === "坐堂名医" ? "yishu" : "duanzao", 0.75);
           intent = Math.random() < 0.6 ? "martial" : "social";
         }
-      } else if (!actor.isPlayer && actor.skills && actor.skills.duanzao && actor.skills.duanzao.lv >= 85 &&
+      } else if (!actor.isPlayer && actor.skills && actor.skills.duanzao && actor.skills.duanzao.lv >= 100 &&
                  ((t.hasMarket && actor.z === 0) || (actor.x === -4 && actor.y === 4 && actor.z === 0))) {
         if (this.Economy && this.Economy.tryMasterForgeDivineWeapon && this.Economy.tryMasterForgeDivineWeapon(actor)) {
           return;
@@ -1266,6 +1267,18 @@
           }
         }
 
+        // v2.1.5 卡在 [30/60/95/130/170] 破阶关口时，若同格有造诣高出 15 级以上的前辈师友，按概率优先上前求教破阶
+        var hasGateSkill = watchSkills.some(function (sid) { return LS.State.isAtBreakGate && LS.State.isAtBreakGate(actor, sid); });
+        if (hasGateSkill && hereNpcs.length > 0 && LS.Combat.findBreakableSkillsFromMaster && Math.random() < 0.48) {
+          for (var bi = 0; bi < hereNpcs.length; bi++) {
+            var bMaster = hereNpcs[bi];
+            if (bMaster.alive && (bMaster.busyUntilTick || 0) < (sCur ? sCur.tick : 0) &&
+                LS.Combat.findBreakableSkillsFromMaster(actor, bMaster).length > 0) {
+              if (LS.Combat.askBreakthroughGuide(actor, bMaster, null)) return;
+            }
+          }
+        }
+
         // v2.1.3_2/4 无门派散人（含挂机主角）在非商埠格卡入无谱迷障、缺入门兵刃、需入城求书认字或携满无本猎物时，主动赶赴最近安全商埠
         if ((!t.hasMarket || actor.z !== 0) && !LS.State.isChild(actor) && !actor.factionId && !actor.partyLeaderId &&
             (!actor.isPlayer || !actor.autoDest) && (actor.stamina || 0) >= 16) {
@@ -1341,16 +1354,43 @@
           return;
         }
 
-        var trainId = focusId && uncapped.indexOf(focusId) !== -1
-          ? focusId
-          : (uncapped.indexOf(spec.main) !== -1 && Math.random() < 0.62 ? spec.main : LS.State.pick(uncapped));
+        // v2.1.5 演武：内功滞后自动补修筑基 + 满槽自动闭关冲阶/积淀 + 每日多系数连乘稳定获取经验
+        var curTickM = sCur ? sCur.tick : 1;
+        var nonGated = uncapped.filter(function (sid) { return !LS.State.isAtBreakGate(actor, sid); });
+        var mainCurLv = (actor.skills[spec.main] && actor.skills[spec.main].lv) || 0;
+        var ngCurLv = (actor.skills.neigong && actor.skills.neigong.lv) || 0;
+        var trainId;
+        if (focusId && uncapped.indexOf(focusId) !== -1) {
+          trainId = focusId;
+        } else if (nonGated.indexOf("neigong") !== -1 && mainCurLv > ngCurLv * 1.35 + 20 && Math.random() < 0.68) {
+          trainId = "neigong";
+        } else if (nonGated.indexOf(spec.main) !== -1 && Math.random() < 0.64) {
+          trainId = spec.main;
+        } else if (nonGated.length > 0 && Math.random() < 0.72) {
+          trainId = LS.State.pick(nonGated);
+        } else {
+          trainId = uncapped.indexOf(spec.main) !== -1 ? spec.main : LS.State.pick(uncapped);
+        }
+
+        // 若当前选中项（或玩家专修项）正卡在待破阶关口且调息冷却已毕，挂机自动尝试闭关冲阶
+        var readyGates = uncapped.filter(function (sid) {
+          return LS.State.isAtBreakGate(actor, sid) && (!actor.breakCd || (actor.breakCd[sid] || 0) <= curTickM);
+        });
+        if (actor.isPlayer && readyGates.length > 0 && (actor.stamina || 0) >= 16) {
+          var pickGate = (focusId && readyGates.indexOf(focusId) !== -1)
+            ? focusId
+            : (readyGates.indexOf(spec.main) !== -1 ? spec.main : readyGates[0]);
+          if (focusId === pickGate || Math.random() < 0.58) {
+            LS.State.trySkillBreakthrough(actor, pickGate, "seclusion", { silentFail: false });
+            return;
+          }
+        }
+
         var totalApt = LS.State.getTotalAptitude(actor, trainId);
-        var innateApt = (actor.skills[trainId] && actor.skills[trainId].apt) || 30;
-        var curLv = (actor.skills[trainId] && actor.skills[trainId].lv) || 0;
-        var bookBonus = LS.State.getBestBookBonus(actor, trainId);
         var intVal = (actor.attrs && actor.attrs.int) || 35;
         var bonVal = (actor.attrs && actor.attrs.bon) || 35;
         var capNow = LS.State.getEffectiveSkillCap(actor, trainId);
+        var wasAtGate = LS.State.isAtBreakGate(actor, trainId);
         var chk = this.rollCheck(
           actor,
           Math.round(bonVal * 0.40 + totalApt * 0.45 + intVal * 0.15),
@@ -1362,56 +1402,62 @@
         var hMult = hStage === 2 ? 0.5 : (hStage === 1 ? 0.85 : 1.0);
         var lodBonus = (actor.lodging === "deluxe" && t.hasMarket) ? 1.12 : 1.0;
         var staffTrainMult = (LS.Industry && LS.Industry.getActiveStaffTrainMult) ? LS.Industry.getActiveStaffTrainMult(actor) : 1.0;
-        var chkMult = chk.ok ? (chk.crit ? 1.35 : 1.0) : 0.70;
+        var chkMult = chk.ok ? (chk.crit ? 1.28 : 1.0) : 0.72;
+        var waveMult = 0.88 + Math.random() * 0.24;
+        var epiphanyHit = (intVal >= 70 && Math.random() < 0.04 * mult);
+        if (epiphanyHit) waveMult *= 1.55;
 
-        var talentProb = 0.24 + (intVal / 100) * 0.34 + (innateApt / 100) * 0.26 + (bonVal / 100) * 0.12;
-        var realmDamp;
-        if (bookBonus > 0) {
-          var smoothSpan = 28 + bookBonus * 1.45;
-          realmDamp = curLv <= smoothSpan ? 0.96 : (1 / (1 + (curLv - smoothSpan) / 42));
-        } else {
-          realmDamp = curLv <= 22 ? 0.92 : (1 / (1 + Math.pow((curLv - 22) / 13, 1.90)));
-        }
-        var insightProb = LS.State.clamp(talentProb * realmDamp * hMult, 0.025, 0.95);
-
-        var totalRawExp = 0;
-        var epiphanyHit = false;
-        for (var stepIdx = 0; stepIdx < mult; stepIdx++) {
-          if (Math.random() < insightProb) {
-            var unitExp = (3.5 + totalApt * 0.36 + intVal * 0.12) * (0.72 + Math.random() * 0.58) * chkMult * hMult * lodBonus * staffTrainMult;
-            if (intVal >= 72 && Math.random() < 0.06) {
-              unitExp *= 1.75;
-              epiphanyHit = true;
-            }
-            totalRawExp += Math.max(2, Math.round(unitExp));
-          }
-        }
+        var totalRawExp = LS.State.calcMultipliedSkillExp(actor, trainId, 15, {
+          focusMult: staffTrainMult,
+          stateMult: chkMult * hMult * lodBonus * waveMult,
+          stepMult: mult
+        });
         actor.stamina = Math.max(0, actor.stamina - 12);
+        var expRes = LS.State.gainSkillExp(actor, trainId, totalRawExp);
 
-        if (totalRawExp <= 0) {
-          if (actor.isPlayer) {
-            var bottleneckHint = (bookBonus <= 0 && curLv >= 26)
-              ? "苦无秘籍总纲引路、拳脚渐入迷障（宜寻一册对口秘籍参悟破障）"
-              : "武道关隘幽微难测";
-            LS.State.addLog(
-              "normal",
-              style + (staffTrainMult < 1 ? "【半日当值·半日演武】" : "") + "你苦练「" + LS.Data.getSkillName(trainId) + "」一日，奈何" + bottleneckHint + "，今日未得寸进（" + curLv + "/" + capNow + " 级）。",
-              chk.tag
-            );
+        // 后台 NPC 4日步长守恒：演武入槽后若有就绪的破阶关口，顺带执行一次闭关冲阶检定
+        if (!actor.isPlayer) {
+          for (var gi = 0; gi < watchSkills.length; gi++) {
+            var gSid = watchSkills[gi];
+            if (LS.State.isAtBreakGate(actor, gSid) && (!actor.breakCd || (actor.breakCd[gSid] || 0) <= curTickM)) {
+              LS.State.trySkillBreakthrough(actor, gSid, "seclusion", { silentFail: true });
+              break;
+            }
           }
           return;
         }
 
-        var expRes = LS.State.gainSkillExp(actor, trainId, totalRawExp);
-        if (actor.isPlayer) {
-          var skObj = actor.skills[trainId];
-          var reqNext = LS.State.getSkillExpReq(skObj.lv);
-          var curExp = (actor.skillExp && actor.skillExp[trainId]) || 0;
+        var skObj = actor.skills[trainId];
+        var skName = LS.Data.getSkillName(trainId);
+        var tierStr = LS.State.getSkillTierLabel(trainId, skObj.lv);
+        var reqNext = LS.State.getSkillExpReq(skObj.lv);
+        var curExp = (actor.skillExp && actor.skillExp[trainId]) || 0;
+        var halfTag = staffTrainMult < 1 ? "【半日当值·半日演武】" : "";
+
+        if (expRes.atGate && !wasAtGate) {
+          LS.State.addLog(
+            "important",
+            style + halfTag + "【触及破阶玄关】你的「" + skName + "」已修至 " + skObj.lv + " 级满经验（【" + tierStr +
+            "】关口），需借强敌实战、名师指点或闭关冲阶方可迈入下一阶（继续演练可按 20% 转化为冲关成功率积淀）！",
+            chk.tag
+          );
+        } else if (expRes.atGate) {
+          var bInfo = LS.State.calcBreakthroughProb(actor, trainId, "seclusion");
+          var boostPct = Math.round((bInfo.accumMult - 1) * 100);
+          LS.State.addLog(
+            "normal",
+            style + halfTag + "你揣摩「" + skName + "」" + skObj.lv + " 级破阶关窍，溢出经验按 20% 化为破境积淀 +" +
+            expRes.accumAdded + "（当前冲关加成 +" + boostPct + "% · 预估闭关破阶率 " + Math.max(1, Math.round(bInfo.prob * 100)) + "%）。",
+            chk.tag
+          );
+        } else {
           LS.State.addLog(
             (expRes.lvGained > 0 || epiphanyHit) ? "important" : "normal",
-            style + (staffTrainMult < 1 ? "【半日当值·半日演武】" : "") + (epiphanyHit ? "【灵光顿悟】" : "") +
-            "你演练「" + LS.Data.getSkillName(trainId) + "」有所心得（总天赋 " + totalApt + "），熟练度 +" + expRes.expAdded +
-            (expRes.lvGained > 0 ? ("，豁然晋升至 " + skObj.lv + "/" + capNow + " 级！") : ("（" + skObj.lv + "/" + capNow + " 级 · 进度 " + curExp + "/" + reqNext + "）。")),
+            style + halfTag + (epiphanyHit ? "【灵光顿悟】" : "") +
+            "你演练「" + skName + "」（" + tierStr + "），经验 +" + expRes.expAdded +
+            (expRes.lvGained > 0
+              ? ("，晋升至 " + skObj.lv + "/" + capNow + " 级！")
+              : ("（" + skObj.lv + "/" + capNow + " 级 · 进度 " + curExp + "/" + reqNext + "）。")),
             chk.tag
           );
         }
@@ -1430,7 +1476,7 @@
           var scB = LS.State.calcStanceScore ? LS.State.calcStanceScore(partner.hidden) : 50;
           var affAdd = Math.round(LS.State.clamp(10 - Math.abs(scA - scB) * 0.25, -2, 10));
           var chkS = this.rollCheck(actor, actor.skills.koucai.lv + Math.round(actor.attrs.cha * 0.45) + affAdd, 48, "口才结交");
-          LS.State.gainSkill(actor, "koucai", 1);
+          LS.State.gainSkill(actor, "koucai", 0.45);
           if (chkS.ok) {
             var favGain = Math.max(5, 8 + Math.round(affAdd * 0.6));
             LS.State.adjustRel(partner, actor, { favor: favGain }, null, { casual: true, note: "茶肆纵论天下风闻" });

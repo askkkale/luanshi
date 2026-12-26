@@ -20,23 +20,35 @@
       };
     },
 
-    // v2.1.3 实战选招与面板战力彻底合一：按「武学等级 × 1.05 + 该招式下匹配兵刃有效锋芒」择优出招
+    // v2.1.5 内功根基托底：外功超出「内功×1.45 + 28」的虚高部分在实战选招与面板战力中按 48% 折算（28级内新手期无损）
+    getQiSupportedSkillLv: function (actor, rawLv) {
+      var lv = Math.max(0, Number(rawLv) || 0);
+      var ngLv = (actor && actor.skills && actor.skills.neigong) ? (actor.skills.neigong.lv || 0) : 0;
+      var qiSupport = ngLv * 1.45 + 28;
+      if (lv <= qiSupport) return lv;
+      return Math.round(qiSupport + (lv - qiSupport) * 0.48);
+    },
+
+    // v2.1.5 实战选招与面板战力彻底合一：按「内功托底后有效武学等级 × 1.05 + 匹配兵刃有效锋芒」择优出招
     getBestCombatSkill: function (actor) {
       var self = this;
       var bestId = "quanzhang";
       var bestLv = 0;
+      var bestEffLv = 0;
       var bestScore = -1;
       var bestEffW = 0;
       var bestRatio = 0;
 
       LS.Data.COMBAT_SKILLS.forEach(function (id) {
         var lv = (actor && actor.skills && actor.skills[id]) ? actor.skills[id].lv : 0;
+        var effLv = self.getQiSupportedSkillLv(actor, lv);
         var wEff = self.getWeaponEffectForSkill(actor, id);
-        var score = lv * 1.05 + wEff.effWeapon;
+        var score = effLv * 1.05 + wEff.effWeapon;
         if (score > bestScore || (score === bestScore && lv > bestLv)) {
           bestScore = score;
           bestId = id;
           bestLv = lv;
+          bestEffLv = effLv;
           bestEffW = wEff.effWeapon;
           bestRatio = wEff.ratio;
         }
@@ -46,6 +58,7 @@
         id: bestId,
         name: LS.Data.getSkillName(bestId),
         lv: Math.max(0, bestLv),
+        effLv: Math.max(0, bestEffLv),
         effWeapon: bestEffW,
         matchRatio: bestRatio
       };
@@ -141,8 +154,9 @@
       var effArmor = Math.round(aBase * aDurRatio);
       var agiPen = aMeta ? (aMeta.agiPen || 0) : 0;
 
+      var effCombatLv = best.effLv !== undefined ? best.effLv : best.lv;
       var raw =
-        best.lv * 1.05 +
+        effCombatLv * 1.05 +
         actor.skills.neigong.lv * 0.65 +
         Math.max(0, actor.skills.qinggong.lv - agiPen) * 0.3 +
         actor.skills.huti.lv * 0.28 +
@@ -458,17 +472,48 @@
       if (this.getHungerStage(attacker) === 3) attacker.stamina = Math.min(15, attacker.stamina);
       if (this.getHungerStage(defender) === 3) defender.stamina = Math.min(15, defender.stamina);
 
-      var wTotalApt = LS.State.getTotalAptitude(winner, wSkill.id);
-      var lTotalApt = LS.State.getTotalAptitude(loser, lSkill.id);
-      LS.State.gainSkillExp(winner, wSkill.id, Math.round(wTotalApt * (lethal ? 0.65 : 0.45)));
-      if (loser.alive && !hitRes.fatalPending) LS.State.gainSkillExp(loser, lSkill.id, Math.round(lTotalApt * 0.35));
+      var winPowNow = this.calcPower(winner);
+      var losePowNow = this.calcPower(loser);
+      var wOppRatio = LS.State.clamp(losePowNow / Math.max(20, winPowNow), 0.18, 1.60);
+      var lOppRatio = LS.State.clamp(winPowNow / Math.max(20, losePowNow), 0.25, 1.60);
+      var wDuelExp = LS.State.calcMultipliedSkillExp(winner, wSkill.id, (lethal ? 18 : 7) * wOppRatio, { focusMult: 1.0 });
+      LS.State.gainSkillExp(winner, wSkill.id, wDuelExp);
+      if (loser.alive && !hitRes.fatalPending) {
+        var lDuelExp = LS.State.calcMultipliedSkillExp(loser, lSkill.id, (lethal ? 13 : 5.5) * lOppRatio, { focusMult: 1.0 });
+        LS.State.gainSkillExp(loser, lSkill.id, lDuelExp);
+      }
+
+      // v2.1.5 散人/武人正面击败成名高手获江湖声望（同目标 30 日冷却防互刷）
+      var curTickD = (LS.State.current && LS.State.current.tick) ? LS.State.current.tick : 1;
+      if (!isCapture && winner.alive && (losePowNow >= 155 || (loser.rankLv || 0) >= 2 || (loser.fame || 0) >= 75) && losePowNow >= winPowNow * 0.85) {
+        if (!winner.fameDuelCd) winner.fameDuelCd = {};
+        if ((winner.fameDuelCd[loser.id] || 0) <= curTickD) {
+          winner.fameDuelCd[loser.id] = curTickD + 30;
+          var fameWin = lethal ? LS.State.clamp(Math.round(losePowNow / 45), 3, 10) : LS.State.clamp(Math.round(losePowNow / 68), 2, 6);
+          winner.fame = (winner.fame || 0) + fameWin;
+        }
+      }
 
       var selfCombat = this;
       [attacker, defender].forEach(function (ac) {
         var opp = ac === attacker ? defender : attacker;
-        if (!ac || !ac.alive || (ac === loser && hitRes.fatalPending) || !ac.bookProgress) return;
+        if (!ac || !ac.alive || (ac === loser && hitRes.fatalPending)) return;
         var myPow = selfCombat.calcPower(ac);
         var oppPow = selfCombat.calcPower(opp);
+
+        // v2.1.5 强敌交锋 / 生死恶战临阵破阶契机
+        if (oppPow >= myPow * (lethal ? 0.78 : 0.90) && LS.State.isAtBreakGate && LS.State.trySkillBreakthrough) {
+          var myBestId = selfCombat.getBestCombatSkill(ac).id;
+          var checkGates = [myBestId, "neigong", "qinggong", "huti"];
+          for (var gi = 0; gi < checkGates.length; gi++) {
+            if (LS.State.isAtBreakGate(ac, checkGates[gi])) {
+              LS.State.trySkillBreakthrough(ac, checkGates[gi], lethal ? "lethal_duel" : "strong_spar", { silentFail: true });
+              break;
+            }
+          }
+        }
+
+        if (!ac.bookProgress) return;
         var fierce = (lethal && oppPow >= myPow * 0.85) || (hitRes && ac === loser && (hitRes.ext + hitRes.int) >= 38);
         if (!fierce) return;
         var stuckIds = Object.keys(ac.bookProgress).filter(function (bid) {

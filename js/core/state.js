@@ -475,13 +475,16 @@
         { x: 0, y: 0 }, { x: -4, y: 4 }, { x: 3, y: -3 }, { x: 4, y: 3 }, { x: 2, y: 0 }
       ];
       var specials = [
-        { role: "doctor", count: 10, minA: 32, maxA: 60 },
-        { role: "smith", count: 8, minA: 30, maxA: 56 },
-        { role: "seer", count: 8, minA: 36, maxA: 64 },
+        { role: "grand_doctor", count: 1, minA: 48, maxA: 64 },
+        { role: "doctor", count: 5, minA: 28, maxA: 48 },
+        { role: "grand_smith", count: 1, minA: 48, maxA: 62 },
+        { role: "smith", count: 4, minA: 28, maxA: 46 },
+        { role: "grand_seer", count: 1, minA: 50, maxA: 66 },
+        { role: "seer", count: 4, minA: 30, maxA: 50 },
         { role: "merchant", count: 12, minA: 22, maxA: 52 },
         { role: "charlatan", count: 12, minA: 20, maxA: 48 },
         { role: "outside_wanderer", count: 18, minA: 20, maxA: 44 },
-        { role: null, count: 109, minA: 16, maxA: 48 },
+        { role: null, count: 119, minA: 16, maxA: 48 },
         { role: "child", count: 34, minA: 6, maxA: 15 }
       ];
       specials.forEach(function (sp) {
@@ -510,10 +513,10 @@
             continue;
           }
           var n = self.createActor("npc_" + (seq++), randInt(sp.minA, sp.maxA), false, sp.role);
-          if (sp.role === "doctor" || sp.role === "smith" || sp.role === "merchant") {
+          if (sp.role === "doctor" || sp.role === "grand_doctor" || sp.role === "smith" || sp.role === "grand_smith" || sp.role === "merchant") {
             var hubD = freeHubs[k % freeHubs.length];
             n.x = hubD.x; n.y = hubD.y; n.z = 0;
-          } else if (k === 0 && (sp.role === "seer" || sp.role === "charlatan" || sp.role === "child")) {
+          } else if (k === 0 && (sp.role === "seer" || sp.role === "grand_seer" || sp.role === "charlatan" || sp.role === "child")) {
             n.x = 0; n.y = 0; n.z = 0;
           } else {
             n.x = randInt(-6, 6);
@@ -730,6 +733,9 @@
       if (a.goalUntilTick === undefined) a.goalUntilTick = 0;
       if (a.dyingElderCdTick === undefined) a.dyingElderCdTick = 0;
       if (!a.teachCd || typeof a.teachCd !== "object") a.teachCd = {};
+      if (!a.breakAccum || typeof a.breakAccum !== "object") a.breakAccum = {};
+      if (!a.breakCd || typeof a.breakCd !== "object") a.breakCd = {};
+      if (!a.fameDuelCd || typeof a.fameDuelCd !== "object") a.fameDuelCd = {};
 
       var canonSk = skIds || this.getCanonicalSkillIds();
       if (Array.isArray(a._sk)) {
@@ -1073,8 +1079,38 @@
       if (LS.Industry && LS.Industry.ensureWorldIndustries) {
         LS.Industry.ensureWorldIndustries(parsed);
       }
+      // v2.1.5 旧档（< ea_v2_1_5）平滑迁移：校准超底胚锻造上限的伪神兵、补齐高层空心内功修为并归整破阶关口经验槽
+      var isPre215 = !/^ea_v2_1_5/.test(String(parsed.version || ""));
+      var gates215 = LS.Data.SKILL_TIER_GATES || [30, 60, 95, 130, 170];
       allActors.forEach(function (a) {
-        if (a && self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
+        if (!a) return;
+        if (LS.Data.getGearForgeMaxBonus) {
+          var maxWB = LS.Data.getGearForgeMaxBonus(a.weaponId || "w_dagger", false);
+          if ((a.weaponBonus || 0) > maxWB) a.weaponBonus = maxWB;
+          var maxAB = LS.Data.getGearForgeMaxBonus(a.armorId || "a_cloth", true);
+          if ((a.armorBonus || 0) > maxAB) a.armorBonus = maxAB;
+        }
+        if (isPre215 && !a.isPlayer && a.alive && a.factionId && a.rankLv >= 3 && a.skills && a.skills.neigong) {
+          var floorNg = a.rankLv >= 5 ? 148 : (a.rankLv === 4 ? 112 : 78);
+          if ((a.skills.neigong.lv || 0) < floorNg) {
+            if (a.factionId === "gov_luozhou") {
+              var govNgM = LS.Data.getManualMeta(a.rankLv >= 4 ? "m_gov_ng4" : "m_gov_ng6");
+              if (govNgM) self.acquireManual(a, govNgM, { initPct: 80 });
+            }
+            self.ensureSkillLvWithAptFloor(a, "neigong", floorNg);
+          }
+        }
+        if (a.skills && a.skillExp) {
+          gates215.forEach(function (glv) {
+            Object.keys(a.skills).forEach(function (sid) {
+              if (a.skills[sid].lv === glv) {
+                var rMax = self.getSkillExpReq(glv);
+                if ((a.skillExp[sid] || 0) > rMax) a.skillExp[sid] = rMax;
+              }
+            });
+          });
+        }
+        if (self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
       });
       if (parsed.player && parsed.player.autoDest &&
           parsed.player.x === parsed.player.autoDest.x &&
@@ -1083,7 +1119,7 @@
         parsed.player.autoDest = null;
       }
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_4_3";
+      parsed.version = "ea_v2_1_5";
     },
 
     // v2.1.4 无损脱水序列化（支持双名字 sn、关系积淀 l/m/k/c、玩家坐标手札 mapNotes 与探知 intelLocs）
@@ -1246,6 +1282,23 @@
           if (ev > 0) { pExp[ek] = ev; hasExp = true; }
         });
         if (hasExp) out.skillExp = pExp;
+      }
+      if (a.breakAccum && typeof a.breakAccum === "object") {
+        var pAcc = {};
+        var hasAcc = false;
+        Object.keys(a.breakAccum).forEach(function (bk) {
+          var bv = Math.round(Number(a.breakAccum[bk]) || 0);
+          if (bv > 0) { pAcc[bk] = bv; hasAcc = true; }
+        });
+        if (hasAcc) out.breakAccum = pAcc;
+      }
+      if (a.breakCd && typeof a.breakCd === "object") {
+        var pBCd = {};
+        var hasBCd = false;
+        Object.keys(a.breakCd).forEach(function (ck) {
+          if ((a.breakCd[ck] || 0) > curTick) { pBCd[ck] = a.breakCd[ck]; hasBCd = true; }
+        });
+        if (hasBCd) out.breakCd = pBCd;
       }
 
       var bpKeys = a.bookProgress ? Object.keys(a.bookProgress) : [];

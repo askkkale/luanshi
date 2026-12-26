@@ -585,6 +585,7 @@
         (p.alive ? "<div style='margin-top:5px'><button class='btn btn-sm btn-gold' onclick='LS.UI.doStudyLiteracy()'>今日认字听学</button></div>" : "") +
         "</div>";
 
+      var ngCurPanel = (p.skills.neigong && p.skills.neigong.lv) || 0;
       this.setHtmlKeepScroll("left-skills", litCard + LS.Data.SKILL_GROUPS.map(function (g) {
         var rows = g.items.map(function (it) {
           var sk = p.skills[it.id];
@@ -592,18 +593,40 @@
           var cap = LS.State.getEffectiveSkillCap(p, it.id);
           var totalApt = LS.State.getTotalAptitude(p, it.id);
           var bookAdd = isMartial ? LS.State.getBestBookBonus(p, it.id) : 0;
-          var hi = sk.lv >= 80 ? "gold" : (sk.lv >= 35 ? "green" : "");
+          var tierIdx = LS.State.getSkillTierIndex ? LS.State.getSkillTierIndex(sk.lv) : 0;
+          var tierFull = LS.State.getSkillTierLabel ? LS.State.getSkillTierLabel(it.id, sk.lv) : "一阶";
+          var hi = sk.lv >= 96 ? "gold" : (sk.lv >= 31 ? "green" : "");
           var aptStr = isMartial
-            ? ("总资" + totalApt + (bookAdd > 0 ? ("=" + sk.apt + "+" + bookAdd) : ""))
+            ? ("资" + sk.apt + (bookAdd > 0 ? ("+" + bookAdd) : ""))
             : ("资" + sk.apt);
-          return "<div>" + it.name + " <span class='" + hi + "'>" + sk.lv + "/" + cap + "</span> <span class='muted' style='font-size:10.5px'>(" + aptStr + ")</span></div>";
+          var reqE = LS.State.getSkillExpReq(sk.lv);
+          var curE = (p.skillExp && p.skillExp[it.id]) || 0;
+          var atGate = LS.State.isAtBreakGate && LS.State.isAtBreakGate(p, it.id);
+          var pctE = sk.lv >= cap ? 100 : Math.min(100, Math.round((curE / Math.max(1, reqE)) * 100));
+          var qiWeak = (isMartial && it.id !== "neigong" && sk.lv > ngCurPanel * 1.45 + 28)
+            ? " <span class='red' style='font-size:10px' title='内功根基不足，超出部分实战威力与修炼经验打折'>[气弱]</span>"
+            : "";
+          var gateHtml = "";
+          if (atGate && p.alive) {
+            var bInf = LS.State.calcBreakthroughProb(p, it.id, "seclusion");
+            var accPct = Math.round((bInf.accumMult - 1) * 100);
+            gateHtml = " <button class='sk-break-btn' title='当前闭关破阶率约 " + Math.max(1, Math.round(bInf.prob * 100)) + "%（积淀加成 +" + accPct + "%）' onclick='LS.UI.doBreakSkill(\"" + it.id + "\")'>冲阶" + (accPct > 0 ? ("+" + accPct + "%") : "") + "</button>";
+          }
+          return "<div class='sk-cell'>" +
+            "<div><span class='sk-tier-tag " + (tierIdx >= 2 ? "hi" : "") + "'>" + esc(tierFull) + "</span>" +
+            it.name + " <span class='" + hi + "'>" + sk.lv + "/" + cap + "</span>" + qiWeak +
+            " <span class='muted' style='font-size:10px'>(" + aptStr + ")</span>" + gateHtml + "</div>" +
+            "<div class='sk-mini-bar' title='" + (atGate ? ("满经验待破阶 · 破境积淀 " + ((p.breakAccum && p.breakAccum[it.id]) || 0)) : ("经验 " + curE + "/" + reqE)) + "'>" +
+            "<div class='sk-mini-fill " + (atGate ? "gate" : "") + "' style='width:" + pctE + "%'></div></div></div>";
         }).join("");
-        return "<div class='card'><div class='card-title'><span>" + g.group + " (" + g.items.length + ")</span></div><div class='kv-grid'>" + rows + "</div></div>";
+        return "<div class='card'><div class='card-title'><span>" + g.group + " (" + g.items.length + ")</span><span class='muted' style='font-size:10.5px'>关口 30/60/95/130/170</span></div><div class='kv-grid'>" + rows + "</div></div>";
       }).join(""));
 
       var t = LS.World.getTerrainAt(p.x, p.y, p.z);
       var wMeta = LS.Data.getWeaponMeta(p.weaponId);
       var aMeta = LS.Data.getArmorMeta(p.armorId);
+      var wForgeMax = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(wMeta, false) : 20;
+      var aForgeMax = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(aMeta, true) : 15;
       var wGradeStr = LS.Data.getGearGradeNameByBonus(p.weaponBonus || (wMeta ? wMeta.power : 4), false);
       var aGradeStr = LS.Data.getGearGradeNameByBonus(p.armorBonus || (aMeta ? aMeta.def : 2), true);
       var wCompatStr = (wMeta && Array.isArray(wMeta.compatSkills))
@@ -612,11 +635,12 @@
       var bestNowSk = LS.Combat.getBestCombatSkill(p);
       var pMeta = p.weaponPoison ? LS.Data.POISONS.filter(function (x) { return x.id === p.weaponPoison; })[0] : null;
       var equipCard =
-        "<div class='card'><div class='card-title'><span>随身兵甲（九品制）</span><span class='muted'>耐久 " + (p.weaponDur !== undefined ? p.weaponDur : 100) + "% / " + (p.armorDur !== undefined ? p.armorDur : 100) + "%</span></div>" +
-        "<div style='font-size:12px;margin-bottom:3px'>兵刃：<span class='gold'>【" + wGradeStr + "】" + esc(p.weaponName || "徒手") + " (+" + (p.weaponBonus || 0) + ")</span>" +
+        "<div class='card'><div class='card-title'><span>随身兵甲（九品制·胎骨封顶）</span><span class='muted'>耐久 " + (p.weaponDur !== undefined ? p.weaponDur : 100) + "% / " + (p.armorDur !== undefined ? p.armorDur : 100) + "%</span></div>" +
+        "<div style='font-size:12px;margin-bottom:3px'>兵刃：<span class='gold'>【" + wGradeStr + "】" + esc(p.weaponName || "徒手") + " (+" + (p.weaponBonus || 0) + "/上限+" + wForgeMax + ")</span>" +
         (wMeta ? (" <span class='muted'>[" + esc(wCompatStr) + "·" + (wMeta.style === "blunt" ? "重钝伤内" : "锋锐伤外") + "]</span>") : "") +
-        (bestNowSk.matchRatio < 1 ? (" <span class='red' style='font-size:11px'>(当前主招「" + esc(bestNowSk.name) + "」有效锋芒+" + bestNowSk.effWeapon + ")</span>") : "") + "</div>" +
-        "<div style='font-size:12px'>护甲：<span class='blue'>【" + aGradeStr + "】" + esc(p.armorName || (aMeta ? aMeta.name : "粗布短打")) + " (+" + (p.armorBonus || 0) + ")</span>" +
+        (bestNowSk.matchRatio < 1 ? (" <span class='red' style='font-size:11px'>(当前主招「" + esc(bestNowSk.name) + "」有效锋芒+" + bestNowSk.effWeapon + ")</span>") : "") +
+        (bestNowSk.effLv !== undefined && bestNowSk.effLv < bestNowSk.lv ? (" <span class='red' style='font-size:11px'>(内功托底招式折算 " + bestNowSk.effLv + "/" + bestNowSk.lv + "级)</span>") : "") + "</div>" +
+        "<div style='font-size:12px'>护甲：<span class='blue'>【" + aGradeStr + "】" + esc(p.armorName || (aMeta ? aMeta.name : "粗布短打")) + " (+" + (p.armorBonus || 0) + "/上限+" + aForgeMax + ")</span>" +
         (aMeta && aMeta.agiPen ? (" <span class='muted'>[身法-" + aMeta.agiPen + "]</span>") : "") + "</div>" +
         (pMeta ? ("<div class='purple' style='font-size:11.5px;margin-top:4px'>兵刃血槽：已喂【" + pMeta.name + "】</div>") : "") +
         "</div>";
@@ -714,7 +738,7 @@
       }
       return txt
         .replace(/^（[^）]{2,6}）|(】)（[^）]{2,6}）/g, "$1")
-        .replace(/\d+两\d+文|\d+文|\d+(?:\.\d+)?%|\d+\/\d+\s*级|熟练度\s*\+\d+|进度\s*\d+\/\d+/g, "#");
+        .replace(/\d+两\d+文|\d+文|[+]?\d+(?:\.\d+)?%|\d+\/\d+\s*级|(?:经验|熟练度|积淀)\s*\+\d+|进度\s*\d+\/\d+/g, "#");
     },
 
     renderCenterWaypointsHtml: function (s, p) {
@@ -1226,7 +1250,7 @@
           var canConsignWep = p.weaponId && p.weaponId !== "w_dagger";
 
           if (!auc) {
-            var nextDays = 10 - (s.tick % 10) + 1;
+            var nextDays = ((16 - (s.tick % 15)) % 15) || 15;
             body.innerHTML =
               "<div class='card'><div class='card-title'><span>商行雅拍筹备中</span></div>" +
               "<div class='muted'>上一期拍品已尽数交割落幕，洛州各大商行正四方征集名匠神兵、孤本秘籍与奇珍异宝，预计约 " + nextDays + " 日后重新挂牌开槌。</div></div>";
@@ -1773,6 +1797,16 @@
         LS.State.addLog("normal", "当前无法认字（需在五大商埠缴12文、本派驻地免费听学，或随身携《蒙学字卷》）。");
         this.renderAll();
       }
+    },
+    doBreakSkill: function (skillId) {
+      var p = LS.State.current.player;
+      if (!p || !p.alive) return;
+      var res = LS.State.trySkillBreakthrough(p, skillId, "seclusion", { silentFail: false });
+      if (res && (res.onCd || res.lowStam || res.notAtGate)) {
+        this.renderAll();
+        return;
+      }
+      LS.World.stepDay(true);
     },
     doStudyManual: function (manualId) {
       var p = LS.State.current.player;

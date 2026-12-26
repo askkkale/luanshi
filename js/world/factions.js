@@ -602,12 +602,13 @@
       if (Array.isArray(fac.coreSkills)) {
         fac.coreSkills.forEach(function (cs) {
           if (ins.skills[cs]) {
-            ins.skills[cs].apt = Math.max(ins.skills[cs].apt, LS.State.randInt(76, 94));
-            LS.State.ensureSkillLvWithAptFloor(ins, cs, Math.max(ins.skills[cs].lv, LS.State.randInt(88, 128)));
+            ins.skills[cs].apt = Math.max(ins.skills[cs].apt, LS.State.randInt(78, 95));
+            LS.State.ensureSkillLvWithAptFloor(ins, cs, Math.max(ins.skills[cs].lv, LS.State.randInt(132, 156)));
           }
         });
       }
-      LS.State.ensureSkillLvWithAptFloor(ins, "neigong", Math.max(ins.skills.neigong.lv, LS.State.randInt(85, 122)));
+      LS.State.ensureSkillLvWithAptFloor(ins, "neigong", Math.max(ins.skills.neigong.lv, LS.State.randInt(110, 136)));
+      LS.State.ensureSkillLvWithAptFloor(ins, "qinggong", Math.max(ins.skills.qinggong.lv, LS.State.randInt(86, 112)));
       LS.State.equipMatchingStarterWeapon(ins, 2);
       var preferLight = (fac.id === "sect_wudang" || fac.id === "sect_baihua" || fac.id === "sect_jieqing" || ins.skills.qinggong.lv >= 55);
       LS.State.equipArmor(ins, preferLight ? "a_soft" : "a_chain");

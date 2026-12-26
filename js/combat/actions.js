@@ -237,6 +237,84 @@
       return false;
     },
 
+    // v2.1.5 向造诣高出一阶以上的前辈/师长请教武学或百工破阶关窍
+    findBreakableSkillsFromMaster: function (student, master) {
+      if (!student || !master || !student.alive || !master.alive || !LS.State.isAtBreakGate) return [];
+      var list = [];
+      Object.keys(student.skills || {}).forEach(function (sid) {
+        if (!LS.State.isAtBreakGate(student, sid)) return;
+        var sLv = student.skills[sid].lv || 0;
+        var mLv = (master.skills && master.skills[sid]) ? (master.skills[sid].lv || 0) : 0;
+        if (mLv >= sLv + 15) list.push(sid);
+      });
+      list.sort(function (a, b) {
+        return (student.skills[b].lv || 0) - (student.skills[a].lv || 0);
+      });
+      return list;
+    },
+
+    askBreakthroughGuide: function (student, master, skillIdOrNull) {
+      var s = LS.State.current;
+      if (!student || !master || !student.alive || !master.alive || !s) return false;
+      if ((master.busyUntilTick || 0) >= s.tick) {
+        if (student.isPlayer) LS.State.addLog("normal", "【" + master.name + "】近日刚耗神指点过旁人，正闭目养神。");
+        return false;
+      }
+      if (!student.teachCd) student.teachCd = {};
+      var cdKey = master.id + ":brk";
+      if ((student.teachCd[cdKey] || 0) > s.tick) {
+        if (student.isPlayer) LS.State.addLog("normal", "【" + master.name + "】摆手道：「破境须得自身沉淀印证，过几日再来讨教罢。」");
+        return false;
+      }
+      var cands = this.findBreakableSkillsFromMaster(student, master);
+      var sid = (skillIdOrNull && cands.indexOf(skillIdOrNull) !== -1) ? skillIdOrNull : (cands[0] || null);
+      if (!sid) {
+        if (student.isPlayer) LS.State.addLog("normal", "【" + master.name + "】目前并无高出你当前待破阶瓶颈（需高15级以上）的造诣可资拆解。");
+        return false;
+      }
+
+      var relM2S = LS.State.getRel(master, student.id, student.name);
+      if ((relM2S.hatred || 0) >= 20) {
+        if (student.isPlayer) LS.State.addLog("normal", "【" + master.name + "】冷哼一声拂袖不理。");
+        return false;
+      }
+      var sameSect = !!(student.factionId && student.factionId === master.factionId);
+      var isClose = /师徒|伴侣|义亲|结义|亲子|义子|义父/.test(relM2S.title || "") || (relM2S.favor || 0) >= 58;
+      if (!sameSect && !isClose && (relM2S.favor || 0) < 24) {
+        if (student.isPlayer) LS.State.addLog("normal", "与【" + master.name + "】交情尚浅（需对方好感 ≥ 24、同门或师徒至亲），对方不便倾囊指点破阶玄关。");
+        return false;
+      }
+
+      var gateLv = student.skills[sid].lv || 30;
+      var fee = (isClose || (sameSect && (master.rankLv || 0) >= 2)) ? 0 : Math.max(120, gateLv * 7);
+      if (fee > 0 && !LS.State.payWen(student, fee, true)) {
+        if (student.isPlayer) LS.State.addLog("normal", "备礼求教【" + master.name + "】拆解 " + gateLv + " 级玄关需束脩茶礼 " + LS.State.fmtWen(fee) + "。");
+        return false;
+      }
+      if (fee > 0) LS.State.addWen(master, fee);
+
+      master.busyUntilTick = s.tick + 2;
+      student.teachCd[cdKey] = s.tick + 5;
+      student.stamina = Math.max(0, (student.stamina || 40) - 12);
+      LS.State.adjustRel(student, master, { favor: 6, grace: 8 }, null, { note: "蒙其指点破阶关窍" });
+
+      var bRes = LS.State.trySkillBreakthrough(student, sid, "master_guide", { silentFail: true });
+      if (!bRes.ok) {
+        var req = LS.State.getSkillExpReq(gateLv);
+        var addAcc = Math.max(12, Math.round(req * 0.28));
+        if (!student.breakAccum) student.breakAccum = {};
+        student.breakAccum[sid] = Math.min(req * 2, (student.breakAccum[sid] || 0) + addAcc);
+        if (student.isPlayer) {
+          LS.State.addLog(
+            "important",
+            "【名师喂招" + (fee > 0 ? ("·束脩" + LS.State.fmtWen(fee)) : "") + "】【" + master.name + "】为你细细拆解「" +
+            LS.Data.getSkillName(sid) + "」" + gateLv + " 级关窍；虽未当场破境，破境积淀已大增 +" + addAcc + "，距水到渠成更近一步！"
+          );
+        }
+      }
+      return true;
+    },
+
     askTeachManual: function (student, master, manualIdOrNull) {
       var s = LS.State.current;
       if (!student || !master || !student.alive || !master.alive || !s) return false;

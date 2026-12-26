@@ -99,6 +99,29 @@
       var price = Math.max(15, Math.round(meta.price * (0.68 + actor.skills.shangjia.lv * 0.0025)));
       LS.State.addWen(actor, price);
       LS.State.gainSkill(actor, "shangjia", 1);
+
+      // v2.1.5 玄铁实物守恒流转：商埠售出的【玄铁矿石】优先由当世高阶铁匠实付铜钱收购入囊，供后续「神兵出世」真实消耗
+      var s = LS.State.current;
+      if (itemId === "ore" && s && Array.isArray(s.npcs)) {
+        var smithBuyers = s.npcs.filter(function (n) {
+          return n && n.alive && !n.prison && n.id !== actor.id &&
+            (n.roleTag === "铸兵名匠" || (n.skills && n.skills.duanzao && n.skills.duanzao.lv >= 80)) &&
+            ((n.bag && n.bag.ore) || 0) < 3 && LS.State.getTotalWen(n) >= price + 6000;
+        });
+        if (smithBuyers.length > 0) {
+          smithBuyers.sort(function (a, b) {
+            var localA = (a.x === actor.x && a.y === actor.y) ? 1 : 0;
+            var localB = (b.x === actor.x && b.y === actor.y) ? 1 : 0;
+            if (localA !== localB) return localB - localA;
+            return (b.skills.duanzao.lv || 0) - (a.skills.duanzao.lv || 0);
+          });
+          var buyerSmith = smithBuyers[0];
+          if (LS.State.payWen(buyerSmith, price, true)) {
+            LS.State.addItem(buyerSmith, "ore", 1);
+          }
+        }
+      }
+
       if (actor.isPlayer && !silent) {
         LS.State.addLog("normal", "售出【" + meta.name + " ×1】，得钱 " + LS.State.fmtWen(price) + "。");
       }
@@ -433,15 +456,21 @@
       return true;
     },
 
-    // v2.1.3 三路开炉检定：mode = 'master' (委托匠师代打) | 'rent' (借炉自锻) | 'own' (自家铁坊/剑炉/便携小砧自锻)
+    // v2.1.5 三路开炉检定 + 兵甲底胚 tier 精锻上限封顶
     forgeGear: function (actor, isArmor, forgeMode) {
       if (!actor || !actor.alive) return false;
       var mode = forgeMode || "master";
       var ctx = this.getLocalSmithContext(actor);
       var curLv = isArmor ? (actor.armorBonus || 0) : (actor.weaponBonus || 0);
-      var maxCap = isArmor ? 38 : 42;
+      var gearMeta = isArmor ? LS.Data.getArmorMeta(actor.armorId) : LS.Data.getWeaponMeta(actor.weaponId);
+      var maxCap = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(gearMeta, isArmor) : 23;
       if (curLv >= maxCap) {
-        if (actor.isPlayer) LS.State.addLog("normal", "此器锋芒防护已臻凡世炉火极限（+" + curLv + "），无可再添锤炼。");
+        if (actor.isPlayer) {
+          var tierTip = (gearMeta && (gearMeta.tier || 0) < 3)
+            ? "（受限于当前底胚胎骨材质，欲求更高锋芒防护须换更高品阶良兵或三品神兵底胚）"
+            : "";
+          LS.State.addLog("normal", "【胎骨已极】此器已臻本阶底胚炉火极限（+" + curLv + "/" + maxCap + "）" + tierTip + "。");
+        }
         return false;
       }
 
@@ -548,9 +577,9 @@
 
       var chk = LS.Events.rollCheck(checkActor, skillRollVal, diff, checkLabel);
       if (mode !== "master") {
-        LS.State.gainSkill(actor, "duanzao", chk.ok ? 3 : 2);
+        LS.State.gainSkill(actor, "duanzao", chk.ok ? 2.5 : 1.5, "craft_masterwork");
       } else if (ctx.bestSmithNpc) {
-        LS.State.gainSkill(ctx.bestSmithNpc, "duanzao", 1);
+        LS.State.gainSkill(ctx.bestSmithNpc, "duanzao", 1, "craft_masterwork");
       }
 
       if (!chk.ok) {
@@ -614,31 +643,35 @@
         if (actor.isPlayer) {
           LS.State.addLog("important", "【兵刃精锻·" + wGrade + "】耗资 " + LS.State.fmtWen(cost) + " " + matUsedStr + "，【" + actor.weaponName + "】锋芒增至 +" + actor.weaponBonus + "！", chk.tag);
         }
+        if (mode !== "master" && curLv < 18 && actor.weaponBonus >= 18) {
+          actor.fame = (actor.fame || 0) + 5;
+        }
       }
       return true;
     },
 
-    // v2.1.3_1 方案 A 稀缺化：宗师名匠（duanzao >= 90）实付玄铁炉料成本，全州与个人双冷却铸出稀世神兵
+    // v2.1.5 神兵稀缺守恒：唯四阶名匠（duanzao >= 100）且行囊实有【玄铁矿石】方可开炉，全州长冷却控产（年均 1~3 柄）
     tryMasterForgeDivineWeapon: function (smith) {
       var s = LS.State.current;
       if (!s || !smith || !smith.alive || smith.isPlayer || smith.prison || smith.cangue || (smith.cangueDays || 0) > 0) return false;
       var dlv = (smith.skills && smith.skills.duanzao) ? smith.skills.duanzao.lv : 0;
-      if (dlv < 90 || (smith.starveDays || 0) > 0 || (smith.stamina || 0) < 40) return false;
+      if (dlv < 100 || (smith.starveDays || 0) > 0 || (smith.stamina || 0) < 40) return false;
       if (s.tick < (smith.divineForgeCdTick || 0) || s.tick < (s.nextDivineWeaponTick || 0)) return false;
-      if (LS.State.getTotalWen(smith) < 16000) return false;
+      if (!smith.bag || (smith.bag.ore || 0) < 1) return false;
+      if (LS.State.getTotalWen(smith) < 12000) return false;
 
       var inMarket = LS.World.isMarketHubAt(smith.x, smith.y) && smith.z === 0;
       var atSwordFurnace = (smith.x === -4 && smith.y === 4 && smith.z === 0);
       if (!inMarket && !atSwordFurnace) return false;
 
-      // 控制全州神兵稀缺节奏（年产约 3~6 柄）：个人冷却 165~260 日，实扣玄铁精炭成本 3600 文并过 118 级宗师炉火检定
-      smith.divineForgeCdTick = s.tick + LS.State.randInt(165, 260);
-      if (!LS.State.consumeItem(smith, "ore", 1) && !LS.State.payWen(smith, 3600, true)) return false;
-      smith.stamina = Math.max(10, smith.stamina - 22);
-      var chk = LS.Events.rollCheck(smith, dlv + Math.round((smith.attrs.str || 45) * 0.18), 118, "宗师开炉铸神兵");
-      LS.State.gainSkill(smith, "duanzao", 2);
+      smith.divineForgeCdTick = s.tick + LS.State.randInt(210, 320);
+      if (!LS.State.payWen(smith, 1800, true)) return false;
+      if (!LS.State.consumeItem(smith, "ore", 1)) return false;
+      smith.stamina = Math.max(10, smith.stamina - 24);
+      var chk = LS.Events.rollCheck(smith, dlv + Math.round((smith.attrs.str || 45) * 0.20), 128, "宗师熔玄铁铸神兵");
+      LS.State.gainSkill(smith, "duanzao", 2, "craft_masterwork");
       if (!chk.ok) return false;
-      s.nextDivineWeaponTick = s.tick + LS.State.randInt(45, 75);
+      s.nextDivineWeaponTick = s.tick + LS.State.randInt(110, 170);
 
       var divPool = LS.Data.WEAPONS.filter(function (w) { return w.tier === 3; });
       if (!divPool.length) return false;
@@ -1165,11 +1198,16 @@
         s.seizedMarketPool = remainPool;
       }
 
-      // 2. 孤本秘籍拍品（v2.1.3_1 严禁拍场凭空刷出一、二品镇派不传神功，统一限制在 3~6 品）
+      // 2. 孤本秘籍拍品（v2.1.5 按品阶稀缺度加权：六~五品为主，四品少见，三品罕见）
       var highManuals = LS.Data.MANUALS.filter(function (m) {
         return dark ? (m.grade >= 3 && m.grade <= 6 && (m.evil || m.grade <= 5)) : (m.grade >= 3 && m.grade <= 6 && !m.evil);
       });
-      var mPick = LS.State.pick(highManuals.length ? highManuals : LS.Data.MANUALS.filter(function (m) { return m.grade >= 4; }));
+      var mWeightPool = (highManuals.length ? highManuals : LS.Data.MANUALS.filter(function (m) { return m.grade >= 4; })).map(function (m) {
+        var gw = m.grade === 6 ? 42 : (m.grade === 5 ? 30 : (m.grade === 4 ? 16 : 5));
+        return { item: m, w: gw };
+      });
+      var mPickedObj = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(mWeightPool) : mWeightPool[0];
+      var mPick = mPickedObj ? mPickedObj.item : highManuals[0];
       var mStart = Math.round(mPick.price * 0.55);
       lots.push({
         id: "lot_" + s.tick + "_" + (seq++),
@@ -1186,58 +1224,64 @@
         sellerName: "商行征集"
       });
 
-      // 3. 兵甲席位：唯有当世确实存在在世高阶匠师（duanzao >= 65）时，才由该真实匠师实名寄售精锻兵甲（卖款实入该匠师银票）
+      // 3. 兵甲席位：v2.1.5 压低频次至 30%、须在世三阶以上良匠（duanzao >= 72）实付 1600文 炉料成本，且严格封顶底胚锻造上限
       var hasWeaponLotAlready = lots.some(function (l) { return l.kind === "weapon"; });
       if (!hasWeaponLotAlready && lots.length < 5) {
         var realSmiths = (s.npcs || []).filter(function (n) {
-          return n && n.alive && !n.prison && !LS.State.isChild(n) && n.skills && n.skills.duanzao && n.skills.duanzao.lv >= 65;
+          return n && n.alive && !n.prison && !LS.State.isChild(n) &&
+            n.skills && n.skills.duanzao && n.skills.duanzao.lv >= 72 &&
+            LS.State.getTotalWen(n) >= 6500;
         });
-        if (realSmiths.length > 0 && Math.random() < 0.65) {
+        if (realSmiths.length > 0 && Math.random() < 0.30) {
           var sellerSmith = LS.State.pick(realSmiths);
-          var useArmor = Math.random() < 0.45;
-          if (useArmor) {
-            var aPool = LS.Data.ARMORS.filter(function (a) { return a.tier === 2; });
-            var aPick = LS.State.pick(aPool);
-            var aBonus = aPick.def + LS.State.randInt(2, 5);
-            var aStart = Math.round(aPick.price * 0.65);
-            lots.push({
-              id: "lot_" + s.tick + "_" + (seq++),
-              kind: "armor",
-              refId: aPick.id,
-              bonus: aBonus,
-              name: "名匠【" + aPick.name + "(+" + aBonus + ")】",
-              originDesc: "名匠【" + sellerSmith.name + "】精工编缀之护身宝甲",
-              startWen: aStart,
-              bidWen: aStart,
-              stepWen: Math.max(400, Math.round(aStart * 0.15)),
-              bidderId: null,
-              bidderName: "暂无举牌",
-              sellerId: sellerSmith.id,
-              sellerName: sellerSmith.name
-            });
-          } else {
-            var wPool = LS.Data.WEAPONS.filter(function (w) { return w.tier === 1 || w.tier === 2; });
-            var wPick = LS.State.pick(wPool);
-            var wBonus = wPick.power + LS.State.randInt(4, 8);
-            var wGrade = LS.Data.getGearGradeNameByBonus(wBonus, false);
-            var wCustom = "百炼·" + wPick.name;
-            var wStart = Math.max(2800, Math.round(Math.max(wPick.price, wBonus * 420) * 0.70));
-            lots.push({
-              id: "lot_" + s.tick + "_" + (seq++),
-              kind: "weapon",
-              refId: wPick.id,
-              bonus: wBonus,
-              customName: wCustom,
-              name: wGrade + "【" + wCustom + "(+" + wBonus + ")】",
-              originDesc: "名匠【" + sellerSmith.name + "】（锻造" + sellerSmith.skills.duanzao.lv + "）炉火百炼寄拍之利器",
-              startWen: wStart,
-              bidWen: wStart,
-              stepWen: Math.max(400, Math.round(wStart * 0.15)),
-              bidderId: null,
-              bidderName: "暂无举牌",
-              sellerId: sellerSmith.id,
-              sellerName: sellerSmith.name
-            });
+          if (LS.State.payWen(sellerSmith, 1600, true)) {
+            var useArmor = Math.random() < 0.35;
+            if (useArmor) {
+              var aPool = LS.Data.ARMORS.filter(function (a) { return a.tier === 1 || a.tier === 2; });
+              var aPick = LS.State.pick(aPool);
+              var aCap = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(aPick, true) : 22;
+              var aBonus = Math.min(aCap, aPick.def + LS.State.randInt(2, 4));
+              var aStart = Math.round(aPick.price * 0.70);
+              lots.push({
+                id: "lot_" + s.tick + "_" + (seq++),
+                kind: "armor",
+                refId: aPick.id,
+                bonus: aBonus,
+                name: "精工【" + aPick.name + "(+" + aBonus + ")】",
+                originDesc: "匠师【" + sellerSmith.name + "】精工编缀之护身甲胄",
+                startWen: aStart,
+                bidWen: aStart,
+                stepWen: Math.max(400, Math.round(aStart * 0.15)),
+                bidderId: null,
+                bidderName: "暂无举牌",
+                sellerId: sellerSmith.id,
+                sellerName: sellerSmith.name
+              });
+            } else {
+              var wPool = LS.Data.WEAPONS.filter(function (w) { return w.tier === 1 || w.tier === 2; });
+              var wPick = LS.State.pick(wPool);
+              var wCap = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(wPick, false) : 20;
+              var wBonus = Math.min(wCap, wPick.power + LS.State.randInt(3, 6));
+              var wGrade = LS.Data.getGearGradeNameByBonus(wBonus, false);
+              var wCustom = "百炼·" + wPick.name;
+              var wStart = Math.max(2800, Math.round(Math.max(wPick.price, wBonus * 420) * 0.72));
+              lots.push({
+                id: "lot_" + s.tick + "_" + (seq++),
+                kind: "weapon",
+                refId: wPick.id,
+                bonus: wBonus,
+                customName: wCustom,
+                name: wGrade + "【" + wCustom + "(+" + wBonus + ")】",
+                originDesc: "匠师【" + sellerSmith.name + "】（锻造" + sellerSmith.skills.duanzao.lv + "）炉火百炼寄拍之利器",
+                startWen: wStart,
+                bidWen: wStart,
+                stepWen: Math.max(400, Math.round(wStart * 0.15)),
+                bidderId: null,
+                bidderName: "暂无举牌",
+                sellerId: sellerSmith.id,
+                sellerName: sellerSmith.name
+              });
+            }
           }
         }
       }
@@ -1284,6 +1328,28 @@
           "【雅拍开槌】" + venue.title + "于坐标 (" + venue.x + "," + venue.y + "," + venue.z + ") 挂牌开拍（共 " +
           lots.length + " 件奇珍，8日后落槌定音，可在中栏下方「敛财 -> 奇珍拍卖」席位参拍或寄售）！"
         );
+        var pl = s.player;
+        if (pl && pl.alive && LS.Events && LS.Events.pickSpecializedMartialPool) {
+          var pSpec = LS.Events.pickSpecializedMartialPool(pl);
+          var hitNames = [];
+          lots.forEach(function (lt) {
+            if (lt.kind === "manual") {
+              var mm = LS.Data.getManualMeta(lt.refId);
+              if (mm && mm.grade <= 6 && !(pl.bookProgress && pl.bookProgress[mm.id]) &&
+                  (mm.skill === pSpec.main || mm.skill === pSpec.sub || mm.skill === "neigong")) {
+                hitNames.push(lt.name + "(" + LS.Data.getGradeRule(mm.grade).name + ")");
+              }
+            } else if (lt.kind === "weapon") {
+              var wm = LS.Data.getWeaponMeta(lt.refId);
+              if (wm && LS.Data.getWeaponSkillMatchRatio(wm, pSpec.main) >= 0.99 && (lt.bonus || 0) >= (pl.weaponBonus || 0) + 5) {
+                hitNames.push(lt.name);
+              }
+            }
+          });
+          if (hitNames.length > 0) {
+            LS.State.addLog("important", "【拍场奇珍提醒】本期" + venue.title + "现世契合你主修的破境珍品：" + hitNames.join("、") + "（五大商埠商行均可银票举牌）！");
+          }
+        }
       }
     },
 
@@ -1607,7 +1673,7 @@
       var s = LS.State.current;
       if (!s) return;
       if (!s.auction) {
-        if (s.tick % 10 === 1) {
+        if (s.tick % 15 === 1) {
           this.openNewSession(undefined, false);
         }
         return;

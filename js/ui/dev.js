@@ -219,7 +219,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.1.4_3 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
+      lines.push("【乱世 EA v2.1.5 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -347,8 +347,34 @@
       var matchedWeaponWarriors = 0;
       var elderHighBookCnt = 0;
       var elderTotalCnt = 0;
+      var overForgeCapCnt = 0;
+      var hollowElderCnt = 0;
+      var tier4SmithCnt = 0;
+      var tier4DocCnt = 0;
+      var divWepCnt = 0;
+      var hiArmorCnt = 0;
+      var adultPowers = [];
+      var martialTierBuckets = [0, 0, 0, 0, 0, 0];
 
       alive.concat(p && p.alive ? [p] : []).forEach(function (a, idxAll) {
+        if (LS.Data.getGearForgeMaxBonus) {
+          var wMaxB = LS.Data.getGearForgeMaxBonus(a.weaponId || "w_dagger", false);
+          var aMaxB = LS.Data.getGearForgeMaxBonus(a.armorId || "a_cloth", true);
+          if ((a.weaponBonus || 0) > wMaxB || (a.armorBonus || 0) > aMaxB) overForgeCapCnt++;
+        }
+        if ((a.weaponBonus || 0) >= 25) divWepCnt++;
+        if ((a.armorBonus || 0) >= 20) hiArmorCnt++;
+        if (!LS.State.isChild(a)) {
+          adultPowers.push(LS.Combat.calcPower(a));
+          var bestM = LS.Combat.getBestCombatSkill(a).lv;
+          var tIdx = LS.State.getSkillTierIndex ? LS.State.getSkillTierIndex(bestM) : 0;
+          martialTierBuckets[LS.State.clamp(tIdx, 0, 5)]++;
+          if (a.skills && a.skills.duanzao && a.skills.duanzao.lv >= 96) tier4SmithCnt++;
+          if (a.skills && a.skills.yishu && a.skills.yishu.lv >= 96) tier4DocCnt++;
+          if (!a.isPlayer && a.factionId && a.rankLv >= 3 && ((a.skills && a.skills.neigong && a.skills.neigong.lv) || 0) < 45) {
+            hollowElderCnt++;
+          }
+        }
         if (LS.State.isChild(a)) {
           var km = LS.Combat.getBestCombatSkill(a).lv;
           if (km > minorMaxMartial) minorMaxMartial = km;
@@ -447,28 +473,40 @@
         return f.name.split("·")[0] + ":" + f.power + "/" + cap + "(" + f.wealth + "两)";
       }).join(" | ");
 
-      lines.push("\n[四、九品兵甲、势力承载与 v2.1.4 16项硬伤零容忍监控]");
+      adultPowers.sort(function (a, b) { return b - a; });
+      var pTop1 = adultPowers[0] || 0;
+      var pTop5 = adultPowers[Math.min(4, Math.max(0, adultPowers.length - 1))] || 0;
+      var pTop20 = adultPowers[Math.min(19, Math.max(0, adultPowers.length - 1))] || 0;
+      var pMed = adultPowers[Math.floor(adultPowers.length / 2)] || 0;
+
+      lines.push("\n[四、六阶武道梯队、稀缺神装与 v2.1.5 18项硬伤零容忍监控]");
       lines.push(" · 势力兵威/软上限(公库) -> " + facPowLine);
       lines.push(
-        " · 兵甲与神兵 -> 武人对口持兵率: " + matchedWeaponWarriors + "/" + adultWarriors + "人 (" +
-        (adultWarriors ? ((matchedWeaponWarriors / adultWarriors) * 100).toFixed(1) : "0.0") + "%) | 名匠神兵出世: " +
-        (ast.divineForged || 0) + "柄 | 少林违规佩利刃: " + shaolinSharpViolationCnt + "人"
+        " · 战力与六阶分布 -> Top1:" + pTop1 + " | Top5:" + pTop5 + " | Top20:" + pTop20 + " | 成年中位:" + pMed +
+        " | 武道一~六阶人数: [" + martialTierBuckets.join(" / ") + "] | 累计破阶:" + (ast.tierBreakthroughs || 0) + "次"
+      );
+      lines.push(
+        " · 百工与神装控阶 -> 四阶名匠(≥96):" + tier4SmithCnt + "人 | 四阶名医(≥96):" + tier4DocCnt + "人 | 名匠神兵出世:" +
+        (ast.divineForged || 0) + "柄 | 存世神兵(≥+25):" + divWepCnt + "柄 | 宝甲(≥+20):" + hiArmorCnt + "件 | 对口持兵率:" +
+        (adultWarriors ? ((matchedWeaponWarriors / adultWarriors) * 100).toFixed(1) : "0.0") + "% | 少林违佩利刃:" + shaolinSharpViolationCnt + "人"
       );
       lines.push(
         " · 生理与门派 -> 郁毒>=15: " + stag15 + "人 | 血毒>=28: " + blood28 + "人 | 二三阶饥饿: " + hunger2 + "人" +
         " | 藏经阁请书: " + (ast.vaultRedeemed || 0) + "册 | 外门成长: " + outerTrained + "/" + outerSect.length + "人 | 长老持<=5品: " + elderHighBookCnt + "/" + elderTotalCnt + "人"
       );
       lines.push(
-        " · 硬伤零容忍(16项须全0) -> 狱枷残留:" + staleTagCnt + " | 亡者狱籍:" + deadInPrisonCnt + " | 在押携货担:" + jailedCargoCnt + " | 现役官差背海捕:" + courtWantedSelfCnt +
+        " · 硬伤零容忍(18项须全0) -> 狱枷残留:" + staleTagCnt + " | 亡者狱籍:" + deadInPrisonCnt + " | 在押携货担:" + jailedCargoCnt + " | 现役官差背海捕:" + courtWantedSelfCnt +
         " | 一门双魁首:" + dualLeaderCnt + " | 跨日焊死当差:" + frozenDutyTagCnt + " | 铺垫过期未清:" + expiredSchemeLockCnt +
         " | 入派兼私人挂职:" + sectPrivateStaffCnt + " | 入派留游侠头衔:" + staleWandererTagCnt + " | 等级超资质上限:" + skillOverCapCnt +
         " | 短刃伪遗兵冢:" + badDaggerGraveCnt + " | 揣票断粮:" + richStarveCnt + " | 正道黥面:" + orthodoxTattooCnt + " | 随叛流亡门人:" + ghostRetainerCnt +
-        " | 在俗法号残留:" + secularDharmaLeakCnt + " | 无仇乱买凶:" + unmotAssCnt
+        " | 在俗法号残留:" + secularDharmaLeakCnt + " | 无仇乱买凶:" + unmotAssCnt + " | 超胚伪神兵:" + overForgeCapCnt + " | 空心高层:" + hollowElderCnt
       );
+      var pBestSk = LS.Combat.getBestCombatSkill(p);
       lines.push(
         " · 主角现状: 【" + p.name + "】" + p.age + "岁(" + p.stance + ") | 战力:" + LS.Combat.calcPower(p) +
-        " | 资产:" + LS.State.fmtWen(LS.State.getTotalWen(p)) + " | 兵刃:" + p.weaponName + "(+" + (p.weaponBonus || 0) + ") | 秘籍:" + Object.keys(p.bookProgress || {}).length + "册" +
-        " | 生平:" + (p.lifeLedger ? p.lifeLedger.length : 0) + "条 | 恒产:" + (p.estates ? p.estates.length : 0) + "处 | 挂职:" + (p.jobSlotId || "无")
+        " | 主修:" + pBestSk.name + "(" + pBestSk.lv + "级·" + LS.State.getSkillTierLabel(pBestSk.id, pBestSk.lv) + ")/内功:" + p.skills.neigong.lv +
+        " | 资产:" + LS.State.fmtWen(LS.State.getTotalWen(p)) + " | 兵刃:" + p.weaponName + "(+" + (p.weaponBonus || 0) + ") | 声望:" + (p.fame || 0) +
+        " | 秘籍:" + Object.keys(p.bookProgress || {}).length + "册 | 恒产:" + (p.estates ? p.estates.length : 0) + "处 | 挂职:" + (p.jobSlotId || "无")
       );
 
       // 5. 动态大五人格与全因素概率生态体检
@@ -545,7 +583,7 @@
   window.addEventListener("DOMContentLoaded", function () {
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.1.4 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
+      console.info("《乱世》EA v2.1.5 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

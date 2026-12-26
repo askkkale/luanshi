@@ -202,9 +202,10 @@
         var isMasterDoc = chosenId === "master_doctor";
         actor.stamina = Math.max(0, actor.stamina - 10);
         var yChk = this.rollCheck(actor, actor.skills.yishu.lv + Math.round(actor.attrs.int * 0.35), isMasterDoc ? 62 : 46, isMasterDoc ? "名医坐馆" : "药铺切药", 0, hOpts);
-        LS.State.gainSkill(actor, "yishu", 1);
+        LS.State.gainSkill(actor, "yishu", isMasterDoc ? 1.15 : 0.8, isMasterDoc ? "craft_masterwork" : "craft_practice");
         var plagueMult = (dis && dis.id === "plague") ? 1.3 : 1.0;
         if (yChk.ok) {
+          if (isMasterDoc && Math.random() < 0.16) actor.fame = (actor.fame || 0) + 1;
           var yBase = isMasterDoc ? LS.State.randInt(115, 210) : LS.State.randInt(45, 82);
           var yPay = Math.round(yBase * plagueMult) * payMult;
           LS.State.addWen(actor, yPay);
@@ -223,9 +224,10 @@
         var isMasterSm = chosenId === "master_smith";
         actor.stamina = Math.max(0, actor.stamina - (isMasterSm ? 15 : 14));
         var dChk = this.rollCheck(actor, actor.skills.duanzao.lv + Math.round(actor.attrs.str * 0.4), isMasterSm ? 62 : 46, isMasterSm ? "名匠开炉" : "司炉打铁", 0, hOpts);
-        LS.State.gainSkill(actor, "duanzao", 1);
+        LS.State.gainSkill(actor, "duanzao", isMasterSm ? 1.15 : 0.8, isMasterSm ? "craft_masterwork" : "craft_practice");
         var warMult = (dis && dis.id === "war") ? 1.28 : 1.0;
         if (dChk.ok) {
+          if (isMasterSm && Math.random() < 0.14) actor.fame = (actor.fame || 0) + 1;
           var dBase = isMasterSm ? LS.State.randInt(110, 205) : LS.State.randInt(45, 82);
           var dPay = Math.round(dBase * warMult) * payMult;
           LS.State.addWen(actor, dPay);

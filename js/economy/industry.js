@@ -549,7 +549,10 @@
             st._todayJobSlotWen = (st._todayJobSlotWen || 0) + wage;
             if (Math.random() < 0.25) {
               var pracSk = tMeta.staffSkill === "combat" ? LS.Combat.getBestCombatSkill(st).id : tMeta.staffSkill;
-              LS.State.gainSkill(st, pracSk, 1);
+              LS.State.gainSkill(st, pracSk, 0.8);
+              if (tMeta.staffSkill !== "combat" && Math.random() < 0.14) {
+                st.fame = (st.fame || 0) + 1;
+              }
             }
             keptStaff.push(sid);
           } else {
@@ -587,7 +590,8 @@
             LS.State.addWen(ap, aWage);
             ap._todayJobSlotWen = (ap._todayJobSlotWen || 0) + aWage;
             var appSk = tMeta.apprenticeSkill || "zaxue";
-            LS.State.gainSkillExp(ap, appSk, ap.isPlayer ? 22 : 16);
+            var appExp = LS.State.calcMultipliedSkillExp(ap, appSk, 9, { focusMult: 1.0, stepMult: 1 });
+            LS.State.gainSkillExp(ap, appSk, appExp);
 
             // 学徒技艺或战力达标且本铺正式席位有空缺时，当场自动转正升任正式把式/护院
             var canPromoteFormal = ind.staffIds.length < (ind.maxStaff || 2);

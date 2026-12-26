@@ -21,20 +21,22 @@
       var oreQty = (p.bag && p.bag.ore) ? p.bag.ore : 0;
       var curWGrade = LS.Data.getGearGradeNameByBonus(p.weaponBonus || 4, false);
       var curAGrade = LS.Data.getGearGradeNameByBonus(p.armorBonus || 2, true);
+      var curWMax = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(p.weaponId, false) : 20;
+      var curAMax = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(p.armorId, true) : 15;
       var wBaseFee = Math.max(380, 420 + (p.weaponBonus || 0) * 185);
       var wRentFee = Math.max(160, Math.round(wBaseFee * 0.36));
 
       var smithHeader =
         "<div class='card' style='border-color:var(--gold)'>" +
-        "<div class='card-title'><span>三路炉火精锻台（九品制）</span>" +
+        "<div class='card-title'><span>三路炉火精锻台（九品制·底胚胎骨封顶）</span>" +
         "<span class='tag tag-gold'>当地匠艺 " + ctx.masterDuanzao + " 级 ｜ 自身锻造 " + ctx.selfDuanzao + " 级</span></div>" +
         "<div class='muted' style='font-size:11.5px;margin-bottom:5px'>可用钱钞：<span class='gold'>" + LS.State.fmtWen(LS.State.getTotalWen(p)) + "</span>" +
         " ｜ 货担【生铁矿炭】：<span class='" + (ironQty > 0 ? "green" : "muted") + "'>" + ironQty + "担</span>" +
         " ｜ 行囊【玄铁矿石】：<span class='" + (oreQty > 0 ? "gold" : "muted") + "'>" + oreQty + "块</span><br/>" +
-        "规则：≤+14 初锻仅需铜钱；+15~+23（六~四品百炼）需耗 1担生铁矿炭 或 1块玄铁；≥+24（三~一品神兵重铸）必耗【玄铁矿石×1】。" +
-        (ctx.bestSmithNpc ? ("当前坐镇名匠：【" + esc(ctx.bestSmithNpc.name) + "】。") : "当前城内无具名匠师坐镇，仅凡铁匠徒看炉。") +
+        "规则：凡铁胚上限+10(甲+6)、七品良兵胚上限+20(甲+15)、六~四品精胚上限+23、唯三品神兵胚可重铸至+36；+15~+23需生铁或玄铁，≥+24必耗玄铁。" +
+        (ctx.bestSmithNpc ? ("当前坐镇匠师：【" + esc(ctx.bestSmithNpc.name) + "】。") : "当前城内无具名匠师坐镇，仅凡铁匠徒看炉。") +
         (ctx.ownBigFurnace ? (" <span class='green'>已享" + esc(ctx.furnaceTitle) + "免租炉加成！</span>") : "") + "</div>" +
-        "<div style='font-size:12px;margin-bottom:5px'>当前随身：【" + curWGrade + "】" + esc(p.weaponName) + "(+" + (p.weaponBonus || 0) + ") ／ 【" + curAGrade + "】" + esc(p.armorName) + "(+" + (p.armorBonus || 0) + ")</div>" +
+        "<div style='font-size:12px;margin-bottom:5px'>当前随身：【" + curWGrade + "】" + esc(p.weaponName) + "(+" + (p.weaponBonus || 0) + "/上限+" + curWMax + ") ／ 【" + curAGrade + "】" + esc(p.armorName) + "(+" + (p.armorBonus || 0) + "/上限+" + curAMax + ")</div>" +
         "<div class='btn-grid'>" +
         "<button class='btn btn-sm btn-gold' " + (!ctx.canRentFurnace ? "disabled" : "") + " onclick='LS.UI.forgeInModal(false,\"master\")'>委托匠师锻兵 (" + LS.State.fmtWen(wBaseFee) + ")</button>" +
         "<button class='btn btn-sm' " + (!ctx.canRentFurnace ? "disabled" : "") + " onclick='LS.UI.forgeInModal(false,\"rent\")'>借炉自锻兵刃 (" + LS.State.fmtWen(wRentFee) + "·练锻造)</button>" +
@@ -56,9 +58,10 @@
         var compatLabel = Array.isArray(w.compatSkills)
           ? w.compatSkills.map(function (cs) { return LS.Data.getSkillName(cs); }).join("/")
           : LS.Data.getSkillName(w.skill);
+        var wMaxCap = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(w, false) : 20;
         var btnText = equipped ? "已佩" : (locked ? ("需匠艺≥" + reqLv) : (LS.State.fmtWen(pr) + " 换购"));
         return "<div class='list-row'>" +
-          "<div><span class='gold'>【" + gradeName + "】" + esc(w.name) + "</span> <span class='tag'>+" + w.power + " · " + esc(compatLabel) + "</span> " +
+          "<div><span class='gold'>【" + gradeName + "】" + esc(w.name) + "</span> <span class='tag'>+" + w.power + " (上限+" + wMaxCap + ") · " + esc(compatLabel) + "</span> " +
           "<span class='muted' style='font-size:11px'>(" + (w.style === "blunt" ? "重钝伤内" : "锋锐伤外") + ")</span>" +
           "<div class='muted' style='font-size:11px'>" + esc(w.desc) + "</div></div>" +
           "<button class='btn btn-sm " + (equipped || locked ? "" : "btn-gold") + "' " + (equipped || locked ? "disabled" : "") +
@@ -73,9 +76,10 @@
         var reqLv = a.reqDuanzao || 0;
         var locked = ctx.shelfDuanzao < reqLv;
         var gradeName = LS.Data.getGradeRule(a.grade || 9).name;
+        var aMaxCap = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(a, true) : 15;
         var btnText = equipped ? "已穿" : (locked ? ("需匠艺≥" + reqLv) : (LS.State.fmtWen(pr) + " 换购"));
         return "<div class='list-row'>" +
-          "<div><span class='blue'>【" + gradeName + "】" + esc(a.name) + "</span> <span class='tag'>防护+" + a.def + (a.agiPen ? (" · 身法-" + a.agiPen) : "") + "</span>" +
+          "<div><span class='blue'>【" + gradeName + "】" + esc(a.name) + "</span> <span class='tag'>防护+" + a.def + " (上限+" + aMaxCap + ")" + (a.agiPen ? (" · 身法-" + a.agiPen) : "") + "</span>" +
           "<div class='muted' style='font-size:11px'>" + esc(a.desc) + "</div></div>" +
           "<button class='btn btn-sm " + (equipped || locked ? "" : "btn-gold") + "' " + (equipped || locked ? "disabled" : "") +
           " onclick='LS.UI.buySmithyGear(\"" + a.id + "\", true)'>" + btnText + "</button></div>";
@@ -267,6 +271,10 @@
         if (isKid) {
           deepBtns.push("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"recruit_npc\")'>收留膝下抚养</button>");
         } else {
+          var breakableSkills = (LS.Combat.findBreakableSkillsFromMaster) ? LS.Combat.findBreakableSkillsFromMaster(p, n) : [];
+          if (breakableSkills.length > 0) {
+            deepBtns.push("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"break_guide\")'>请教「" + esc(LS.Data.getSkillName(breakableSkills[0])) + "」破阶</button>");
+          }
           if (Object.keys(n.bookProgress || {}).length > 0 && (theirRel.favor >= 15 || (p.factionId && p.factionId === n.factionId) || /师徒|伴侣|义亲/.test(theirRel.title || ""))) {
             deepBtns.push("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"teach\")'>请教秘籍破障</button>");
           }
@@ -459,6 +467,7 @@
       else if (type === "drink") LS.Events.Economy.drinkWithNpc(p, n);
       else if (type === "gift") LS.Events.Economy.giftNpc(p, n, 1000);
       else if (type === "teach") LS.Combat.askTeachManual(p, n, null);
+      else if (type === "break_guide") LS.Combat.askBreakthroughGuide(p, n, null);
       else if (type === "trade") LS.Events.Economy.tradeWithNpc(p, n);
       else if (type === "guard") LS.Events.Economy.hireBodyguard(p, n);
       else if (type === "invite_party") {
