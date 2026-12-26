@@ -219,7 +219,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.1.5 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
+      lines.push("【乱世 EA v2.1.5_1 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -583,7 +583,7 @@
   window.addEventListener("DOMContentLoaded", function () {
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.1.5 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
+      console.info("《乱世》EA v2.1.5_1 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

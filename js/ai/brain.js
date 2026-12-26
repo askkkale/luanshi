@@ -922,6 +922,7 @@
       if (sCur && (actor.busyUntilTick || actor.busyTick || 0) >= sCur.tick) return;
 
       if (actor.prison) {
+        if (actor.isPlayer && actor.autoDest) actor.autoDest = null;
         actor.activeOverrideTag = actor.prison.executionDays ? ("死牢候斩 余" + actor.prison.executionDays + "日") : ("身陷囹圄 余" + actor.prison.daysLeft + "日");
         if (actor.isPlayer || actor._ranPrisonAiTick !== (sCur ? sCur.tick : -1)) {
           if (LS.World && LS.World.runPrisonAiStep) {
@@ -934,6 +935,7 @@
         return;
       }
       if (actor.cangue || (actor.cangueDays || 0) > 0) {
+        if (actor.isPlayer && actor.autoDest) actor.autoDest = null;
         var cLeft = actor.cangue ? actor.cangue.daysLeft : actor.cangueDays;
         actor.activeOverrideTag = "枷号示众 余" + cLeft + "日";
         if (actor.isPlayer) {
@@ -1052,7 +1054,7 @@
       var upPoolCheck = this.pickSpecializedMartialPool(actor);
       var lackMainBookNow = (LS.State.getBestBookBonus(actor, upPoolCheck.main) <= 0 && LS.State.getTotalWen(actor) >= 760);
       var needStarterWeapon = (actor.weaponId === "w_dagger" && LS.State.getTotalWen(actor) >= 900);
-      if (soldIdleCargo || Math.random() < ((needStarterWeapon || lackMainBookNow) ? 0.72 : 0.28)) {
+      if (!(actor.isPlayer && actor.autoDest) && (soldIdleCargo || Math.random() < ((needStarterWeapon || lackMainBookNow) ? 0.72 : 0.28))) {
         this.tryWealthyUpgrade(actor);
       }
 
@@ -1064,6 +1066,31 @@
         }
         woundedForaging = true;
         actor.seekingLivelihood = true;
+      }
+
+      // v2.1.5_1 玩家主动路引行旅提权：仅次于生死急救，不被休整意图、中度伤毒、门派应卯或迫于生计卡在原地；抵达或受阻当场自动暂停
+      if (actor.isPlayer && actor.autoDest) {
+        if (actor.x === actor.autoDest.x && actor.y === actor.autoDest.y && actor.z === actor.autoDest.z) {
+          actor.autoDest = null;
+          LS.State.addLog("wealth", "【行旅抵达】你已按路引抵达 (" + actor.x + "," + actor.y + "," + actor.z + ") · " + LS.World.getZoneTitle(actor.x, actor.y, actor.z) + "（已自动暂停）。");
+          if (LS.World && LS.World.setSpeed && sCur && sCur.speed > 0) LS.World.setSpeed(0);
+          return;
+        }
+        if ((actor.stamina || 0) < 14) {
+          actor.activeOverrideTag = "行旅歇脚";
+          this.runRestRecoveryStep(actor, t, mult);
+          return;
+        }
+        actor.activeOverrideTag = "路引行旅";
+        var movedOk = LS.World.moveToward(actor, actor.autoDest.x, actor.autoDest.y, actor.autoDest.z, { playerAutoTravel: true });
+        if (!movedOk && !actor.travel) {
+          actor.autoDest = null;
+          if (LS.World && LS.World.setSpeed && sCur && sCur.speed > 0) LS.World.setSpeed(0);
+          if (actor.alive && !actor.prison) {
+            LS.State.addLog("wealth", "【行旅受阻·已暂停】前路层级或关卡受阻未能继续推进，已为你暂停定向赶路。");
+          }
+        }
+        return;
       }
 
       if (!LS.State.isChild(actor)) {
@@ -1128,22 +1155,6 @@
         actor.activeOverrideTag = intent === "survive" ? "" : (needDetoxRest ? "运功逼毒" : "歇息调养");
         this.runRestRecoveryStep(actor, t, mult);
         return;
-      }
-
-      // v2.1.4 玩家定向路引赶路（跨意图通用，跑商/寻访无需篡改当前挂机志向，抵达即停步）
-      if (actor.isPlayer && actor.autoDest) {
-        if (actor.x === actor.autoDest.x && actor.y === actor.autoDest.y && actor.z === actor.autoDest.z) {
-          LS.State.addLog("important", "【行旅抵达】你已按路引抵达 (" + actor.x + "," + actor.y + "," + actor.z + ") · " + LS.World.getZoneTitle(actor.x, actor.y, actor.z) + "。");
-          actor.autoDest = null;
-        } else {
-          if ((actor.stamina || 0) < 16) {
-            actor.activeOverrideTag = "歇息调养";
-            this.runRestRecoveryStep(actor, t, mult);
-          } else {
-            LS.World.moveToward(actor, actor.autoDest.x, actor.autoDest.y, actor.autoDest.z);
-          }
-          return;
-        }
       }
 
       if ((!actor.isPlayer || !actor.autoDest) && !LS.State.isChild(actor) && !actor.jobSlotId && LS.Combat.canInitiateCombat(actor)) {
@@ -1452,7 +1463,7 @@
           );
         } else {
           LS.State.addLog(
-            (expRes.lvGained > 0 || epiphanyHit) ? "important" : "normal",
+            "martial",
             style + halfTag + (epiphanyHit ? "【灵光顿悟】" : "") +
             "你演练「" + skName + "」（" + tierStr + "），经验 +" + expRes.expAdded +
             (expRes.lvGained > 0
@@ -1594,15 +1605,6 @@
         return;
       }
 
-      if (actor.isPlayer && actor.autoDest) {
-        if (actor.x === actor.autoDest.x && actor.y === actor.autoDest.y && actor.z === actor.autoDest.z) {
-          LS.State.addLog("important", "【行旅抵达】你已按计划抵达目的地 (" + actor.x + "," + actor.y + "," + actor.z + ") · " + LS.World.getZoneTitle(actor.x, actor.y, actor.z) + "。");
-          actor.autoDest = null;
-        } else {
-          LS.World.moveToward(actor, actor.autoDest.x, actor.autoDest.y, actor.autoDest.z);
-          return;
-        }
-      }
       if (!actor.isPlayer && actor.factionId) {
         var homeFac = LS.State.getFaction(actor.factionId);
         var homeHeat = (homeFac && LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, homeFac.x, homeFac.y, homeFac.z) : 0;

@@ -905,11 +905,17 @@
 
       if (Array.isArray(parsed.logs)) {
         parsed.logs = parsed.logs.map(function (lg) {
+          var item = lg;
           if (Array.isArray(lg)) {
             var lt = Number(lg[0]) || 1;
-            return { tick: lt, time: self.tickToDate(lt), tag: lg[1] || "normal", text: String(lg[2] || ""), check: lg[3] || "" };
+            item = { tick: lt, time: self.tickToDate(lt), tag: lg[1] || "normal", text: String(lg[2] || ""), check: lg[3] || "" };
           }
-          return lg;
+          if (item && self.classifyLogEntry) {
+            var cls = self.classifyLogEntry(item.tag, item.text, item.check);
+            item.cat = cls.cat;
+            item.major = cls.major;
+          }
+          return item;
         }).filter(Boolean);
       } else {
         parsed.logs = [];
@@ -1119,7 +1125,7 @@
         parsed.player.autoDest = null;
       }
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_5";
+      parsed.version = "ea_v2_1_5_1";
     },
 
     // v2.1.4 无损脱水序列化（支持双名字 sn、关系积淀 l/m/k/c、玩家坐标手札 mapNotes 与探知 intelLocs）
@@ -1649,17 +1655,82 @@
       return lines.join("\n");
     },
 
+    calcStepDistance: function (x1, y1, z1, x2, y2, z2) {
+      var xyDist = Math.max(Math.abs((x2 || 0) - (x1 || 0)), Math.abs((y2 || 0) - (y1 || 0)));
+      if (xyDist === 0) return Math.abs((z2 || 0) - (z1 || 0));
+      return Math.abs(z1 || 0) + xyDist + Math.abs(z2 || 0);
+    },
+
+    // v2.1.5_1 七维日志分类与「真·命途大事」双命中识别（兼容新旧存档全部历史日志）
+    classifyLogEntry: function (tag, text, checkStr) {
+      var rawTag = tag || "normal";
+      var txt = String(text || "");
+      var chk = String(checkStr || "");
+
+      if (rawTag === "world" || /^【(茶肆风声|雅拍开槌|.*落槌】|岁律更新|巡察|天灾|古墓遭掘)/.test(txt)) {
+        return { cat: "world", major: false };
+      }
+
+      var cat = "wealth";
+      if (rawTag === "combat" ||
+          /【(当面危机|枷号示众|寻仇追索|饿殍乏力|路见不平|侠义惩凶|逞凶震退|走火入魔|心魔反噬|瘴疫侵体|同格邀战|海捕拿人|缉盗领赏|活捉解狱|恶念劫道|戴枷受辱|笑里藏刀|切磋邀约|阴招败露|逼供未果|财物暗失|得手遭撞破|路人喝破扒手|行窃败露|捉贼拿赃|同格目击|暗算染毒|下毒遭瞥见|旁人示警|下毒败露|识破毒计|偷学追缴|强逼失手|采花恶行|名医拔病|医馆求诊|把脉问诊|兵刃喂毒|刮骨易容|搜尸夺宝|关卡盘查|铁窗锁身|木枷锁颈|刺配黥面|越狱|拔刀劫狱)】/.test(txt) ||
+          /(交锋|拆招|拔刃|迎战|死战|外伤|内伤|逼毒|染毒|伤毒危及性命|敷上【|服下【|失足滑落|强行下潜.*受阻|误触毒弩)/.test(txt)) {
+        cat = "combat";
+      } else if (rawTag === "martial" ||
+          /(演武|破阶率)/.test(chk) ||
+          /【(触及破阶玄关|破阶晋境|冲阶未果|调息待冲|触及天赋上限|灵光顿悟|武道顿悟|研读秘籍|生死印证·破障|名师喂招|前辈指点|指点后进|坊市购书|书肆淘谱|鬼市淘经|藏经阁请书|私下求购)】/.test(txt) ||
+          /(演练「|苦练「|破阶关窍|识字进度升至|传功堂启蒙|私塾听学|蒙学字卷自修|当前无法认字|暂无法自修《|参悟进至|习得《)/.test(txt)) {
+        cat = "martial";
+      } else if (rawTag === "social" ||
+          /(口才结交|巧言离间)/.test(chk) ||
+          /【(江湖急报|茶肆相交|闲聊打听|把酒言欢|以茶代酒|清茶论禅|虚与委蛇|冷言谢绝|投其所好|赠礼结欢|故友赠药|仗义施药|雪中送炭|解囊接济|同道同行|雇为护卫|雇佣护镖|同道赐|同道授经|同道承遗|同道挡刀|义结金兰|磕头拜师|喜结连理|春宵一刻|孽缘缠绵|采花孽缘|珠胎暗结|喜得麟儿|少年及冠|收徒抚孤|飞鸽回音|眼线寻踪|茶肆眼线|挑拨离间|冰释前嫌|顺手牵羊|灵目瞥见|暗施奇毒|拷问夺经|买凶|招揽贤才|投效势力|剃度赐号|蓄发还俗|功勋晋升|夺席上位|逼宫夺位|踢馆夺权|执掌大权|开宗立派|买官捐职|贿赂销案|塞钱消灾|蓄养私兵|斋醮赈济|探监代赎|死罪活免|破财保释|立场翻面|词条显影|起卦问数)】/.test(txt) ||
+          /(茶肆纵论天下|话不投机|护卫期满|拱手作别|门派贡献|势力招揽|结拜之议|遗孤|叛出【)/.test(txt)) {
+        cat = "social";
+      } else {
+        cat = "wealth";
+      }
+
+      var major = false;
+      if (/【(当面危机|江湖急报|破阶晋境|触及破阶玄关|生死印证·破障|磕头拜师|义结金兰|喜结连理|珠胎暗结|喜得麟儿|少年及冠|收徒抚孤|同道同行|同道挡刀|同道承遗|家族恒产承继|学成转正|投效势力|剃度赐号|蓄发还俗|功勋晋升|夺席上位|逼宫夺位|踢馆夺权|执掌大权|开宗立派|买官捐职|立场翻面|词条显影|刺配黥面|刮骨易容|死罪活免|拔刀劫狱|探监代赎|破财保释|名医拔病|买凶得手|古墓摸金|掘冢承遗|雅拍落槌)】/.test(txt) ||
+          /(化境篇|筑坛称帝|叛出【|逐出山门|革除官身|锁入【洛州州狱】|打入死牢|身陨|殒命)/.test(txt)) {
+        major = true;
+      } else if (/【(书肆淘谱|鬼市淘经|藏经阁请书|私下求购)】/.test(txt) && /(五品|四品|三品|二品|一品)/.test(txt)) {
+        major = true;
+      } else if (/【(兵刃精锻|甲胄精锻)·(三品|二品|一品)】/.test(txt)) {
+        major = true;
+      } else if (rawTag === "important" &&
+          !/演练「|【(灵光顿悟|武道顿悟|购置兵刃|购置护甲|兵刃精锻|甲胄精锻|兵刃喂毒|拍场奇珍提醒|拍场竞价|委托寄拍|解兵寄拍|寄拍成交|行旅抵达|车马置办|坊市购书|书肆淘谱|鬼市淘经|藏经阁请书|私下求购|飞鸽回音|眼线寻踪|茶肆眼线|挑拨离间|顺手牵羊|暗施奇毒|雇为护卫|雇佣护镖|同道赐|同道授经|把脉问诊|起卦问数|搜尸夺宝|古墓·一层|古墓·二层|勘测破隐|寻穴定墓|发现秘道|斯文扫地)】|沉船残骸|幽暗处隐现|荒草间矗立/.test(txt)) {
+        major = true;
+      }
+
+      return { cat: cat, major: major };
+    },
+
     addLog: function (tag, text, checkStr) {
       var s = this.current;
       if (!s) return;
+      var cls = this.classifyLogEntry(tag, text, checkStr);
       s.logs.unshift({
         tick: s.tick,
         time: this.formatDate(s),
         tag: tag || "normal",
+        cat: cls.cat,
+        major: cls.major,
         text: text,
         check: checkStr || ""
       });
-      if (s.logs.length > 240) s.logs.length = 240;
+      if (s.logs.length > 320) {
+        var dropIdx = -1;
+        for (var i = s.logs.length - 1; i >= 120; i--) {
+          var item = s.logs[i];
+          if (item && !item.major && item.cat !== "world") {
+            dropIdx = i;
+            break;
+          }
+        }
+        if (dropIdx !== -1) s.logs.splice(dropIdx, 1);
+        else s.logs.length = 320;
+      }
     },
 
     pushRumor: function (cityKey, text, category) {

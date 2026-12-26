@@ -281,7 +281,7 @@
       return true;
     },
 
-    moveToward: function (actor, tx, ty, tz) {
+    moveToward: function (actor, tx, ty, tz, opts) {
       if (!actor || !actor.alive) return false;
       if (actor.x === tx && actor.y === ty && actor.z === tz) return false;
 
@@ -289,13 +289,20 @@
         if (actor.x === 0 && actor.y === 0 && actor.z === 0) {
           var dkNow = this.getSparseNode(0, 0, -1, true);
           dkNow.unlockedZ = true;
-          return this.moveActor(actor, 0, 0, -1, false);
+          return this.moveActor(actor, 0, 0, -1, false, opts);
         }
         if (actor.z !== 0) {
-          return this.moveActor(actor, 0, 0, actor.z > 0 ? -1 : 1, false);
+          return this.moveActor(actor, 0, 0, actor.z > 0 ? -1 : 1, false, opts);
         }
         if (Math.abs(actor.x) <= 1 && Math.abs(actor.y) <= 1) {
-          return this.enterCanalFromOutskirts(actor, false);
+          var okCanal = this.enterCanalFromOutskirts(actor, false);
+          if (okCanal && actor.isPlayer && actor.autoDest &&
+              actor.x === actor.autoDest.x && actor.y === actor.autoDest.y && actor.z === actor.autoDest.z) {
+            actor.autoDest = null;
+            LS.State.addLog("wealth", "【行旅抵达】你已按路引抵达 (0,0,-1) · " + this.getZoneTitle(0, 0, -1) + "（已自动暂停）。");
+            if (LS.State.current && LS.State.current.speed > 0) this.setSpeed(0);
+          }
+          return okCanal;
         }
       }
 
@@ -306,7 +313,7 @@
             var edy = edx === 0 ? (ty > 0 ? 1 : -1) : 0;
             return this.escapeCanalToOutskirts(actor, edx, edy, false);
           }
-          return this.moveActor(actor, 0, 0, actor.z > 0 ? -1 : 1, false);
+          return this.moveActor(actor, 0, 0, actor.z > 0 ? -1 : 1, false, opts);
         }
         var dx = tx > actor.x ? 1 : (tx < actor.x ? -1 : 0);
         var dy = ty > actor.y ? 1 : (ty < actor.y ? -1 : 0);
@@ -341,13 +348,14 @@
             dy = bestStep[1];
           }
         }
-        return this.moveActor(actor, dx, dy, 0, false);
+        return this.moveActor(actor, dx, dy, 0, false, opts);
       }
       var dz = tz > actor.z ? 1 : -1;
-      return this.moveActor(actor, 0, 0, dz, false);
+      return this.moveActor(actor, 0, 0, dz, false, opts);
     },
 
-    moveActor: function (actor, dx, dy, dz, isManual) {
+    moveActor: function (actor, dx, dy, dz, isManual, moveOpts) {
+      var isAutoTravel = !!(moveOpts && moveOpts.playerAutoTravel);
       if (!actor || !actor.alive) return false;
       if (actor.prison) {
         if (actor.isPlayer && isManual) {
@@ -394,14 +402,14 @@
       if (nz !== 0) {
         var allowed = this.getAllowedZRange(nx, ny);
         if (nz < allowed.min || nz > allowed.max) {
-          if (actor.isPlayer && isManual) {
+          if (actor.isPlayer && (isManual || isAutoTravel)) {
             LS.State.addLog(
-              "normal",
+              "wealth",
               nz > 0
                 ? "此地地势平缓并无高崖塔楼可供攀登。"
                 : "此地地表坚实，未发现通往地底或水下的入口（可尝试先勘测地脉）。"
             );
-            LS.UI.renderAll();
+            if (isManual) LS.UI.renderAll();
           }
           return false;
         }
@@ -553,18 +561,18 @@
         }
       }
 
-      if (actor.isPlayer && extraDays > 0 && isManual) {
+      if (actor.isPlayer && extraDays > 0 && (isManual || isAutoTravel)) {
         actor.travel = {
           tx: nx, ty: ny, tz: nz,
           daysLeft: extraDays,
-          reason: legPen >= 18 ? "腿伤跛行" : "山川险阻"
+          reason: legPen >= 18 ? "腿伤跛行" : (extraDays > 0 && danger < 42 ? "重担负重" : "山川险阻")
         };
         LS.State.addLog(
-          "normal",
+          "wealth",
           "启程赶往 (" + nx + "," + ny + "," + nz + ") " + targetTerrain.name + "，因" + actor.travel.reason +
           "，预计需跋涉 " + (extraDays + 1) + " 日。"
         );
-        this.stepDay(true);
+        if (isManual) this.stepDay(true);
         return true;
       }
 
@@ -590,8 +598,8 @@
       if (actor.isPlayer && actor.autoDest &&
           actor.x === actor.autoDest.x && actor.y === actor.autoDest.y && actor.z === actor.autoDest.z) {
         actor.autoDest = null;
-        LS.State.addLog("important", "【行旅抵达】你已按路引抵达 (" + actor.x + "," + actor.y + "," + actor.z + ") · " + this.getZoneTitle(actor.x, actor.y, actor.z) + "。");
-        if (this.timer && LS.State.current && LS.State.current.speed > 0) {
+        LS.State.addLog("wealth", "【行旅抵达】你已按路引抵达 (" + actor.x + "," + actor.y + "," + actor.z + ") · " + this.getZoneTitle(actor.x, actor.y, actor.z) + "（已自动暂停）。");
+        if (LS.State.current && LS.State.current.speed > 0) {
           this.setSpeed(0);
         }
       }

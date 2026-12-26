@@ -362,15 +362,22 @@
       var dis = LS.World.getDisasterAt(p.x, p.y);
       var mobile = this.isMobile();
 
+      var autoSteps = p.autoDest
+        ? (LS.State.calcStepDistance ? LS.State.calcStepDistance(p.x, p.y, p.z, p.autoDest.x, p.autoDest.y, p.autoDest.z) : 1)
+        : 0;
+      var autoNoteMobile = p.autoDest ? ("·赴(" + p.autoDest.x + "," + p.autoDest.y + ")余" + autoSteps + "格") : "";
+      var autoNoteDesk = p.autoDest
+        ? (" · 路引赶赴" + (p.autoDest.label ? ("【" + p.autoDest.label + "】") : "") + "(" + p.autoDest.x + "," + p.autoDest.y + (p.autoDest.z ? ("," + p.autoDest.z) : "") + "·距" + autoSteps + "格)")
+        : "";
       var banner = mobile
         ? (s.year + "年" + s.month + "月" + s.day + "日(" + LS.World.getSeason() + ") · " +
            LS.World.getZoneTitle(p.x, p.y, p.z) +
            (dis ? ("·【" + dis.name + "】") : "") +
-           (p.travel ? ("·余" + p.travel.daysLeft + "日") : ""))
+           (p.travel ? ("·余" + p.travel.daysLeft + "日") : autoNoteMobile))
         : ("第" + s.gen + "世 ｜ 乱世 " + s.year + "年" + s.month + "月" + s.day + "日 (" + LS.World.getSeason() +
            ") ｜ (" + p.x + ", " + p.y + ", " + p.z + ") " + LS.World.getZoneTitle(p.x, p.y, p.z) +
            (dis ? (" · 【" + dis.name + "】") : "") +
-           (p.travel ? (" · 跋涉中(余" + p.travel.daysLeft + "日)") : ""));
+           (p.travel ? (" · 跋涉中(余" + p.travel.daysLeft + "日)") : autoNoteDesk));
       document.getElementById("world-banner").textContent = banner;
 
       var uBadge = document.getElementById("urgent-badge");
@@ -731,9 +738,9 @@
     },
 
     getFoldLogSignature: function (entry) {
-      if (!entry || entry.tag !== "normal") return "";
+      if (!entry || entry.major || entry.tag === "combat" || entry.tag === "world" || entry.cat === "combat" || entry.cat === "world") return "";
       var txt = String(entry.text || "");
-      if (!txt || /【(行旅抵达|路引定向|手札记标|生计稍缓|入城求道|茶肆相交|闲聊打听|把酒言欢|以茶代酒|投其所好|赠礼结欢|雪中送炭|指点后进|商行进货|商行出货)】/.test(txt)) {
+      if (!txt || /晋升至\s*\d+|【(灵光顿悟|触及破阶玄关|破阶晋境|冲阶未果|行旅抵达|行旅受阻|路引定向|路引启程|手札记标|生计稍缓|入城求道|茶肆相交|闲聊打听|把酒言欢|以茶代酒|投其所好|赠礼结欢|雪中送炭|指点后进|商行进货|商行出货|购置兵刃|购置护甲|拍场)】/.test(txt)) {
         return "";
       }
       return txt
@@ -759,12 +766,15 @@
         });
       }
 
+      var destSteps = p.autoDest
+        ? (LS.State.calcStepDistance ? LS.State.calcStepDistance(p.x, p.y, p.z, p.autoDest.x, p.autoDest.y, p.autoDest.z) : 1)
+        : 0;
       var topRecordCard =
         "<div class='card' style='border-color:var(--gold)'>" +
         "<div class='card-title'><span>随身舆图坐标手札 · 当前身处 (" + p.x + ", " + p.y + ", " + p.z + ") " + esc(zoneTitle) + "</span>" +
         (p.autoDest
-          ? ("<span><span class='gold'>正赶往 (" + p.autoDest.x + "," + p.autoDest.y + "," + p.autoDest.z + ")</span> <button class='btn btn-sm btn-danger' onclick='LS.UI.setAutoDest(null)'>停步</button></span>")
-          : "<span class='muted'>点击任一坐标前往不会篡改当前挂机意图</span>") +
+          ? ("<span><span class='gold'>正赶往 " + (p.autoDest.label ? ("【" + esc(p.autoDest.label) + "】") : "") + "(" + p.autoDest.x + "," + p.autoDest.y + "," + p.autoDest.z + ") · 距此 " + destSteps + " 格（抵达自动暂停）</span> <button class='btn btn-sm btn-danger' onclick='LS.UI.setAutoDest(null)'>停步</button></span>")
+          : "<span class='muted'>点击前往自动启程赶路（不改当前志向），抵达后自动暂停</span>") +
         "</div>" +
         "<div style='display:flex;flex-wrap:wrap;gap:5px;align-items:center'>" +
         "<input id='inp-center-mapnote' class='search-inp' style='min-width:140px' maxlength='16' placeholder='输入备注（如：富铁矿、老猎户、便宜粮仓）...' />" +
@@ -777,16 +787,19 @@
         "</div></div>";
 
       var hubCards = pubList.map(function (w) {
-        var here = (p.x === w.x && p.y === w.y && p.z === (w.z || 0));
-        var going = (p.autoDest && p.autoDest.x === w.x && p.autoDest.y === w.y && p.autoDest.z === (w.z || 0));
+        var wz = w.z || 0;
+        var here = (p.x === w.x && p.y === w.y && p.z === wz);
+        var going = (p.autoDest && p.autoDest.x === w.x && p.autoDest.y === w.y && p.autoDest.z === wz);
+        var dist = LS.State.calcStepDistance ? LS.State.calcStepDistance(p.x, p.y, p.z, w.x, w.y, wz) : Math.max(Math.abs(w.x - p.x), Math.abs(w.y - p.y));
         return "<div class='job-card " + ((here || going) ? "selected" : "") + "'>" +
           "<div><div style='display:flex;justify-content:space-between;align-items:center'>" +
-          "<strong class='" + (w.isHub ? "gold" : "blue") + "'>" + esc(w.name) + " (" + w.x + "," + w.y + (w.z ? ("," + w.z) : "") + ")</strong>" +
+          "<strong class='" + (w.isHub ? "gold" : "blue") + "'>" + esc(w.name) + " (" + w.x + "," + w.y + (wz ? ("," + wz) : "") + ")</strong>" +
           "<span class='tag " + (w.isHub ? "tag-gold" : "") + "'>" + (w.isHub ? "五大商埠" : "名山山门") + "</span></div>" +
           "<div class='muted' style='font-size:11px;margin-top:3px'>" + esc(w.spec) + "</div></div>" +
-          "<div style='text-align:right;margin-top:4px'>" +
+          "<div style='display:flex;justify-content:space-between;align-items:center;margin-top:4px'>" +
+          "<span class='muted' style='font-size:11px'>" + (here ? "已在当地" : ("距此 " + dist + " 格")) + "</span>" +
           "<button class='btn btn-sm " + (going ? "btn-gold" : "") + "' " + (here || !p.alive ? "disabled" : "") +
-          " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + "," + (w.z || 0) + ",\"" + esc(w.name) + "\")'>" +
+          " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + "," + wz + ",\"" + esc(w.name) + "\")'>" +
           (here ? "当前所在" : (going ? "正在赶赴..." : "动身前往 ▸")) + "</button></div></div>";
       }).join("");
 
@@ -794,13 +807,15 @@
         if (!mn) return "";
         var here = (p.x === mn.x && p.y === mn.y && p.z === mn.z);
         var going = (p.autoDest && p.autoDest.x === mn.x && p.autoDest.y === mn.y && p.autoDest.z === mn.z);
+        var nDist = LS.State.calcStepDistance ? LS.State.calcStepDistance(p.x, p.y, p.z, mn.x, mn.y, mn.z) : 1;
         var kindBadge = mn.kind === "resource" ? "<span class='tag tag-blue'>勘破资源</span>" : (mn.kind === "tomb" ? "<span class='tag tag-purple'>古墓入口</span>" : (mn.kind === "secret_spot" ? "<span class='tag tag-gold'>隐秘据点</span>" : "<span class='tag'>手札标点</span>"));
         var stockTag = mn.depleted
           ? " <span class='tag tag-red'>已枯竭</span>"
           : (mn.stock !== null && mn.stock !== undefined ? (" <span class='tag tag-green'>余量 " + mn.stock + "</span>") : "");
         return "<div class='way-row'>" +
           "<div>" + kindBadge + " <strong class='" + (mn.depleted ? "muted" : "") + "'>" + esc(mn.label) + "</strong> " +
-          "<span class='gold'>(" + mn.x + ", " + mn.y + ", " + mn.z + ")</span>" + stockTag + "</div>" +
+          "<span class='gold'>(" + mn.x + ", " + mn.y + ", " + mn.z + ")</span>" +
+          (!here ? (" <span class='muted' style='font-size:11px'>[距" + nDist + "格]</span>") : "") + stockTag + "</div>" +
           "<div style='display:flex;gap:4px;flex-shrink:0'>" +
           "<button class='btn btn-sm " + (going ? "btn-gold" : "") + "' " + (here || !p.alive ? "disabled" : "") +
           " onclick='LS.UI.navToCoord(" + mn.x + "," + mn.y + "," + mn.z + ",\"" + esc(mn.label) + "\")'>" + (here ? "在此" : (going ? "赶赴中" : "前往 ▸")) + "</button>" +
@@ -814,10 +829,12 @@
         var ty = il.prison ? 0 : il.y;
         var tz = il.prison ? 0 : il.z;
         var here = (p.x === tx && p.y === ty && p.z === tz);
+        var iDist = LS.State.calcStepDistance ? LS.State.calcStepDistance(p.x, p.y, p.z, tx, ty, tz) : 1;
         return "<div class='way-row'>" +
           "<div><strong>【" + esc(tn.name) + "】</strong> <span class='muted'>(" + esc(tn.rank) + ")</span> · " +
           "<span class='blue'>" + esc(il.via) + "(" + (it.ago === 0 ? "今日" : (it.ago + "日前")) + ")：</span>" +
-          (il.prison ? "<span class='red'>(0,0,0) 洛州州狱在押</span>" : ("<span class='gold'>(" + tx + ", " + ty + ", " + tz + ")</span>")) + "</div>" +
+          (il.prison ? "<span class='red'>(0,0,0) 洛州州狱在押</span>" : ("<span class='gold'>(" + tx + ", " + ty + ", " + tz + ")</span>")) +
+          (!here ? (" <span class='muted' style='font-size:11px'>[距" + iDist + "格]</span>") : "") + "</div>" +
           "<div style='display:flex;gap:4px;flex-shrink:0'>" +
           "<button class='btn btn-sm' " + (here || !p.alive ? "disabled" : "") + " onclick='LS.UI.navToCoord(" + tx + "," + ty + "," + tz + ",\"" + esc(tn.name) + "\")'>" + (here ? "同处" : "追访 ▸") + "</button>" +
           "<button class='btn btn-sm btn-gold' onclick='LS.UI.openNpcModal(\"" + tn.id + "\")'>名刺</button></div></div>";
@@ -889,7 +906,15 @@
       }
 
       var list = s.logs.filter(function (l) {
-        return f === "all" || l.tag === f;
+        if (!l) return false;
+        if (!l.cat && LS.State.classifyLogEntry) {
+          var cls = LS.State.classifyLogEntry(l.tag, l.text, l.check);
+          l.cat = cls.cat;
+          l.major = cls.major;
+        }
+        if (f === "all") return true;
+        if (f === "important") return !!l.major;
+        return l.cat === f;
       });
       var folded = [];
       for (var i = 0; i < list.length; i++) {
@@ -910,15 +935,20 @@
         }
       }
 
-      var html = folded.map(function (g) {
+      var html = folded.length ? folded.map(function (g) {
         var l = g.entry;
+        var cat = l.cat || "wealth";
+        var itemCls = "log-item cat-" + esc(cat) +
+          (cat === "combat" ? " combat" : "") +
+          (cat === "world" ? " world" : "") +
+          (l.major ? " major" : "");
         var timeLabel = g._cnt > 1 && g._oldestTime !== g._newestTime
           ? (g._oldestTime.replace(/^乱世\d+年/, "") + "～" + g._newestTime)
           : g._newestTime;
         var foldBadge = g._cnt > 1 ? ("<span class='log-fold-badge'>连续 ×" + g._cnt + " 日</span>") : "";
-        return "<div class='log-item " + esc(l.tag) + "'><span class='log-time'>[" + esc(timeLabel) + "]</span>" +
+        return "<div class='" + itemCls + "'><span class='log-time'>[" + esc(timeLabel) + "]</span>" +
           esc(l.text) + (l.check ? (" <span class='log-check'>" + esc(l.check) + "</span>") : "") + foldBadge + "</div>";
-      }).join("");
+      }).join("") : "<div class='muted' style='padding:10px 4px;font-size:12px'>当前分类暂无日志记录。</div>";
 
       var prevTop = stream.scrollTop;
       stream.innerHTML = html;
@@ -1453,9 +1483,16 @@
     },
     setAutoDest: function (x, y, z) {
       this.act(function () {
-        var p = LS.State.current.player;
-        if (x === null || x === undefined) p.autoDest = null;
-        else p.autoDest = { x: x, y: y, z: z || 0 };
+        var s = LS.State.current;
+        var p = s.player;
+        if (x === null || x === undefined) {
+          p.autoDest = null;
+          if (LS.World && LS.World.setSpeed && s.speed > 0) LS.World.setSpeed(0);
+        } else {
+          if (p.prison || p.cangue || (p.cangueDays || 0) > 0) return;
+          p.autoDest = { x: x, y: y, z: z || 0 };
+          if (LS.World && LS.World.setSpeed && (s.speed || 0) === 0) LS.World.setSpeed(1);
+        }
       });
     },
 
@@ -1741,10 +1778,29 @@
 
     navToCoord: function (x, y, z, label) {
       this.act(function () {
-        var p = LS.State.current.player;
+        var s = LS.State.current;
+        var p = s.player;
         if (!p || !p.alive) return;
-        p.autoDest = { x: Number(x) || 0, y: Number(y) || 0, z: Number(z) || 0 };
-        LS.State.addLog("normal", "【路引定向】已设目标赶往 " + (label ? ("【" + label + "】") : "") + "(" + p.autoDest.x + "," + p.autoDest.y + "," + p.autoDest.z + ")，推进时间即可自动前往（保持当前志向不变）。");
+        if (p.prison || p.cangue || (p.cangueDays || 0) > 0) {
+          LS.State.addLog("combat", "【寸步难行】当前身在囹圄或项戴木枷，无法动身前往异地。");
+          return;
+        }
+        var tx = Number(x) || 0;
+        var ty = Number(y) || 0;
+        var tz = Number(z) || 0;
+        if (p.x === tx && p.y === ty && p.z === tz) {
+          p.autoDest = null;
+          return;
+        }
+        var dist = LS.State.calcStepDistance ? LS.State.calcStepDistance(p.x, p.y, p.z, tx, ty, tz) : 1;
+        p.autoDest = { x: tx, y: ty, z: tz, label: label || "" };
+        LS.State.addLog(
+          "wealth",
+          "【路引启程】已动身赶赴" + (label ? ("【" + label + "】") : "") + "(" + tx + "," + ty + "," + tz + "，约 " + dist + " 格步程)，途中保持当前志向不变，抵达后将自动暂停。"
+        );
+        if (LS.World && LS.World.setSpeed && (s.speed || 0) === 0) {
+          LS.World.setSpeed(1);
+        }
       });
     },
 
@@ -1874,11 +1930,7 @@
       });
     },
     goIndustryCity: function (x, y) {
-      this.act(function () {
-        var p = LS.State.current.player;
-        p.autoDest = { x: x, y: y, z: 0 };
-        LS.State.addLog("normal", "【定向行旅】已设目标前往 (" + x + "," + y + ",0) 考察当地产业铺面，开启时钟即可自动前往。");
-      });
+      this.navToCoord(x, y, 0, "商埠铺面");
     },
     jumpToIndustry: function () {
       var p = LS.State.current.player;
