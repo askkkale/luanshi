@@ -135,11 +135,17 @@
         actor.stamina = LS.State.clamp((actor.stamina || 0) + 18 * Math.min(2, mult), 0, 100);
       }
       if (actor.isPlayer && !silent) {
-        LS.State.addLog(
-          "normal",
-          "【运功逼毒】你闭门盘膝催动周天内息，自指尖逼出数滴乌血" +
-          (purgedList.length ? ("（" + purgedList.join("、") + "）") : "") + "，胸腹郁结内伤亦随之稍平。"
-        );
+        if (purgedList.length > 0) {
+          LS.State.addLog(
+            "normal",
+            "【运功逼毒】你闭门盘膝催动周天内息，自指尖逼出数滴乌血（" + purgedList.join("、") + "），胸腹郁结内伤亦随之稍平。"
+          );
+        } else {
+          LS.State.addLog(
+            "normal",
+            (actor.prison ? "【牢房调息】" : "【闭目调息】") + "你盘膝调匀呼吸，引气归元温养周身经脉伤处，精力与伤势渐复。"
+          );
+        }
       }
       return purgedList.length > 0;
     }

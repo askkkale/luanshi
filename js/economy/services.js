@@ -105,7 +105,85 @@
       return true;
     },
 
-    // v2.1.3 茶肆瘦身：删去真矿/墓与遗冢全图扫描，仅保留追查仇家行踪与茶肆寻人攀谈结交
+    // v2.1.4 异格飞鸽问讯（至亲/同门 30文）与茶肆/驿站眼线定向打听行踪
+    canUsePigeonWith: function (actor, target) {
+      if (!actor || !target || !target.alive || actor.id === target.id) return false;
+      if (actor.factionId && actor.factionId === target.factionId) return true;
+      var rA = LS.State.getRel(actor, target.id, target.name);
+      var rB = LS.State.getRel(target, actor.id, actor.name);
+      if ((rA.hatred || 0) >= 25 || (rB.hatred || 0) >= 25) return false;
+      return /义亲|结义|伴侣|师徒|亲子|义子|义父|生父|生母/.test((rA.title || "") + "|" + (rB.title || "")) ||
+        ((rA.favor || 0) >= 60 && (rB.favor || 0) >= 55);
+    },
+
+    pigeonAskLocation: function (actor, target) {
+      if (!actor || !target || !target.alive) return false;
+      if (!this.canUsePigeonWith(actor, target)) {
+        if (actor.isPlayer) LS.State.addLog("normal", "你与【" + target.name + "】尚无师徒、结义、伴侣或同门之谊，不便飞鸽传书问讯。");
+        return false;
+      }
+      var fee = 30;
+      if (!LS.State.payWen(actor, fee, true)) {
+        if (actor.isPlayer) LS.State.addLog("normal", "托驿站信鸽传书需脚力钱 30文。");
+        return false;
+      }
+      var s = LS.State.current;
+      var r1 = LS.State.ensureRel(actor, target.id, target.name);
+      var r2 = LS.State.ensureRel(target, actor.id, actor.name);
+      r1.lastTick = s ? s.tick : 1;
+      r2.lastTick = s ? s.tick : 1;
+      LS.State.recordIntelLoc(actor, target, "飞鸽回信");
+      var locStr = target.prison
+        ? "身陷 (0,0,0)【洛州州狱】羁押"
+        : ("正在 (" + target.x + "," + target.y + "," + target.z + ") · " + LS.World.getZoneTitle(target.x, target.y, target.z));
+      if (actor.isPlayer) {
+        LS.State.addLog("important", "【飞鸽回音】耗 30文 传书问候，【" + target.name + "】回信报平安：眼下" + locStr + "（旧情已保鲜）。");
+      }
+      return true;
+    },
+
+    calcInquireLocationFee: function (target) {
+      if (!target) return 600;
+      var base = 450 + (target.rankLv >= 3 ? 250 : 0) + (target.z < 0 && !target.prison ? 350 : 0);
+      var repDisc = Math.min(220, Math.round(((target.fame || 0) + (target.infamy || 0)) * 1.2));
+      return LS.State.clamp(base - repDisc, 300, 1200);
+    },
+
+    inquirePersonLocation: function (actor, target) {
+      if (!actor || !target || !target.alive) return false;
+      var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
+      var atInfoSpot = (actor.z === 0 && (t.hasMarket || t.hasPostStation)) || (actor.x === 0 && actor.y === 0 && actor.z === -1);
+      if (!atInfoSpot) {
+        if (actor.isPlayer) LS.State.addLog("normal", "荒郊野岭无处打听人踪，须在五大商埠茶肆、官道驿站或城底鬼市方可寻眼线打听！");
+        return false;
+      }
+      var fee = this.calcInquireLocationFee(target);
+      if (!LS.State.payWen(actor, fee, true)) {
+        if (actor.isPlayer) LS.State.addLog("normal", "向茶博士/眼线打听【" + target.name + "】下落需茶水钱 " + LS.State.fmtWen(fee) + "。");
+        return false;
+      }
+      if (!target.prison && target.z < 0 && (target.skills.qinggong.lv || 0) >= 75) {
+        var chk = LS.Events.rollCheck(actor, 60 + Math.round((actor.skills.koucai.lv || 0) * 0.35), Math.round(target.skills.qinggong.lv * 0.65 + 22), "眼线追索隐匿行迹");
+        if (!chk.ok) {
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", "【行踪诡秘】眼线收下 " + LS.State.fmtWen(fee) + " 探查半晌，只查得【" + target.name + "】身法高绝，似潜匿于某处地底暗渠或幽窟之中，未能锁死确切落脚点。", chk.tag);
+          }
+          return false;
+        }
+      }
+      LS.State.recordIntelLoc(actor, target, "茶肆眼线");
+      var nearHub = LS.World.findNearestMarket(target.x, target.y);
+      var nearLm = LS.Data.LANDMARKS && LS.Data.LANDMARKS[nearHub.x + "," + nearHub.y];
+      var areaHint = target.prison
+        ? "正被关押于 (0,0,0)【洛州州狱】"
+        : ("近日落脚于坐标 (" + target.x + ", " + target.y + ", " + target.z + ") · " + LS.World.getZoneTitle(target.x, target.y, target.z) + (nearLm && (nearHub.x !== target.x || nearHub.y !== target.y) ? ("（邻近" + nearLm.name + "）") : ""));
+      if (actor.isPlayer) {
+        LS.State.addLog("important", "【眼线寻踪】花 " + LS.State.fmtWen(fee) + " 向茶肆眼线打听得悉：【" + target.name + "】（" + target.rank + "）" + areaHint + "！");
+      }
+      return true;
+    },
+
+    // v2.1.3 茶肆瘦身：删去真矿/墓与遗冢全图扫描，保留追查仇家行踪并同步写入探知缓存
     buyIntel: function (actor, intelType) {
       if (intelType !== "enemy") {
         if (actor.isPlayer) {
@@ -131,6 +209,7 @@
       } else {
         LS.State.payWen(actor, cost, true);
         var en = LS.State.pick(enemies);
+        LS.State.recordIntelLoc(actor, en, "茶肆仇踪");
         var nearHub = LS.World.findNearestMarket(en.x, en.y);
         var nearLm = LS.Data.LANDMARKS && LS.Data.LANDMARKS[nearHub.x + "," + nearHub.y];
         var areaHint = en.prison
@@ -638,29 +717,83 @@
       return true;
     },
 
+    // v2.1.4 同日重复社交互动边际递减锁（1次满额 -> 2次35% -> 3次起婉拒，根除单日连点刷满生死之交）
+    consumeDailySocialQuota: function (actor, target, kind) {
+      if (!actor || !target || !actor.isPlayer) return 1.0;
+      var s = LS.State.current;
+      var tick = (s && s.tick) ? s.tick : 1;
+      if (!actor.socialCd || typeof actor.socialCd !== "object") actor.socialCd = {};
+      var key = "day_" + kind + "_" + target.id;
+      var prev = actor.socialCd[key];
+      var cnt = 0;
+      if (typeof prev === "string" && prev.indexOf(tick + ":") === 0) {
+        cnt = Number(prev.split(":")[1]) || 0;
+      }
+      if (cnt >= 2) return 0;
+      actor.socialCd[key] = tick + ":" + (cnt + 1);
+      return cnt === 0 ? 1.0 : 0.35;
+    },
+
     giftNpc: function (actor, target, amountWen) {
+      if (!actor || !target || !target.alive) return false;
       var amt = amountWen || 1000;
+      var rel = LS.State.getRel(target, actor.id, actor.name);
+      var qMult = this.consumeDailySocialQuota(actor, target, "gift");
+      if (qMult <= 0) {
+        if (actor.isPlayer) LS.State.addLog("normal", "【" + target.name + "】拱手道：「今日已受阁下厚意，再收便成贪得无厌了，改日再叙。」");
+        return false;
+      }
+      var th = target.hidden || {};
+      var targetWealth = LS.State.getTotalWen(target);
+      var isUprightRich = (targetWealth >= 18000 || target.rankLv >= 3) && (th.kindness || 50) >= 58 && (th.discipline || 50) >= 58 && (rel.favor || 0) < 40;
+      if (isUprightRich) {
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", "【无功不受】【" + target.name + "】正色推回银两：「无功不受禄，阁下若欲论交不在黄白之物，还请收回。」");
+        }
+        return false;
+      }
       if (!LS.State.payWen(actor, amt, true)) {
         LS.State.addLog("normal", "盘缠不足 " + LS.State.fmtWen(amt) + "，拿不出像样贺礼。");
         return false;
       }
       LS.State.addWen(target, amt);
-      var gainFav = Math.max(6, Math.round((amt / 100) * 1.2 + actor.skills.koucai.lv * 0.12));
-      LS.State.adjustRel(target, actor, { favor: gainFav, hatred: -Math.round(gainFav * 0.7), grace: 6 });
-      LS.State.addLog("normal", "【赠礼结欢】向【" + target.name + "】奉上 " + LS.State.fmtWen(amt) + " 礼金，对方笑纳（好感 +" + gainFav + "，怨气消减）。");
+      var inNeed = targetWealth < 450 || (target.starveDays || 0) >= 1;
+      var baseFav = Math.max(5, Math.round((amt / 100) * (inNeed ? 1.65 : 1.05) + actor.skills.koucai.lv * 0.10));
+      var gainFav = Math.max(2, Math.round(baseFav * qMult));
+      var graceAdd = inNeed ? Math.max(6, Math.round(14 * qMult)) : Math.max(2, Math.round(5 * qMult));
+      LS.State.adjustRel(target, actor, { favor: gainFav, hatred: -Math.round(gainFav * 0.7), grace: graceAdd }, null, {
+        note: inNeed ? "困顿之际蒙赠银接济" : "收受厚礼结交",
+        heavyNote: inNeed
+      });
+      LS.State.addLog(
+        inNeed ? "important" : "normal",
+        inNeed
+          ? ("【雪中送炭】见【" + target.name + "】囊中羞涩，你慨然送上 " + LS.State.fmtWen(amt) + " 救急，对方大为动容铭记恩情（好感 +" + gainFav + "，恩情 +" + graceAdd + "）！")
+          : ("【赠礼结欢】向【" + target.name + "】奉上 " + LS.State.fmtWen(amt) + " 礼金，对方笑纳（好感 +" + gainFav + "）。")
+      );
       return true;
     },
 
     chatRumor: function (actor, target) {
       if (!actor || !target || !target.alive) return false;
-      actor.stamina = Math.max(0, actor.stamina - 6);
-      LS.State.gainSkill(actor, "koucai", 1);
       var rel = LS.State.getRel(target, actor.id, actor.name);
       if (rel.hatred >= 45) {
         LS.State.addLog("normal", "【" + target.name + "】冷眼斜睨你一眼，拂袖不发一言。");
         return false;
       }
-      LS.State.adjustRel(target, actor, { favor: 3 });
+      var qMult = this.consumeDailySocialQuota(actor, target, "chat");
+      if (qMult <= 0) {
+        LS.State.addLog("normal", "你今日已与【" + target.name + "】寒暄良久，对方正忙于手头事务，且改日再聊。");
+        return false;
+      }
+      actor.stamina = Math.max(0, actor.stamina - 6);
+      LS.State.gainSkill(actor, "koucai", 1);
+      var scA = LS.State.calcStanceScore ? LS.State.calcStanceScore(actor.hidden) : 50;
+      var scB = LS.State.calcStanceScore ? LS.State.calcStanceScore(target.hidden) : 50;
+      var stanceGap = Math.abs(scA - scB);
+      var chatFav = stanceGap >= 38 && (target.hidden.social || 50) < 35 ? 1 : Math.max(1, Math.round(4 * qMult));
+      LS.State.adjustRel(target, actor, { favor: chatFav }, null, { casual: true, note: "市井攀谈闲话风闻" });
+      LS.State.adjustRel(actor, target, { favor: Math.max(1, chatFav - 1) }, null, { casual: true, note: "市井攀谈闲话风闻" });
       var pieces = [];
       if (LS.State.current && Array.isArray(LS.State.current.rumors) && LS.State.current.rumors.length > 0) {
         var rPick = LS.State.pick(LS.State.current.rumors.slice(0, 6));
@@ -671,7 +804,7 @@
       }
       var fac = LS.State.getFaction(target.factionId);
       if (fac) {
-        pieces.push("提及门中虚实：「本座效力的【" + fac.name + "】眼下账面银粮约 " + fac.wealth + " 两，在册外门丁口 " + (fac.basePop || 0) + " 人」");
+        pieces.push("提及门中气象：「本座效力的【" + fac.name + "】驻地在 (" + fac.x + "," + fac.y + ")，在册外门丁口约 " + (fac.basePop || 0) + " 人」");
       }
       var disList = Object.keys(LS.State.current.nodes).filter(function (k) {
         return LS.State.current.nodes[k].disasterId;
@@ -682,18 +815,37 @@
         pieces.push("谈及各地货殖行情：「听说坐标 (" + dk + ") 一带正闹【" + (dObj ? dObj.name : "灾祸") + "】，粮药生铁价涨数倍，胆大行商可去搏一票」");
       }
       if (!pieces.length) {
-        pieces.push("随口聊起近日商行每旬皆有奇珍雅拍，闲钱多了不妨存兑银票免招扒手");
+        pieces.push("随口聊起五大商埠特产各异，赤砂产粮、南津产盐药、朔风产铁皮、洛州万金多茶酒");
       }
-      LS.State.addLog("normal", "【闲聊打听】你与【" + target.name + "】攀谈片刻，对方" + LS.State.pick(pieces) + "。");
+      var tone = (target.hidden.social || 50) >= 65 ? "爽朗健谈，" : ((target.hidden.social || 50) <= 32 ? "言辞简淡，" : "");
+      var capTip = (rel.favor || 0) >= 28 ? "（萍水闲谈已臻熟络上限，欲再深交须把酒赠物或共历患难）" : "";
+      LS.State.addLog("normal", "【闲聊打听】你与【" + target.name + "】（" + target.stance + "）攀谈片刻，对方" + tone + LS.State.pick(pieces) + "。" + capTip);
       return true;
     },
 
     drinkWithNpc: function (actor, target) {
       if (!actor || !target || !target.alive) return false;
+      var qMult = this.consumeDailySocialQuota(actor, target, "drink");
+      if (qMult <= 0) {
+        LS.State.addLog("normal", "【" + target.name + "】摆手笑道：「今日酒兴已足，再饮便要误事，改日再与阁下痛饮！」");
+        return false;
+      }
       if (LS.State.isChild(target)) {
         if (LS.State.getWen(actor) >= 15) LS.State.payWen(actor, 15, false);
-        LS.State.adjustRel(target, actor, { favor: 8, grace: 4 });
-        LS.State.addLog("normal", "【" + target.name + "】年纪尚幼不宜饮酒，你花 15文 买了几串糖葫芦塞给对方（好感+8）。");
+        var kFav = Math.max(2, Math.round(8 * qMult));
+        LS.State.adjustRel(target, actor, { favor: kFav, grace: Math.round(4 * qMult) }, null, { note: "街头买糖葫芦相赠" });
+        LS.State.addLog("normal", "【" + target.name + "】年纪尚幼不宜饮酒，你花 15文 买了几串糖葫芦塞给对方（好感+" + kFav + "）。");
+        return true;
+      }
+      if (target.factionId === "sect_shaolin" && (target.hidden.discipline || 50) >= 38) {
+        if (!LS.State.payWen(actor, 35, true)) {
+          LS.State.addLog("normal", "【" + target.name + "】合十谢绝酒肉，你连一壶清茶钱（35文）也凑不出。");
+          return false;
+        }
+        var teaFav = Math.max(2, Math.round(7 * qMult));
+        LS.State.adjustRel(target, actor, { favor: teaFav, grace: 2 }, null, { note: "以茶代酒清谈禅武" });
+        LS.State.adjustRel(actor, target, { favor: Math.max(2, teaFav - 2) }, null, { note: "以茶代酒清谈禅武" });
+        LS.State.addLog("normal", "【以茶代酒】【" + target.name + "】合十道：「佛门弟子严守酒戒，不敢破荤。」你遂改花 35文 点来山泉清茶素点对坐论武（好感 +" + teaFav + "）。");
         return true;
       }
       var usedBagWine = LS.State.consumeItem(actor, "wine", 1);
@@ -706,15 +858,30 @@
       var scA = LS.State.calcStanceScore ? LS.State.calcStanceScore(actor.hidden) : 50;
       var scB = LS.State.calcStanceScore ? LS.State.calcStanceScore(target.hidden) : 50;
       var bonus = Math.round(LS.State.clamp(8 - Math.abs(scA - scB) * 0.25, -2, 8));
-      var favAdd = 10 + bonus + Math.round(actor.skills.koucai.lv * 0.1);
-      LS.State.adjustRel(target, actor, { favor: favAdd, hatred: -12, grace: 5 });
-      LS.State.adjustRel(actor, target, { favor: 6 });
+      var socMult = (target.hidden.social || 50) >= 62 ? 1.28 : ((target.hidden.discipline || 50) >= 75 ? 0.72 : 1.0);
+      var favAdd = Math.max(2, Math.round((10 + bonus + Math.round(actor.skills.koucai.lv * 0.1)) * socMult * qMult));
+      LS.State.adjustRel(target, actor, { favor: favAdd, hatred: -Math.round(10 * qMult), grace: Math.max(1, Math.round(4 * qMult)) }, null, {
+        note: "酒肆把盏痛饮论交"
+      });
+      LS.State.adjustRel(actor, target, { favor: Math.max(2, Math.round(6 * qMult)) }, null, {
+        note: "酒肆把盏痛饮论交"
+      });
       LS.State.gainSkill(actor, "koucai", 1);
-      LS.State.addLog("normal", "【把酒言欢】你" + (usedBagWine ? "解下随身【烧刀子酒】" : "花 120文 叫来好酒熟肉") + "与【" + target.name + "】痛饮畅谈，关系大为亲近（好感 +" + favAdd + "）。");
+      LS.State.addLog("normal", "【把酒言欢】你" + (usedBagWine ? "解下随身【烧刀子酒】" : "花 120文 叫来好酒熟肉") + "与【" + target.name + "】" + (socMult > 1.1 ? "豪饮击节、一见如故" : "对酌畅谈") + "（好感 +" + favAdd + "）。");
       return true;
     },
 
     giftBagItem: function (actor, target, itemId) {
+      if (!actor || !target || !target.alive) return false;
+      if (itemId === "wine" && target.factionId === "sect_shaolin" && (target.hidden.discipline || 50) >= 38) {
+        LS.State.addLog("normal", "【佛门戒酒】【" + target.name + "】合十推辞：「贫僧严守清规戒律，烈酒万不可收，施主请留步。」");
+        return false;
+      }
+      var qMult = this.consumeDailySocialQuota(actor, target, "item");
+      if (qMult <= 0) {
+        LS.State.addLog("normal", "【" + target.name + "】拱手婉谢：「今日已受阁下馈赠，不敢再三叨扰。」");
+        return false;
+      }
       if (!LS.State.consumeItem(actor, itemId, 1)) {
         LS.State.addLog("normal", "行囊中并无该物品可赠。");
         return false;
@@ -722,13 +889,20 @@
       var meta = LS.Data.getItemMeta(itemId);
       LS.State.addItem(target, itemId, 1);
       var mult = 1.0;
-      if (itemId === "herb" && target.skills.yishu.lv >= 40) mult = 1.8;
-      if (itemId === "ore" && (target.skills.duanzao.lv >= 35 || target.weaponBonus >= 12)) mult = 1.8;
-      if (itemId === "wine" && target.hidden.social >= 50) mult = 1.6;
-      if ((itemId === "salve" || itemId === "neidan") && LS.State.totalWounds(target).sum >= 20) mult = 2.0;
-      var fav = Math.max(6, Math.min(45, Math.round((meta.price / 80) * mult)));
-      LS.State.adjustRel(target, actor, { favor: fav, grace: Math.round(fav * 0.4), hatred: -Math.round(fav * 0.4) });
-      LS.State.addLog("normal", "【投其所好】你将【" + meta.name + "】赠予【" + target.name + "】，" + (mult > 1.2 ? "正合其心意，对方大喜过望" : "对方拱手致谢") + "（好感 +" + fav + "）。");
+      var noteLabel = "获赠【" + meta.name + "】";
+      if ((itemId === "herb" || itemId === "neidan") && target.skills.yishu.lv >= 35) { mult = 1.85; noteLabel = "获赠灵药正合医道"; }
+      else if ((itemId === "ore" || itemId === "anvil_kit") && (target.skills.duanzao.lv >= 30 || target.weaponBonus >= 12)) { mult = 1.95; noteLabel = "获赠精铁矿材大喜"; }
+      else if (itemId === "wine" && target.hidden.social >= 52) { mult = 1.65; noteLabel = "获赠美酒投契豪情"; }
+      else if ((itemId === "salve" || itemId === "neidan") && LS.State.totalWounds(target).sum >= 18) { mult = 2.15; noteLabel = "带伤获赠良药救治"; }
+      else if ((itemId === "detox" || itemId === "antipill") && LS.State.totalPoisons(target) >= 12) { mult = 2.10; noteLabel = "染毒获赠解药之恩"; }
+      else if (itemId === "primer" && LS.State.getLiteracyPct(target) < 35) { mult = 1.80; noteLabel = "获赠蒙学字卷启蒙"; }
+      var fav = Math.max(3, Math.min(45, Math.round((meta.price / 75) * mult * qMult)));
+      var grc = Math.max(2, Math.round(fav * (mult >= 1.8 ? 0.55 : 0.35)));
+      LS.State.adjustRel(target, actor, { favor: fav, grace: grc, hatred: -Math.round(fav * 0.4) }, null, {
+        note: noteLabel,
+        heavyNote: mult >= 1.8
+      });
+      LS.State.addLog("normal", "【投其所好】你将【" + meta.name + "】赠予【" + target.name + "】，" + (mult > 1.3 ? "正投其所急所好，对方大喜铭感" : "对方拱手致谢") + "（好感 +" + fav + "，恩情 +" + grc + "）。");
       return true;
     },
 

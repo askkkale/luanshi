@@ -14,9 +14,9 @@
   LS.Data = LS.Data || {};
 
   LS.extend(LS.Data, {
-    VERSION: "EA v2.1.3_5",
-    SAVE_KEY: "luanshi_ea_v2_1_3_save",
-    LEGACY_SAVE_KEYS: [],
+    VERSION: "EA v2.1.4",
+    SAVE_KEY: "luanshi_ea_v2_1_4_save",
+    LEGACY_SAVE_KEYS: ["luanshi_ea_v2_1_3_save"],
     SEASONS: ["春", "夏", "秋", "冬"],
     STANCES: ["刚正", "仁厚", "中庸", "叛逆", "唯我"],
 
@@ -101,22 +101,33 @@
       court:  { 5: 1, 4: 2, 3: 3, 2: 4,  1: 10 }
     },
 
-    // 江湖（停发银两月俸，内行贡献度）与州郡官府（截流收税发铜钱军饷）双轨职级阶梯
+    // v2.1.4 公开通衢与山门常识路引（仅标坐标与原产低价特产，不透视异地实时库存倍率；暗渠与血吼地底据点初始隐藏）
+    PUBLIC_WAYPOINTS: [
+      { x: 0, y: 0, z: 0, isHub: true, name: "洛州孤城", spec: "原产香茶·烈酒 ｜ 州衙州狱" },
+      { x: 2, y: 0, z: 0, isHub: true, name: "赤砂漕渡", spec: "原产粮米 ｜ 东翼漕仓" },
+      { x: 3, y: -3, z: 0, isHub: true, name: "南津盐渡", spec: "原产粗盐·药材 ｜ 百花药庐" },
+      { x: -4, y: 4, z: 0, isHub: true, name: "朔风边集", spec: "原产皮毛·生铁 ｜ 铸剑分炉" },
+      { x: 4, y: 3, z: 0, isHub: true, name: "万金商镇", spec: "原产香茶·烈酒 ｜ 商行总号" },
+      { x: 1, y: 2, z: 0, isHub: false, name: "嵩山古刹", spec: "少林派·嵩山总坛" },
+      { x: -3, y: 1, z: 0, isHub: false, name: "武当山麓", spec: "攀Z+1抵武当洛州行宫" }
+    ],
+
+    // 江湖（停发银两月俸，内行贡献度）与州郡官府（截流收税发铜钱军饷）双轨职级阶梯（v2.1.4 高层免打卡、基层弹性考勤）
     RANKS: {
       jianghu: [
-        { lv: 0, title: "外门弟子", needMerit: 0,   needPower: 0,   pay: 0, dutyQuota: 8 },
-        { lv: 1, title: "入室弟子", needMerit: 120, needPower: 35,  pay: 0, dutyQuota: 5 },
-        { lv: 2, title: "内堂执事", needMerit: 240, needPower: 68,  pay: 0, dutyQuota: 5 },
-        { lv: 3, title: "护法堂主", needMerit: 400, needPower: 112, pay: 0, dutyQuota: 3 },
-        { lv: 4, title: "传功长老", needMerit: 620, needPower: 165, pay: 0, dutyQuota: 3 },
+        { lv: 0, title: "外门弟子", needMerit: 0,   needPower: 0,   pay: 0, dutyQuota: 6 },
+        { lv: 1, title: "入室弟子", needMerit: 120, needPower: 35,  pay: 0, dutyQuota: 4 },
+        { lv: 2, title: "内堂执事", needMerit: 240, needPower: 68,  pay: 0, dutyQuota: 3 },
+        { lv: 3, title: "护法堂主", needMerit: 400, needPower: 112, pay: 0, dutyQuota: 0 },
+        { lv: 4, title: "传功长老", needMerit: 620, needPower: 165, pay: 0, dutyQuota: 0 },
         { lv: 5, title: "掌权宗主", needMerit: 900, needPower: 210, pay: 0, dutyQuota: 0 }
       ],
       court: [
-        { lv: 0, title: "州衙白役",     needMerit: 0,   needPower: 0,   pay: 150,  dutyQuota: 8 },
-        { lv: 1, title: "从八品队正",   needMerit: 120, needPower: 35,  pay: 350,  dutyQuota: 5 },
-        { lv: 2, title: "正七品都尉",   needMerit: 240, needPower: 68,  pay: 700,  dutyQuota: 5 },
-        { lv: 3, title: "兵马统制",     needMerit: 400, needPower: 112, pay: 1200, dutyQuota: 3 },
-        { lv: 4, title: "洛州镇守副使", needMerit: 600, needPower: 160, pay: 1600, dutyQuota: 3 },
+        { lv: 0, title: "州衙白役",     needMerit: 0,   needPower: 0,   pay: 150,  dutyQuota: 6 },
+        { lv: 1, title: "从八品队正",   needMerit: 120, needPower: 35,  pay: 350,  dutyQuota: 4 },
+        { lv: 2, title: "正七品都尉",   needMerit: 240, needPower: 68,  pay: 700,  dutyQuota: 3 },
+        { lv: 3, title: "兵马统制",     needMerit: 400, needPower: 112, pay: 1200, dutyQuota: 0 },
+        { lv: 4, title: "洛州镇守副使", needMerit: 600, needPower: 160, pay: 1600, dutyQuota: 0 },
         { lv: 5, title: "洛州镇守使",   needMerit: 880, needPower: 200, pay: 2000, dutyQuota: 0 }
       ]
     },

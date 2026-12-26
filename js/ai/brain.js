@@ -333,18 +333,21 @@
         var bestCraft = Math.max(actor.skills.yishu.lv || 0, actor.skills.duanzao.lv || 0, actor.skills.zaxue.lv || 0);
 
         var survPool = [];
+        var estLaborNet = Math.max(2, 29 + bestCraft * 0.45 - localCampWen);
+        var laborMarginM = LS.State.clamp(estLaborNet / 14, 0.36, 1.35);
         if (!actor.jobSlotId && !actor.factionId && LS.Industry && LS.Industry.getIndustriesAt) {
           var canStaff = LS.Industry.getIndustriesAt(actor.x, actor.y).some(function (ind) {
             return LS.Industry.checkStaffEligibility(actor, ind).ok;
           });
           if (canStaff) {
-            survPool.push({ act: "apply_staff", w: 28 * sProf.orderBias * (0.65 + 0.45 * sProf.goodBias) });
+            var staffGrainBoost = localCampWen >= 24 ? 1.45 : 1.05;
+            survPool.push({ act: "apply_staff", w: 30 * sProf.orderBias * (0.65 + 0.45 * sProf.goodBias) * staffGrainBoost });
           }
         }
         if (wantedB < 35) {
           survPool.push({
             act: "legal_work",
-            w: 24 * sProf.orderBias * (0.65 + 0.45 * sProf.goodBias) * (1 + bestCraft / 60) * (wantedB >= 3 ? 0.45 : 1.0)
+            w: 24 * sProf.orderBias * (0.65 + 0.45 * sProf.goodBias) * (1 + bestCraft / 60) * laborMarginM * (wantedB >= 3 ? 0.45 : 1.0)
           });
         }
         if (actor.stamina >= 14) {
@@ -354,18 +357,19 @@
             return (wx !== actor.x || wy !== actor.y) && !LS.World.getTerrainAt(wx, wy, 0).hasMarket;
           });
           if (huntDirs.length > 0) {
-            var grainPush = localCampWen >= 26 ? 2.1 : (localCampWen >= 21 ? 1.25 : 0.95);
+            var grainPush = localCampWen >= 26 ? 2.35 : (localCampWen >= 21 ? 1.40 : 0.95);
             survPool.push({
               act: "go_hunt",
               dirs: huntDirs,
-              w: 14 * sProf.expBias * (0.65 + 0.45 * (sProf.loneBias || 1)) * (1 + (actor.skills.cailie.lv || 0) / 36) * grainPush * ((wantedB >= 8 || heatHere > 0) ? 2.2 : 1.0)
+              w: 15 * sProf.expBias * (0.65 + 0.45 * (sProf.loneBias || 1)) * (1 + (actor.skills.cailie.lv || 0) / 36) * grainPush * ((wantedB >= 8 || heatHere > 0) ? 2.2 : 1.0)
             });
           }
         }
         if (zAllow.min <= -1 && actor.stamina >= 15 && !dis) {
+          var uwFitM = LS.State.clamp(Math.max((actor.skills.qiaogong.lv || 0) + (actor.attrs.agi || 30) * 0.45, LS.Combat.calcPower(actor) * 0.85) / 52, 0.18, 1.45);
           survPool.push({
             act: "go_underworld",
-            w: 15 * sProf.chaosBias * sProf.evilBias * (0.6 + 0.5 * sProf.expBias) * ((wantedB >= 3 || heatHere > 0) ? 2.8 : 1.0)
+            w: 14 * sProf.chaosBias * sProf.evilBias * (0.6 + 0.5 * sProf.expBias) * uwFitM * ((wantedB >= 3 || heatHere > 0) ? 2.4 : 1.0)
           });
         }
         if (adultTargets.length > 0) {
@@ -405,6 +409,12 @@
       }
 
       if ((t.hasMarket && actor.z < 0) || t.id === "water") {
+        if (actor.x === 0 && actor.y === 0 && actor.z === -1 && (actor.starveDays || 0) >= 2 &&
+            ((actor.skills.qiaogong.lv || 0) < 16 && LS.Combat.calcPower(actor) < 56 || heatHere > 0) &&
+            (actor.stamina || 0) >= 10 && LS.World.escapeCanalToOutskirts) {
+          LS.World.escapeCanalToOutskirts(actor, 0, 0, false);
+          return;
+        }
         if (adultTargets.length > 0) {
           var uwCrimeP = LS.State.clamp(0.08 * sProf.evilBias * sProf.chaosBias * sectResist * heatDamp * (0.7 + (actor.starveDays || 0) * 0.3), 0.005, 0.48);
           if (Math.random() < uwCrimeP) {
@@ -1078,6 +1088,21 @@
           this.runFactionDutyStep(actor, dutyFac, quota, mult);
           return;
         }
+        // v2.1.4 下半月（或上月已缺勤）对有考勤定额的基层门人（Lv0~2）按大五自律倾向产生温和回山应卯牵引
+        if ((!actor.isPlayer || !actor.autoDest) && !actor.partyLeaderId && dutyFac && quota > 0 &&
+            (actor.monthDutyDays || 0) < quota &&
+            (actor.x !== dutyFac.x || actor.y !== dutyFac.y || actor.z !== dutyFac.z) &&
+            ((sCur && sCur.day >= 16) || (actor.consecutiveNoDutyMonths || 0) >= 1) &&
+            (actor.stamina || 0) >= 16) {
+          var hqHeat = (LS.World && LS.World.getHeatLevelAt) ? LS.World.getHeatLevelAt(actor, dutyFac.x, dutyFac.y, dutyFac.z) : 0;
+          if (hqHeat === 0) {
+            var dProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { orderBias: 1, chaosBias: 1 };
+            var backProb = LS.State.clamp(0.16 + 0.42 * dProf.orderBias - 0.14 * dProf.chaosBias + ((actor.consecutiveNoDutyMonths || 0) >= 1 ? 0.18 : 0), 0.06, 0.72);
+            if (Math.random() < backProb) {
+              if (LS.World.moveToward(actor, dutyFac.x, dutyFac.y, dutyFac.z)) return;
+            }
+          }
+        }
       }
 
       var highDrainIntent = intent === "martial" || intent === "wander" || intent === "power";
@@ -1086,6 +1111,22 @@
         actor.activeOverrideTag = intent === "survive" ? "" : (needDetoxRest ? "运功逼毒" : "歇息调养");
         this.runRestRecoveryStep(actor, t, mult);
         return;
+      }
+
+      // v2.1.4 玩家定向路引赶路（跨意图通用，跑商/寻访无需篡改当前挂机志向，抵达即停步）
+      if (actor.isPlayer && actor.autoDest) {
+        if (actor.x === actor.autoDest.x && actor.y === actor.autoDest.y && actor.z === actor.autoDest.z) {
+          LS.State.addLog("important", "【行旅抵达】你已按路引抵达 (" + actor.x + "," + actor.y + "," + actor.z + ") · " + LS.World.getZoneTitle(actor.x, actor.y, actor.z) + "。");
+          actor.autoDest = null;
+        } else {
+          if ((actor.stamina || 0) < 16) {
+            actor.activeOverrideTag = "歇息调养";
+            this.runRestRecoveryStep(actor, t, mult);
+          } else {
+            LS.World.moveToward(actor, actor.autoDest.x, actor.autoDest.y, actor.autoDest.z);
+          }
+          return;
+        }
       }
 
       if ((!actor.isPlayer || !actor.autoDest) && !LS.State.isChild(actor) && !actor.jobSlotId && LS.Combat.canInitiateCombat(actor)) {
@@ -1191,8 +1232,10 @@
         if (needLitBook && this.studyLiteracy(actor, mult)) {
           return;
         }
-        if (litPct < 25 && ((actor.bag && actor.bag.primer > 0) || (actor.skills[spec.main] && actor.skills[spec.main].lv >= 28)) &&
-            Math.random() < 0.28 && this.studyLiteracy(actor, mult)) {
+        var hasPrimerNow = !!(actor.bag && actor.bag.primer > 0);
+        if ((hasPrimerNow ? litPct < 35 : litPct < 25) &&
+            (hasPrimerNow || (actor.skills[spec.main] && actor.skills[spec.main].lv >= 28)) &&
+            Math.random() < 0.30 && this.studyLiteracy(actor, mult)) {
           return;
         }
         if (readableBook && this.studyManual(actor, readableBook, mult)) {
@@ -1374,8 +1417,8 @@
           LS.State.gainSkill(actor, "koucai", 1);
           if (chkS.ok) {
             var favGain = Math.max(5, 8 + Math.round(affAdd * 0.6));
-            LS.State.adjustRel(partner, actor, { favor: favGain });
-            LS.State.adjustRel(actor, partner, { favor: Math.max(4, favGain - 2) });
+            LS.State.adjustRel(partner, actor, { favor: favGain }, null, { casual: true, note: "茶肆纵论天下风闻" });
+            LS.State.adjustRel(actor, partner, { favor: Math.max(4, favGain - 2) }, null, { casual: true, note: "茶肆纵论天下风闻" });
             if (actor.isPlayer) {
               LS.State.addLog("normal", style + "你与【" + partner.name + "】（" + partner.stance + "·" + partner.rank + "）茶肆纵论天下，相谈甚欢（好感提升）。", chkS.tag);
             }
@@ -1417,7 +1460,7 @@
           var hereFac = LS.World.getFactionAt(actor.x, actor.y, actor.z);
           if (hereFac && canJoinFac(hereFac)) {
             LS.World.joinFaction(actor, hereFac.id);
-          } else if (LS.State.getTotalWen(actor) >= 50000 && LS.Combat.calcPower(actor) >= 95 && h.explore >= 65) {
+          } else if (h.explore >= 62 && LS.World.checkFoundingRequirements && LS.World.checkFoundingRequirements(actor, false).ok) {
             LS.World.foundOrClaimEmpire(actor, "", false);
           } else {
             var eligibleFacs = (LS.State.current.factions || []).filter(canJoinFac);
@@ -1448,7 +1491,12 @@
         actor.merit += addMerit;
         actor.contrib = (actor.contrib || 0) + addMerit;
         actor.fame += mChk.ok ? 3 : 0;
-        myFac.power += mChk.ok ? 2 : 0;
+        if (mChk.ok) {
+          var pCapNow = (LS.World && LS.World.calcFactionPowerCap) ? LS.World.calcFactionPowerCap(myFac) : 600;
+          if (myFac.power < pCapNow && Math.random() < LS.State.clamp(1 - myFac.power / Math.max(1, pCapNow), 0.05, 1.0)) {
+            myFac.power += 1;
+          }
+        }
         if (actor.x === myFac.x && actor.y === myFac.y) {
           actor.monthDutyDays = (actor.monthDutyDays || 0) + mult;
           LS.State.addFactionWen(myFac, (mChk.ok ? 65 : 35) * mult);

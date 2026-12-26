@@ -134,10 +134,85 @@
       if (!actor || !actor.factionId || actor.rankLv < 0 || this.isChild(actor)) return 0;
       var fac = this.getFaction(actor.factionId);
       if (fac && fac.leaderId === actor.id) return 0;
-      if (actor.rankLv >= 5) return 0;
-      if (actor.rankLv >= 3) return 3;
-      if (actor.rankLv >= 1) return 5;
-      return 8;
+      if (actor.rankLv >= 3) return 0;
+      if (actor.rankLv === 2) return 3;
+      if (actor.rankLv === 1) return 4;
+      return 6;
+    },
+
+    // v2.1.4 玩家非全透明「舆图路引与坐标手札」及异格眼线探知缓存
+    recordMapNote: function (actor, x, y, z, label, kind, extra) {
+      if (!actor || !actor.isPlayer) return null;
+      if (!Array.isArray(actor.mapNotes)) actor.mapNotes = [];
+      var s = this.current;
+      var curTick = (s && s.tick) ? s.tick : 1;
+      var nx = Number(x) || 0;
+      var ny = Number(y) || 0;
+      var nz = Number(z) || 0;
+      var kType = kind || "custom";
+      var cleanLabel = String(label || ("标记 (" + nx + "," + ny + "," + nz + ")")).slice(0, 22);
+      for (var i = 0; i < actor.mapNotes.length; i++) {
+        var ex = actor.mapNotes[i];
+        if (ex && ex.x === nx && ex.y === ny && ex.z === nz && ex.kind === kType) {
+          ex.label = cleanLabel;
+          ex.tick = curTick;
+          if (extra && extra.stock !== undefined) ex.stock = extra.stock;
+          if (extra && extra.depleted !== undefined) ex.depleted = !!extra.depleted;
+          return ex;
+        }
+      }
+      var item = {
+        x: nx,
+        y: ny,
+        z: nz,
+        label: cleanLabel,
+        kind: kType,
+        stock: (extra && extra.stock !== undefined) ? extra.stock : null,
+        depleted: !!(extra && extra.depleted),
+        tick: curTick
+      };
+      actor.mapNotes.unshift(item);
+      if (actor.mapNotes.length > 28) actor.mapNotes.length = 28;
+      return item;
+    },
+
+    syncMapNoteStock: function (actor, x, y, z, remStock) {
+      if (!actor || !actor.isPlayer || !Array.isArray(actor.mapNotes)) return;
+      for (var i = 0; i < actor.mapNotes.length; i++) {
+        var ex = actor.mapNotes[i];
+        if (ex && ex.x === x && ex.y === y && ex.z === z && (ex.kind === "resource" || ex.kind === "tomb")) {
+          ex.stock = Math.max(0, Number(remStock) || 0);
+          ex.depleted = ex.stock <= 0;
+        }
+      }
+    },
+
+    removeMapNote: function (actor, idx) {
+      if (!actor || !actor.isPlayer || !Array.isArray(actor.mapNotes)) return false;
+      if (idx < 0 || idx >= actor.mapNotes.length) return false;
+      actor.mapNotes.splice(idx, 1);
+      return true;
+    },
+
+    clearDepletedMapNotes: function (actor) {
+      if (!actor || !actor.isPlayer || !Array.isArray(actor.mapNotes)) return 0;
+      var before = actor.mapNotes.length;
+      actor.mapNotes = actor.mapNotes.filter(function (n) { return n && !n.depleted; });
+      return before - actor.mapNotes.length;
+    },
+
+    recordIntelLoc: function (viewer, target, viaLabel) {
+      if (!viewer || !viewer.isPlayer || !target) return;
+      if (!viewer.intelLocs || typeof viewer.intelLocs !== "object") viewer.intelLocs = {};
+      var s = this.current;
+      viewer.intelLocs[target.id] = {
+        x: target.x,
+        y: target.y,
+        z: target.z,
+        prison: !!target.prison,
+        tick: (s && s.tick) ? s.tick : 1,
+        via: viaLabel || "眼线探知"
+      };
     },
 
     // 货担容量与大宗实物货殖读写
@@ -241,7 +316,7 @@
         schemes: 0, dutyCompleted: 0,
         socialPositive: 0, socialSkip: 0, socialOpen: 0, socialScheme: 0,
         npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0, vaultRedeemed: 0,
-        divineForged: 0
+        divineForged: 0, peacefulLeftSect: 0, allyAssists: 0, unmotivatedAssassins: 0
       };
     },
 
@@ -299,7 +374,7 @@
         // 掌权者（总坛/官府为 Lv5，外州分舵封顶 Lv3 洛州分舵主）
         var topLv = isHQ ? 5 : 3;
         var leader = self.createActor("npc_" + (seq++), randInt(36, 56), false, isHQ ? "leader" : "branch_chief", forcedG);
-        if (isShaolin) leader.name = nextMonkName();
+        if (isShaolin) self.ordainShaolinMonk(leader, nextMonkName(), true);
         leader.factionId = fac.id;
         leader.rankLv = topLv;
         leader.rank = D.getRankTitle(fac, topLv);
@@ -319,7 +394,7 @@
 
           for (var e4 = 0; e4 < lv4Cnt; e4++) {
             var n4 = self.createActor("npc_" + (seq++), randInt(34, 54), false, "elder", forcedG);
-            if (isShaolin) n4.name = nextMonkName();
+            if (isShaolin) self.ordainShaolinMonk(n4, nextMonkName(), true);
             n4.factionId = fac.id; n4.rankLv = 4; n4.rank = D.getRankTitle(fac, 4);
             n4.merit = 640; n4.contrib = 450;
             n4.x = fac.x; n4.y = fac.y; n4.z = fac.z;
@@ -329,7 +404,7 @@
           }
           for (var e3 = 0; e3 < lv3Cnt; e3++) {
             var n3 = self.createActor("npc_" + (seq++), randInt(26, 46), false, "elder", forcedG);
-            if (isShaolin) n3.name = nextMonkName();
+            if (isShaolin) self.ordainShaolinMonk(n3, nextMonkName(), true);
             n3.factionId = fac.id; n3.rankLv = 3; n3.rank = D.getRankTitle(fac, 3);
             n3.merit = 410; n3.contrib = 260;
             n3.x = e3 < 4 ? fac.x : clamp(fac.x + randInt(-1, 1), -6, 6);
@@ -340,7 +415,7 @@
           }
           for (var e2 = 0; e2 < lv2Cnt; e2++) {
             var n2 = self.createActor("npc_" + (seq++), randInt(20, 38), false, basePreset, forcedG);
-            if (isShaolin) n2.name = nextMonkName();
+            if (isShaolin) self.ordainShaolinMonk(n2, nextMonkName(), true);
             n2.factionId = fac.id; n2.rankLv = 2; n2.rank = D.getRankTitle(fac, 2);
             n2.merit = 240; n2.contrib = 130;
             n2.x = e2 < 5 ? fac.x : randInt(-5, 5); n2.y = e2 < 5 ? fac.y : randInt(-5, 5); n2.z = e2 < 5 ? fac.z : 0;
@@ -349,7 +424,7 @@
           }
           for (var e0 = 0; e0 < lowCnt; e0++) {
             var n0 = self.createActor("npc_" + (seq++), randInt(16, 28), false, basePreset, forcedG);
-            if (isShaolin) n0.name = nextMonkName();
+            if (isShaolin) self.ordainShaolinMonk(n0, nextMonkName(), true);
             n0.factionId = fac.id; n0.rankLv = e0 < Math.floor(lowCnt * 0.4) ? 1 : 0; n0.rank = D.getRankTitle(fac, n0.rankLv);
             n0.merit = n0.rankLv * 120; n0.contrib = n0.rankLv ? 65 : 25;
             n0.x = e0 < 7 ? fac.x : randInt(-6, 6); n0.y = e0 < 7 ? fac.y : randInt(-6, 6); n0.z = e0 < 7 ? fac.z : 0;
@@ -358,7 +433,7 @@
           }
           for (var c = 0; c < kidCnt; c++) {
             var kid = self.createActor("npc_" + (seq++), randInt(8, 15), false, "child", forcedG);
-            if (isShaolin) kid.name = nextMonkName();
+            if (isShaolin) self.ordainShaolinMonk(kid, nextMonkName(), true);
             kid.factionId = fac.id; kid.rankLv = 0;
             kid.rank = isGov ? "军营小厮" : "小沙弥";
             kid.roleTag = kid.rank;
@@ -500,7 +575,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v2_1_3_5",
+        version: "ea_v2_1_4",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -534,7 +609,7 @@
       this.recordLife(player, "十六岁以" + player.origin + "之身于洛州孤城踏入乱世", null, true);
       this.addLog(
         "important",
-        "【" + (D.VERSION || "EA v2.1.3_5") + "】中枢失鹿，河洛残破。16岁的" + player.origin + "【" + player.name + "】（" + player.gender + " · " + player.orientation + " · 立场:" + player.stance +
+        "【" + (D.VERSION || "EA v2.1.4") + "】中枢失鹿，河洛残破。16岁的" + player.origin + "【" + player.name + "】（" + player.gender + " · " + player.orientation + " · 立场:" + player.stance +
         "）怀揣 " + this.fmtWen(player.wen) + " 盘缠踏入洛州孤城。洛州境内五大商埠互通有无，少林嵩山总坛屹立，武当、铸剑、百花、界青、血吼五派各设分驻地，同台 " + npcs.length + " 名具名众生各有际遇。"
       );
       this.save();
@@ -557,12 +632,18 @@
       return "乱世" + y + "年" + m + "月" + d + "日";
     },
 
-    normalizeActor: function (a, actorNameMap, skIds) {
+    normalizeActor: function (a, actorNameMap, skIds, migTick) {
       if (!a) return;
       var self = this;
       var wasPacked = Array.isArray(a._sk);
       a.isPlayer = !!a.isPlayer;
       if (a.alive === undefined) a.alive = true;
+      a.secularName = a.secularName || a.sn || "";
+      if (a.sn !== undefined) delete a.sn;
+      if (a.isPlayer) {
+        if (!Array.isArray(a.mapNotes)) a.mapNotes = [];
+        if (!a.intelLocs || typeof a.intelLocs !== "object") a.intelLocs = {};
+      }
       this.syncMoney(a);
       if (!a.gender) a.gender = Math.random() < 0.5 ? "男" : "女";
       if (!a.orientation) {
@@ -736,17 +817,28 @@
 
       if (a.relLedger && typeof a.relLedger === "object") {
         var normRel = {};
+        var defLastT = migTick || (this.current && this.current.tick) || 1;
         Object.keys(a.relLedger).forEach(function (rid) {
           var rv = a.relLedger[rid];
           if (!rv || typeof rv !== "object") return;
+          var fv = Number(rv.favor !== undefined ? rv.favor : rv.f) || 0;
+          var hv = Number(rv.hatred !== undefined ? rv.hatred : rv.h) || 0;
+          var ev = Number(rv.fear !== undefined ? rv.fear : rv.e) || 0;
+          var gv = Number(rv.grace !== undefined ? rv.grace : rv.g) || 0;
+          var tv = rv.title || rv.t || "";
+          var estMet = clamp(1 + Math.floor((Math.abs(fv) + hv + gv) / 12), 1, 8);
           normRel[rid] = {
             id: rid,
             name: rv.name || rv.n || (actorNameMap && actorNameMap[rid]) || "故人",
-            favor: Number(rv.favor !== undefined ? rv.favor : rv.f) || 0,
-            hatred: Number(rv.hatred !== undefined ? rv.hatred : rv.h) || 0,
-            fear: Number(rv.fear !== undefined ? rv.fear : rv.e) || 0,
-            grace: Number(rv.grace !== undefined ? rv.grace : rv.g) || 0,
-            title: rv.title || rv.t || ""
+            favor: fv,
+            hatred: hv,
+            fear: ev,
+            grace: gv,
+            title: tv,
+            lastTick: Number(rv.lastTick !== undefined ? rv.lastTick : rv.l) || defLastT,
+            met: Number(rv.met !== undefined ? rv.met : rv.m) || estMet,
+            note: rv.note || rv.k || (tv ? ("结下「" + tv + "」因果") : ""),
+            loc: Array.isArray(rv.loc || rv.c) ? (rv.loc || rv.c) : null
           };
         });
         a.relLedger = normRel;
@@ -839,7 +931,7 @@
       var migTick = parsed.tick || 1;
       allActors.forEach(function (a) {
         if (!a) return;
-        self.normalizeActor(a, actorNameMap, savedSkIds);
+        self.normalizeActor(a, actorNameMap, savedSkIds, migTick);
         if (a.alive) {
           if (a.prison) {
             if (!Array.isArray(a.prison.seizedItems)) a.prison.seizedItems = [];
@@ -893,7 +985,37 @@
         if (!a.isPlayer && !self.isChild(a) && self.isShaolinWeaponForbidden && self.isShaolinWeaponForbidden(a, a.weaponId)) {
           self.equipMatchingStarterWeapon(a, a.rankLv >= 2 ? 2 : 1);
         }
+        // v2.1.4 佛门法号与俗名双向迁移：在寺僧补齐俗名，已离寺在俗弃僧自动复归俗名
+        if (a.factionId === "sect_shaolin") {
+          if (a.gender === "男") self.ordainShaolinMonk(a, a.name && a.name.charAt(0) === "释" ? a.name : null, true);
+        } else if (a.alive && a.name && a.name.charAt(0) === "释" && self.returnMonkToSecular) {
+          self.returnMonkToSecular(a, true);
+        }
       });
+      if (Array.isArray(parsed.factions)) {
+        parsed.factions.forEach(function (f) {
+          if (!f) return;
+          if (f.inspectorNpcId === undefined) f.inspectorNpcId = null;
+          if (f.monthlyFlowWen === undefined) f.monthlyFlowWen = 0;
+          if (!f.desc) f.desc = "江湖宗师自立开山门庭，广纳四方豪杰。";
+          if (/^释氏/.test(f.name || "")) {
+            var fLeadRef = f.leaderId ? actorMapMig[f.leaderId] : null;
+            var sur = (fLeadRef && fLeadRef.name && fLeadRef.name.charAt(0) !== "释") ? fLeadRef.name.charAt(0) : "赤砂";
+            f.name = sur.length === 1 ? (sur + "氏山庄") : (sur + "武宗");
+          }
+        });
+      }
+      if (parsed.player && Array.isArray(parsed.player.lifeLedger)) {
+        parsed.player.lifeLedger.forEach(function (le) {
+          var mRes = le && le.text && le.text.match(/于 \((-?\d+),(-?\d+),(-?\d+)\) 勘测发现【([^】]+)】/);
+          if (mRes) {
+            var rx = Number(mRes[1]), ry = Number(mRes[2]), rz = Number(mRes[3]);
+            var rNd = parsed.nodes && parsed.nodes[rx + "," + ry + "," + rz];
+            var st = (rNd && rNd.resource) ? rNd.resource.stock : 0;
+            self.recordMapNote(parsed.player, rx, ry, rz, mRes[4], "resource", { stock: st, depleted: st <= 0 });
+          }
+        });
+      }
       if (!parsed.nodes) parsed.nodes = {};
       // v2.1.3 清理旧版非五大商埠的野市集残留库存
       var hubSet = {};
@@ -949,10 +1071,10 @@
         if (a && self.deriveOccupationId) a.occupationId = self.deriveOccupationId(a);
       });
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_3_5";
+      parsed.version = "ea_v2_1_4";
     },
 
-    // v2.1.3_5 纯代码无损脱水序列化（不改动内存运行对象与任何游戏数值，仅压缩落盘默认零值/重复键）
+    // v2.1.4 无损脱水序列化（支持双名字 sn、关系积淀 l/m/k/c、玩家坐标手札 mapNotes 与探知 intelLocs）
     packActorForSave: function (a, skIds, actorNameMap, curTick) {
       if (!a) return null;
       var self = this;
@@ -960,6 +1082,7 @@
       if (a.isPlayer) out.isPlayer = true;
       if (a.alive === false) out.alive = false;
       out.name = a.name;
+      if (a.secularName && a.secularName !== a.name) out.sn = a.secularName;
       out.gender = a.gender || "男";
       out.orientation = a.orientation || "异性恋";
       out.age = a.age;
@@ -1207,11 +1330,31 @@
           if (ev) item.e = ev;
           if (gv) item.g = gv;
           if (tv) item.t = tv;
+          if (rv.lastTick) item.l = rv.lastTick;
+          if ((rv.met || 1) > 1) item.m = rv.met;
+          if (rv.note) item.k = rv.note;
+          if (a.isPlayer && Array.isArray(rv.loc)) item.c = rv.loc;
           if (!actorNameMap[rid] && rv.name) item.n = rv.name;
           pRel[rid] = item;
           hasRel = true;
         });
         if (hasRel) out.relLedger = pRel;
+      }
+
+      if (a.isPlayer) {
+        if (Array.isArray(a.mapNotes) && a.mapNotes.length > 0) out.mapNotes = a.mapNotes;
+        if (a.intelLocs && typeof a.intelLocs === "object") {
+          var pIntel = {};
+          var hasIntel = false;
+          Object.keys(a.intelLocs).forEach(function (tid) {
+            var il = a.intelLocs[tid];
+            if (il && curTick - (il.tick || 0) <= 60) {
+              pIntel[tid] = il;
+              hasIntel = true;
+            }
+          });
+          if (hasIntel) out.intelLocs = pIntel;
+        }
       }
 
       return out;
@@ -1238,7 +1381,7 @@
       }).filter(Boolean);
 
       var packed = {
-        version: s.version || "ea_v2_1_3_5",
+        version: s.version || "ea_v2_1_4",
         _fmt: 1,
         _skIds: skIds,
         gen: s.gen || 1,
@@ -1418,9 +1561,9 @@
       var jailedNpcs = aliveNpcs.filter(function (n) { return !!n.prison; });
       var ownedInd = (s.industries || []).filter(function (sl) { return !!sl.ownerId; }).length;
       var lines = [
-        "=== 《乱世》" + (LS.Data.VERSION || "EA v2.1.3_5") + " 洛州界世界与角色简报 ===",
+        "=== 《乱世》" + (LS.Data.VERSION || "EA v2.1.4") + " 洛州界世界与角色简报 ===",
         "时间：" + this.formatDate(s) + " (第" + s.gen + "世 / Tick " + s.tick + ")",
-        "主角：" + p.name + "（" + (p.gender || "男") + " · " + (p.orientation || "异性恋") + " · " + p.age + "岁 · " + p.origin + " · 立场:" + p.stance + "）",
+        "主角：" + p.name + (p.secularName && p.secularName !== p.name ? ("（俗名:" + p.secularName + "）") : "") + "（" + (p.gender || "男") + " · " + (p.orientation || "异性恋") + " · " + p.age + "岁 · " + p.origin + " · 立场:" + p.stance + "）",
         "坐标：(" + p.x + "," + p.y + "," + p.z + ") | 随身现钱：" + this.fmtWen(p.wen) + " | 钱庄银票：" + this.fmtWen(p.bankWen || 0) +
           (p.estates && p.estates.length ? (" | 名下恒产：" + p.estates.length + "处") : "") +
           (p.jobSlotId ? " | 已受聘挂职" : ""),

@@ -443,11 +443,80 @@
       var mems = this.getPartyMembers(leader, false);
       mems.forEach(function (m) {
         if (m.prison || m.cangue || (m.cangueDays || 0) > 0) return;
+        var moved = (m.x !== leader.x || m.y !== leader.y || m.z !== leader.z);
         m.awaitingJailedLeader = false;
         m.x = leader.x;
         m.y = leader.y;
         m.z = leader.z;
+        if (moved && m.activeOverrideTag && !/囹圄|死牢|枷号/.test(m.activeOverrideTag)) {
+          m.activeOverrideTag = "";
+        }
       });
+    },
+
+    generateSecularMaleName: function () {
+      var D = LS.Data;
+      var useCommon = Math.random() < 0.38;
+      return this.pick(D.SURNAMES) + (useCommon ? this.pick(D.COMMON_MALE) : (this.pick(D.GIVEN_MALE_A) + this.pick(D.GIVEN_MALE_B)));
+    },
+
+    syncActorRenamedAcrossWorld: function (actor, oldName, newName) {
+      if (!actor || !newName || oldName === newName) return;
+      var s = this.current;
+      if (!s) return;
+      var all = [s.player].concat(s.npcs || []);
+      for (var i = 0; i < all.length; i++) {
+        var ac = all[i];
+        if (ac && ac.relLedger && ac.relLedger[actor.id]) {
+          ac.relLedger[actor.id].name = newName;
+        }
+      }
+      if (Array.isArray(s.industries)) {
+        s.industries.forEach(function (ind) {
+          if (ind && ind.ownerId === actor.id) ind.ownerName = newName;
+        });
+      }
+      if (s.auction && Array.isArray(s.auction.lots)) {
+        s.auction.lots.forEach(function (lot) {
+          if (lot.sellerId === actor.id) lot.sellerName = newName;
+          if (lot.bidderId === actor.id) lot.bidderName = newName;
+        });
+      }
+    },
+
+    ordainShaolinMonk: function (actor, customMonkName, silentLog) {
+      if (!actor) return;
+      if (!actor.secularName || actor.secularName.charAt(0) === "释") {
+        actor.secularName = (actor.name && actor.name.charAt(0) !== "释") ? actor.name : this.generateSecularMaleName();
+      }
+      if (actor.name.charAt(0) !== "释" || customMonkName) {
+        var oldName = actor.name;
+        var dharma = customMonkName || ("释" + this.pick(LS.Data.MONK_NAMES));
+        actor.name = dharma;
+        this.syncActorRenamedAcrossWorld(actor, oldName, dharma);
+        if (!silentLog && this.current && this.current.tick > 1) {
+          this.recordLife(actor, "落发剃度入【少林派·嵩山总坛】，俗名【" + actor.secularName + "】，赐法号【" + dharma + "】", null, true);
+          if (actor.isPlayer) {
+            this.addLog("important", "【剃度赐号】你于嵩山佛前落发受戒，俗名【" + actor.secularName + "】封存度牒，获赐法号【" + dharma + "】！");
+          }
+        }
+      }
+    },
+
+    returnMonkToSecular: function (actor, silentLog) {
+      if (!actor || !actor.name || actor.name.charAt(0) !== "释") return false;
+      var oldMonk = actor.name;
+      var sec = (actor.secularName && actor.secularName.charAt(0) !== "释") ? actor.secularName : this.generateSecularMaleName();
+      actor.name = sec;
+      actor.secularName = "";
+      this.syncActorRenamedAcrossWorld(actor, oldMonk, sec);
+      if (!silentLog && this.current && this.current.tick > 1) {
+        this.recordLife(actor, "离寺蓄发还俗，舍法号【" + oldMonk + "】复归俗名【" + sec + "】", null, false);
+        if (actor.isPlayer) {
+          this.addLog("important", "【蓄发还俗】你既脱离少林佛门，遂蓄发舍去法号【" + oldMonk + "】，复归俗家本名【" + sec + "】！");
+        }
+      }
+      return true;
     },
 
     calibrateRighteousHidden: function (actor, fac) {
@@ -526,8 +595,10 @@
       var orientation = oRoll < 0.86 ? "异性恋" : (oRoll < 0.95 ? "双性恋" : "同性恋");
       var useCommon = !rolePreset && (isMinor || Math.random() < 0.42);
       var name;
+      var secularName = "";
       if (rolePreset === "monk") {
         gender = "男";
+        secularName = pick(D.SURNAMES) + (Math.random() < 0.38 ? pick(D.COMMON_MALE) : (pick(D.GIVEN_MALE_A) + pick(D.GIVEN_MALE_B)));
         name = "释" + pick(D.MONK_NAMES);
       } else if (gender === "女") {
         name = pick(D.SURNAMES) + (useCommon ? pick(D.COMMON_FEMALE) : (pick(D.GIVEN_FEMALE_A) + pick(D.GIVEN_FEMALE_B)));
@@ -606,6 +677,7 @@
         isPlayer: !!isPlayer,
         alive: true,
         name: name,
+        secularName: secularName,
         gender: gender,
         orientation: orientation,
         age: actualAge,
@@ -699,7 +771,9 @@
         bag: isPlayer ? { hook: 1, torch: 1, salve: 1, wine: 1 } : {},
         hidden: hidden,
         lifeLedger: [],
-        relLedger: {}
+        relLedger: {},
+        mapNotes: isPlayer ? [] : undefined,
+        intelLocs: isPlayer ? {} : undefined
       };
 
       var tier12W = D.WEAPONS.filter(function (w) { return w.tier === 1 || w.tier === 2; });
@@ -886,7 +960,7 @@
       }
     },
 
-    // v2.1.3_5 只读查询关系不污染 relLedger（杜绝抽签评估与查看详情写入全零幽灵空壳）
+    // v2.1.4 只读查询关系不污染 relLedger，并补充 lastTick/met/note 默认字段
     getRel: function (actor, targetId, targetName) {
       if (actor && actor.relLedger && actor.relLedger[targetId]) {
         if (targetName) actor.relLedger[targetId].name = targetName;
@@ -899,12 +973,17 @@
         hatred: 0,
         fear: 0,
         grace: 0,
-        title: ""
+        title: "",
+        lastTick: 0,
+        met: 0,
+        note: "",
+        loc: null
       };
     },
 
     ensureRel: function (actor, targetId, targetName) {
       if (!actor.relLedger) actor.relLedger = {};
+      var curTick = (this.current && this.current.tick) ? this.current.tick : 1;
       if (!actor.relLedger[targetId]) {
         actor.relLedger[targetId] = {
           id: targetId,
@@ -913,7 +992,11 @@
           hatred: 0,
           fear: 0,
           grace: 0,
-          title: ""
+          title: "",
+          lastTick: curTick,
+          met: 0,
+          note: "",
+          loc: null
         };
       } else if (targetName) {
         actor.relLedger[targetId].name = targetName;
@@ -921,29 +1004,80 @@
       return actor.relLedger[targetId];
     },
 
-    adjustRel: function (actor, target, delta, newTitle) {
+    updateRelNote: function (r, noteStr, forceHigh) {
+      if (!r || !noteStr) return;
+      var clean = String(noteStr).slice(0, 18);
+      if (!r.note || forceHigh) {
+        r.note = clean;
+        return;
+      }
+      var heavyRe = /救命|代赎|劫狱|血仇|杀父|死仇|叛徒|结义|白首|拜师|授徒|赐兵|赐甲|传功|赠药|接济/;
+      if (!heavyRe.test(r.note) || heavyRe.test(clean)) {
+        r.note = clean;
+      }
+    },
+
+    // v2.1.4 泛交 ~28 软上限阻尼 + 活跃照面 lastTick/met 记录 + 结缘印记自动演进
+    adjustRel: function (actor, target, delta, newTitle, opts) {
       if (!actor || !target || actor.id === target.id) return;
       var clamp = this.clamp;
       var s = this.current;
+      var curTick = (s && s.tick) ? s.tick : 1;
       var r = this.ensureRel(actor, target.id, target.name);
       var emo = (s && s.tick > 1 && actor.hidden)
         ? (0.65 + 0.70 * (clamp(actor.hidden.sensitivity !== undefined ? actor.hidden.sensitivity : 45, 0, 100) / 100))
         : 1.0;
-      if (delta.favor) {
-        var fAdj = Math.round(delta.favor * emo);
-        if (fAdj === 0) fAdj = delta.favor > 0 ? 1 : -1;
-        r.favor = clamp(r.favor + fAdj, -100, 100);
+
+      if (!(opts && opts.noTouch)) {
+        r.lastTick = curTick;
+        r.met = clamp((r.met || 0) + 1, 1, 20);
+        if (actor.isPlayer && actor.x === target.x && actor.y === target.y && actor.z === target.z && !target.prison) {
+          r.loc = [target.x, target.y, target.z];
+        }
       }
-      if (delta.hatred) {
+
+      if (delta && delta.favor) {
+        var rawFav = delta.favor;
+        if (opts && opts.casual && rawFav > 0) {
+          var curF = r.favor || 0;
+          if (curF >= 28) {
+            rawFav = 0;
+          } else if (curF >= 20) {
+            rawFav = Math.max(1, Math.round(rawFav * 0.45));
+          }
+        }
+        if (rawFav !== 0) {
+          var fAdj = Math.round(rawFav * emo);
+          if (fAdj === 0) fAdj = rawFav > 0 ? 1 : -1;
+          if (opts && opts.casual && rawFav > 0 && (r.favor || 0) < 28) {
+            r.favor = clamp(Math.min(29, (r.favor || 0) + fAdj), -100, 100);
+          } else {
+            r.favor = clamp((r.favor || 0) + fAdj, -100, 100);
+          }
+        }
+      }
+      if (delta && delta.hatred) {
         var hAdj = Math.round(delta.hatred * (delta.hatred > 0 ? emo : (1 / Math.max(0.7, emo))));
         if (hAdj === 0) hAdj = delta.hatred > 0 ? 1 : -1;
-        r.hatred = clamp(r.hatred + hAdj, 0, 150);
+        r.hatred = clamp((r.hatred || 0) + hAdj, 0, 150);
       }
-      if (delta.fear) r.fear = clamp(r.fear + delta.fear, 0, 100);
-      if (delta.grace) r.grace = clamp(r.grace + delta.grace, 0, 100);
+      if (delta && delta.fear) r.fear = clamp((r.fear || 0) + delta.fear, 0, 100);
+      if (delta && delta.grace) r.grace = clamp((r.grace || 0) + delta.grace, 0, 100);
       if (newTitle) r.title = newTitle;
       if (!r.title && r.hatred >= 65) r.title = "死仇";
       else if (r.title === "死仇" && r.hatred < 30) r.title = "";
+
+      if (opts && opts.note) {
+        this.updateRelNote(r, opts.note, !!(opts.heavyNote || newTitle || (delta && (delta.grace >= 8 || delta.hatred >= 25))));
+      } else if (newTitle && curTick > 1) {
+        this.updateRelNote(r, "结下「" + newTitle + "」因果", true);
+      } else if (delta && curTick > 1) {
+        if (delta.grace >= 10) this.updateRelNote(r, "曾蒙仗义施援之恩", true);
+        else if (delta.hatred >= 30) this.updateRelNote(r, "江湖交恶结下深隙", true);
+        else if (!r.note && delta.favor >= 8) this.updateRelNote(r, "市井论交渐生好感", false);
+        else if (!r.note && delta.favor > 0) this.updateRelNote(r, "萍水照面点头之交", false);
+      }
+
       if ((r.favor || 0) === 0 && (r.hatred || 0) === 0 && (r.fear || 0) === 0 && (r.grace || 0) === 0 && !r.title) {
         delete actor.relLedger[target.id];
       }
@@ -1053,8 +1187,8 @@
       return [p1, p2, p3, p4].join("\n\n");
     },
 
-    // 统一死亡与立冢逻辑（v2.1.3 清空残留状态标签、短刃入冢成对置零、收口至唯一 auditStats）
-    killActor: function (actor, cause, killer) {
+    // 统一死亡与立冢逻辑（v2.1.4 支持秘密刺杀解耦当街 killer 误传并准确计入命案统计）
+    killActor: function (actor, cause, killer, opts) {
       if (!actor || !actor.alive) return null;
       var randInt = this.randInt;
       var clamp = this.clamp;
@@ -1173,7 +1307,7 @@
       if (LS.Industry && LS.Industry.transferEstatesOnDeath) {
         LS.Industry.transferEstatesOnDeath(actor, inheritedBy);
       }
-      if (s && killer && killer.alive && s.auditStats) {
+      if (s && ((killer && killer.alive) || (opts && opts.countKillStat)) && s.auditStats) {
         s.auditStats.totalKills = (s.auditStats.totalKills || 0) + 1;
         var kTer = (LS.World && LS.World.getTerrainAt) ? LS.World.getTerrainAt(actor.x, actor.y, actor.z) : null;
         if (kTer && kTer.hasMarket && actor.z === 0) {
@@ -1478,6 +1612,7 @@
       var isYoung = Math.random() < 0.45;
       var forcedG = fac.maleOnly ? "男" : null;
       var recruit = this.createActor("npc_" + s.npcSeq, isYoung ? randInt(12, 15) : randInt(16, 22), false, isYoung ? "child" : (fac.id === "sect_shaolin" ? "monk" : null), forcedG);
+      if (fac.id === "sect_shaolin") this.ordainShaolinMonk(recruit, null, true);
       recruit.attrs.bon = clamp(recruit.attrs.bon + randInt(12, 24), 52, 96);
       recruit.attrs.int = clamp(recruit.attrs.int + randInt(8, 20), 48, 95);
       var mainSk = (fac.coreSkills && fac.coreSkills.length && LS.Data.COMBAT_SKILLS.indexOf(fac.coreSkills[0]) !== -1) ? fac.coreSkills[0] : pick(LS.Data.COMBAT_SKILLS);
@@ -1575,7 +1710,7 @@
           var eligible = s.factions.filter(function (f) { return !f.maleOnly || fresh.gender === "男"; });
           if (eligible.length) {
             var fac = pick(eligible);
-            if (fac.id === "sect_shaolin") fresh.name = "释" + pick(LS.Data.MONK_NAMES);
+            if (fac.id === "sect_shaolin") this.ordainShaolinMonk(fresh, null, true);
             fresh.factionId = fac.id;
             fresh.rankLv = 0;
             fresh.rank = LS.Data.getRankTitle(fac, 0);
@@ -1591,7 +1726,7 @@
           var kElig = s.factions.filter(function (f) { return !f.maleOnly || fresh.gender === "男"; });
           if (kElig.length) {
             var kFac = pick(kElig);
-            if (kFac.id === "sect_shaolin") fresh.name = "释" + pick(LS.Data.MONK_NAMES);
+            if (kFac.id === "sect_shaolin") this.ordainShaolinMonk(fresh, null, true);
             fresh.factionId = kFac.id;
             fresh.rankLv = 0;
             fresh.rank = kFac.line === "court" ? "军营小厮" : (kFac.id === "sect_shaolin" ? "小沙弥" : "山门学徒");

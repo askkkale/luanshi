@@ -18,6 +18,9 @@
     wbCollapsed: false,
     mobileScreen: "jianghu",
     worldSubTab: "right-npcs",
+    npcFilter: "here",
+    npcQuery: "",
+    wayCollapsed: false,
     pointerDown: false,
     pendingRender: false,
     _pointerTimer: null,
@@ -489,7 +492,9 @@
       }
       var dutyQuota = LS.State.getDutyQuota(p);
       var dutyHtml = p.factionId
-        ? ("<div>本月当差：<span class='" + ((p.monthDutyDays || 0) >= dutyQuota ? "green" : "gold") + "'>" + (p.monthDutyDays || 0) + "/" + dutyQuota + "日</span></div>")
+        ? (dutyQuota > 0
+          ? ("<div>本月当差：<span class='" + ((p.monthDutyDays || 0) >= dutyQuota ? "green" : "gold") + "'>" + (p.monthDutyDays || 0) + "/" + dutyQuota + "日</span></div>")
+          : "<div>门中考勤：<span class='green'>高层免应卯</span></div>")
         : "";
       var overrideTag = p.activeOverrideTag || (p.seekingLivelihood ? "迫于生计" : "");
       var overrideBadge = overrideTag
@@ -532,7 +537,7 @@
       this.setHtmlKeepScroll("left-char",
         deadBanner +
         "<div class='card'>" +
-        "<div class='card-title'><span>" + esc(p.name) + " (" + esc(p.gender || "男") + ") · " + p.age + "岁 (第" + s.gen + "世)" + overrideBadge + "</span><span class='tag tag-gold'>立场：" + esc(p.stance) + "</span></div>" +
+        "<div class='card-title'><span>" + esc(p.name) + (p.secularName && p.secularName !== p.name ? (" <span class='muted' style='font-weight:400'>(俗名:" + esc(p.secularName) + ")</span>") : "") + " (" + esc(p.gender || "男") + ") · " + p.age + "岁 (第" + s.gen + "世)" + overrideBadge + "</span><span class='tag tag-gold'>立场：" + esc(p.stance) + "</span></div>" +
         "<div class='kv-grid'>" +
         "<div>出身：" + esc(p.origin) + " <span class='muted'>(" + esc(p.orientation || "异性恋") + ")</span></div>" +
         "<div>综合战力：<span class='gold'>" + power + "</span></div>" +
@@ -788,7 +793,8 @@
           (embList ? (" ｜ <span class='red'>已被恶牢头私吞流拍鬼市：</span>" + embList) : "") +
           (isCorrupt ? " <span class='red'>（当任镇守使贪酷，久押逾5日严防牢头盗卖证物！）</span>" : "（当任镇守使治狱尚严，刑满或保释原物发还）") + "</div>" +
           "<div class='btn-grid' style='margin-top:6px'>" +
-          "<button class='btn btn-sm btn-gold' onclick='LS.UI.doPrisonAct(\"meditate\")'>闭目吐纳逼毒 (+1日)</button>" +
+          "<button class='btn btn-sm btn-gold' onclick='LS.UI.doPrisonAct(\"meditate\")'>闭目调息逼毒 (+1日)</button>" +
+          "<button class='btn btn-sm' onclick='LS.UI.doPrisonAct(\"train\")'>号房拳脚苦练 (+1日)</button>" +
           (!pr.bribedEntry ? "<button class='btn btn-sm' onclick='LS.UI.doJailBribe()'>塞260文打点牢头 (换净食免私刑)</button>" : "<span class='tag tag-green'>已打点牢头享净食</span>") +
           (!isDeath
             ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doBailSelf()'>纳银保释出狱 (" + LS.State.fmtWen(bailFee) + ((pr.minBailServeDays || 0) > (pr.daysServed || 0) ? ("·押满" + pr.minBailServeDays + "日准保") : "·支持银票") + ")</button>")
@@ -983,7 +989,21 @@
               "</div></td></tr>";
           }).join("");
 
+          var hubGuideHtml = (LS.Data.PUBLIC_WAYPOINTS || []).filter(function (w) { return w.isHub; }).map(function (w) {
+            var isHereW = (p.x === w.x && p.y === w.y && p.z === 0);
+            var isDestW = (p.autoDest && p.autoDest.x === w.x && p.autoDest.y === w.y && p.autoDest.z === 0);
+            return "<button class='btn btn-sm " + (isHereW || isDestW ? "btn-gold" : "") + "' " + (isHereW ? "disabled" : "") +
+              " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + ",0,\"" + esc(w.name) + "\")'>" +
+              esc(w.name) + "(" + w.x + "," + w.y + ") · " + esc(w.spec.split("｜")[0].trim()) +
+              (isHereW ? " [本城]" : (isDestW ? " [赶赴中]" : " ▸")) + "</button>";
+          }).join("");
+
           body.innerHTML =
+            "<div class='card' style='margin-bottom:6px;padding:7px 9px'>" +
+            "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px;margin-bottom:5px'>" +
+            "<span style='font-size:11.5px'><strong class='gold'>五城商路特产路引</strong> <span class='muted'>（仅标原产低价货，不透视异城实时倍率；点击即赶路且不改敛财志向）</span></span>" +
+            (p.autoDest ? ("<button class='btn btn-sm btn-danger' onclick='LS.UI.setAutoDest(null)'>停步 (" + p.autoDest.x + "," + p.autoDest.y + ")</button>") : "") +
+            "</div><div class='btn-grid'>" + hubGuideHtml + "</div></div>" +
             "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px'>" +
             "<span class='muted' style='font-size:11.5px'>运力：<span class='gold'>" + esc(cartM.name) + " (" + usedCap + "/" + maxCap + "担)</span> ｜ 五大商埠物理库存挂钩民户规模与四季消长：买多即涨，卖货入仓即平抑物价。</span>" +
             (usedCap > 0 ? "<button class='btn btn-sm btn-gold' onclick='LS.UI.sellAllCargo()'>一键清空货担入仓</button>" : "") +
@@ -1406,11 +1426,17 @@
         ? ("<div class='blue' style='font-size:11.5px;margin-bottom:4px'>驻地气象：【" + esc(hereFac.name) + "】驻地，在册外门弟子/驻军约 " + (hereFac.basePop || 0) + " 人</div>")
         : "";
 
+      var waypointCardHtml = this.buildWaypointCardHtml(s, p);
+
       this.setHtmlKeepScroll("right-map",
         "<div class='card'>" +
-        "<div class='card-title'><span>(" + p.x + ", " + p.y + ", " + p.z + ") " + esc(t.name) + "</span><span class='tag'>" + zLabel + "</span></div>" +
+        "<div class='card-title'><span>(" + p.x + ", " + p.y + ", " + p.z + ") " + esc(t.name) + "</span>" +
+        "<div style='display:flex;gap:4px;align-items:center'>" +
+        "<button class='btn btn-sm' onclick='LS.UI.promptAddMapNote()' title='将当前坐标记入随身路引手札'>+ 记坐标</button>" +
+        "<span class='tag'>" + zLabel + "</span></div></div>" +
         "<div style='font-size:12px;margin-bottom:4px'>" + esc(LS.World.getZoneTitle(p.x, p.y, p.z)) +
         " ｜ 险峻度 <span class='gold'>" + effDanger + "</span> <span class='muted'>(可达层级 Z:" + zAllowed.min + "~" + zAllowed.max + ")</span></div>" +
+        (p.autoDest ? ("<div class='gold' style='font-size:11.5px;margin-bottom:4px'>定向行旅中：正赶往 (" + p.autoDest.x + "," + p.autoDest.y + "," + p.autoDest.z + ") <button class='btn btn-sm btn-danger' onclick='LS.UI.setAutoDest(null)'>停步</button></div>") : "") +
         facPopLine +
         (dis ? ("<div class='red' style='font-size:11.5px;margin-bottom:4px'>灾情：【" + esc(dis.name) + "】" + esc(dis.desc) + "</div>") : "") +
         "<div class='compass-grid'>" +
@@ -1426,9 +1452,90 @@
         "</div>" +
         "<div class='mini-map'>" + cells.join("") + "</div>" +
         "</div>" +
+        waypointCardHtml +
         localSpecialHtml +
         marketHtml
       );
+    },
+
+    buildWaypointCardHtml: function (s, p) {
+      var pubList = LS.Data.PUBLIC_WAYPOINTS || [];
+      var myNotes = Array.isArray(p.mapNotes) ? p.mapNotes : [];
+      var hasDepleted = myNotes.some(function (n) { return n && n.depleted; });
+      var collapsed = !!this.wayCollapsed;
+      var head =
+        "<div class='card'><div class='card-title'><span>舆图路引 · 行商与勘破手札 (" + (pubList.length + myNotes.length) + ")</span>" +
+        "<div style='display:flex;gap:4px'>" +
+        (hasDepleted ? "<button class='btn btn-sm' onclick='LS.UI.doClearDepletedNotes()'>清枯竭</button>" : "") +
+        "<button class='btn btn-sm' onclick='LS.UI.toggleWaypointCard()'>" + (collapsed ? "展开" : "收起") + "</button></div></div>";
+      if (collapsed) return head + "</div>";
+
+      var pubRows = pubList.map(function (w) {
+        var here = (p.x === w.x && p.y === w.y && p.z === (w.z || 0));
+        var going = (p.autoDest && p.autoDest.x === w.x && p.autoDest.y === w.y && p.autoDest.z === (w.z || 0));
+        return "<div class='way-row'><div><strong class='" + (w.isHub ? "gold" : "") + "'>" + esc(w.name) + "</strong> " +
+          "<span class='muted'>(" + w.x + "," + w.y + (w.z ? ("," + w.z) : "") + ") · " + esc(w.spec) + "</span></div>" +
+          "<button class='btn btn-sm " + (going ? "btn-gold" : "") + "' " + (here || !p.alive ? "disabled" : "") +
+          " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + "," + (w.z || 0) + ",\"" + esc(w.name) + "\")'>" +
+          (here ? "在此" : (going ? "赶赴中" : "前往")) + "</button></div>";
+      }).join("");
+
+      var noteRows = myNotes.length ? myNotes.map(function (mn, idx) {
+        if (!mn) return "";
+        var here = (p.x === mn.x && p.y === mn.y && p.z === mn.z);
+        var stockTag = mn.depleted
+          ? " <span class='tag tag-red'>已枯竭</span>"
+          : (mn.stock !== null && mn.stock !== undefined ? (" <span class='tag tag-green'>余" + mn.stock + "</span>") : "");
+        return "<div class='way-row'><div><span class='" + (mn.depleted ? "muted" : "blue") + "'>" + esc(mn.label) + "</span> " +
+          "<span class='muted'>(" + mn.x + "," + mn.y + "," + mn.z + ")</span>" + stockTag + "</div>" +
+          "<div style='display:flex;gap:3px;flex-shrink:0'>" +
+          "<button class='btn btn-sm' " + (here || !p.alive ? "disabled" : "") +
+          " onclick='LS.UI.navToCoord(" + mn.x + "," + mn.y + "," + mn.z + ",\"" + esc(mn.label) + "\")'>" + (here ? "在此" : "前往") + "</button>" +
+          "<button class='btn btn-sm' onclick='LS.UI.delMapNote(" + idx + ")'>×</button></div></div>";
+      }).join("") : "<div class='muted' style='font-size:11px;padding-top:3px'>（尚未亲手勘破矿墓或随手标点；亲历发现的矿脉古墓与暗渠秘坛将自动归档于此）</div>";
+
+      return head +
+        "<div class='rel-group-head'>天下通衢 · 五城原产商路</div>" + pubRows +
+        "<div class='rel-group-head'>亲历秘境 · 矿墓与随手标点</div>" + noteRows +
+        "</div>";
+    },
+
+    toggleWaypointCard: function () {
+      this.wayCollapsed = !this.wayCollapsed;
+      this.renderMapPane(LS.State.current, LS.State.current.player);
+    },
+
+    navToCoord: function (x, y, z, label) {
+      this.act(function () {
+        var p = LS.State.current.player;
+        if (!p || !p.alive) return;
+        p.autoDest = { x: Number(x) || 0, y: Number(y) || 0, z: Number(z) || 0 };
+        LS.State.addLog("normal", "【路引定向】已设目标赶往 " + (label ? ("【" + label + "】") : "") + "(" + p.autoDest.x + "," + p.autoDest.y + "," + p.autoDest.z + ")，推进时间即可自动前往（保持当前志向不变）。");
+      });
+    },
+
+    promptAddMapNote: function () {
+      var p = LS.State.current.player;
+      if (!p || !p.alive) return;
+      var defTitle = LS.World.getZoneTitle(p.x, p.y, p.z).slice(0, 10);
+      var note = window.prompt("为当前坐标 (" + p.x + "," + p.y + "," + p.z + ") 添加随身手札备注（最多16字）：", defTitle);
+      if (note === null) return;
+      this.act(function () {
+        LS.State.recordMapNote(p, p.x, p.y, p.z, (note || defTitle).trim().slice(0, 16), "custom");
+        LS.State.addLog("normal", "【手札记标】已将坐标 (" + p.x + "," + p.y + "," + p.z + ") 记入舆图路引手札。");
+      });
+    },
+
+    delMapNote: function (idx) {
+      this.act(function () {
+        LS.State.removeMapNote(LS.State.current.player, idx);
+      });
+    },
+
+    doClearDepletedNotes: function () {
+      this.act(function () {
+        LS.State.clearDepletedMapNotes(LS.State.current.player);
+      });
     },
 
     doSurvey: function () {
@@ -1526,10 +1633,8 @@
       this.act(function () {
         var p = LS.State.current.player;
         p.autoDest = { x: x, y: y, z: 0 };
-        p.intent = "wander";
         LS.State.addLog("normal", "【定向行旅】已设目标前往 (" + x + "," + y + ",0) 考察当地产业铺面，开启时钟即可自动前往。");
       });
-      this.renderIntentBar();
     },
     jumpToIndustry: function () {
       var p = LS.State.current.player;
@@ -1589,40 +1694,205 @@
       else this.renderAll(true);
     },
 
-    renderNpcsPane: function (s, p) {
-      var hereNpcs = s.npcs.filter(function (n) {
-        return n.alive && !n.prison && n.x === p.x && n.y === p.y && n.z === p.z;
-      });
-      var aliveTotal = s.npcs.filter(function (n) { return n.alive; }).length;
+    // v2.1.4 异格位置信息迷雾（免费看公开常驻门庭与上次照面地，实时精确坐标需亲友飞鸽或茶肆眼线打听）
+    getFogLocationInfo: function (p, target) {
+      var s = LS.State.current;
+      if (!target) return { text: "不知所踪", exactCoord: null, homeCoord: null };
+      if (!target.alive) return { text: "已故", exactCoord: null, homeCoord: null };
+      if (target.prison) return { text: "洛州州狱在押 (0,0,0)", exactCoord: { x: 0, y: 0, z: 0 }, homeCoord: { x: 0, y: 0, z: 0 } };
+      if (p && target.x === p.x && target.y === p.y && target.z === p.z && !p.prison) {
+        return { text: "同格当面 (" + p.x + "," + p.y + "," + p.z + ")", exactCoord: { x: p.x, y: p.y, z: p.z }, homeCoord: null };
+      }
+      if (p && (target.partyLeaderId === p.id || p.partyLeaderId === target.id)) {
+        return { text: "随队同行 (" + target.x + "," + target.y + "," + target.z + ")", exactCoord: { x: target.x, y: target.y, z: target.z }, homeCoord: null };
+      }
+      var homeStr = "";
+      var homeCoord = null;
+      if (target.estates && target.estates.length > 0 && LS.Industry && LS.Industry.getIndustryById) {
+        var ind = LS.Industry.getIndustryById(target.estates[0]);
+        if (ind) {
+          homeStr = "常驻：" + ind.cityName + "【" + ind.name + "】";
+          homeCoord = { x: ind.x, y: ind.y, z: 0, label: ind.cityName };
+        }
+      }
+      if (!homeStr && target.factionId) {
+        var tf = LS.State.getFaction(target.factionId);
+        if (tf) {
+          var isHiddenFac = (tf.z < 0) && !(p && Array.isArray(p.mapNotes) && p.mapNotes.some(function (mn) { return mn && mn.x === tf.x && mn.y === tf.y && mn.z === tf.z; }));
+          homeStr = isHiddenFac ? ("隶属：【" + tf.name + "】(秘坛)") : ("常驻：【" + tf.name + "】(" + tf.x + "," + tf.y + ")");
+          if (!isHiddenFac) homeCoord = { x: tf.x, y: tf.y, z: tf.z >= 0 ? tf.z : 0, label: tf.name };
+        }
+      }
+      if (!homeStr && target.jobSlotId && LS.Industry && LS.Industry.getIndustryById) {
+        var jInd = LS.Industry.getIndustryById(target.jobSlotId);
+        if (jInd) {
+          homeStr = "坐班：" + jInd.cityName + "【" + jInd.name + "】";
+          homeCoord = { x: jInd.x, y: jInd.y, z: 0, label: jInd.cityName };
+        }
+      }
+      var curTick = (s && s.tick) ? s.tick : 1;
+      var il = (p && p.intelLocs) ? p.intelLocs[target.id] : null;
+      if (il && curTick - (il.tick || 0) <= 15) {
+        var ago = curTick - (il.tick || 0);
+        var agoStr = ago <= 0 ? "今日" : (ago + "日前");
+        return {
+          text: il.via + "(" + agoStr + ")：(" + il.x + "," + il.y + "," + il.z + ")" + (homeStr ? (" ｜ " + homeStr) : ""),
+          exactCoord: { x: il.x, y: il.y, z: il.z, label: target.name + "现身处" },
+          homeCoord: homeCoord
+        };
+      }
+      var rel = (p && p.relLedger) ? p.relLedger[target.id] : null;
+      var lastSeenStr = (rel && Array.isArray(rel.loc)) ? ("曾晤于(" + rel.loc[0] + "," + rel.loc[1] + ")") : "";
+      var combined = [homeStr, lastSeenStr].filter(Boolean).join(" ｜ ");
+      return {
+        text: combined || "江湖游荡·行踪未明",
+        exactCoord: null,
+        homeCoord: homeCoord || ((rel && Array.isArray(rel.loc)) ? { x: rel.loc[0], y: rel.loc[1], z: rel.loc[2] || 0, label: "上次照面地" } : null)
+      };
+    },
 
-      var rows = hereNpcs.length ? hereNpcs.map(function (n) {
+    setNpcFilter: function (flt) {
+      this.npcFilter = flt || "here";
+      this.renderNpcsPane(LS.State.current, LS.State.current.player);
+    },
+
+    onNpcSearchInput: function (val) {
+      this.npcQuery = String(val || "");
+      var listEl = document.getElementById("npc-list-body");
+      if (listEl && LS.State.current && LS.State.current.player) {
+        listEl.innerHTML = this.buildNpcRowsHtml(LS.State.current, LS.State.current.player);
+      }
+    },
+
+    clearNpcSearch: function () {
+      this.npcQuery = "";
+      this.renderNpcsPane(LS.State.current, LS.State.current.player);
+    },
+
+    buildNpcRowsHtml: function (s, p) {
+      var self = this;
+      var q = String(this.npcQuery || "").trim().toLowerCase();
+      var flt = this.npcFilter || "here";
+      var pool;
+
+      if (q) {
+        pool = s.npcs.filter(function (n) {
+          if (!n || (!n.alive && !p.relLedger[n.id])) return false;
+          var fac = n.factionId ? LS.State.getFaction(n.factionId) : null;
+          var shopStr = (n.estates || []).map(function (eid) {
+            var ind = LS.Industry && LS.Industry.getIndustryById ? LS.Industry.getIndustryById(eid) : null;
+            return ind ? (ind.cityName + ind.name) : "";
+          }).join("");
+          var hay = [n.name, n.secularName || "", n.rank || "", n.roleTag || "", n.outsideSect || "", fac ? fac.name : "", shopStr].join("|").toLowerCase();
+          return hay.indexOf(q) !== -1;
+        });
+      } else if (flt === "here") {
+        pool = s.npcs.filter(function (n) {
+          return n.alive && !n.prison && n.x === p.x && n.y === p.y && n.z === p.z;
+        });
+      } else if (flt === "kin") {
+        pool = s.npcs.filter(function (n) {
+          var r = p.relLedger[n.id];
+          if (!r) return false;
+          return /义亲|结义|伴侣|师徒|亲子|义子|义父|生父|生母/.test(r.title || "") || (r.favor || 0) >= 60 || (r.grace || 0) >= 12;
+        });
+      } else if (flt === "known") {
+        pool = s.npcs.filter(function (n) {
+          var r = p.relLedger[n.id];
+          return n.alive && r && ((r.favor || 0) >= 12 || (r.grace || 0) > 0 || !!r.title);
+        });
+      } else if (flt === "enemy") {
+        pool = s.npcs.filter(function (n) {
+          var r1 = p.relLedger[n.id];
+          var r2 = n.relLedger && n.relLedger[p.id];
+          return n.alive && ((r1 && (r1.hatred || 0) >= 15) || (r2 && (r2.hatred || 0) >= 20) || (r1 && /仇|叛/.test(r1.title || "")));
+        });
+      } else {
+        pool = s.npcs.filter(function (n) {
+          if (!n.alive) return false;
+          return n.rankLv >= 3 || (n.estates && n.estates.length > 0) ||
+            n.roleTag === "坐堂名医" || n.roleTag === "铸兵名匠" || n.roleTag === "隐世术士" || n.roleTag === "四方行商";
+        });
+      }
+
+      if (!pool.length) {
+        if (q) return "<div class='muted'>未在洛州名册中搜到匹配「" + esc(this.npcQuery) + "」的人物（支持搜姓名、俗名、门派、名医/名匠/行商/铺面）。</div>";
+        if (flt === "here") return "<div class='muted'>此坐标层级四下无人，可移动至五大商埠、官道驿站或切换上方分类/搜索全州众生。</div>";
+        return "<div class='muted'>该分类下暂无记录人物。</div>";
+      }
+
+      var showList = pool.slice(0, 48);
+      return showList.map(function (n) {
         var fac = LS.State.getFaction(n.factionId);
         var rel = p.relLedger[n.id];
+        var theirRel = n.relLedger && n.relLedger[p.id];
+        var sameHere = n.alive && !n.prison && !p.prison && n.x === p.x && n.y === p.y && n.z === p.z;
         var isMedSeer = n.roleTag === "坐堂名医" || n.roleTag === "隐世术士" || n.roleTag === "江湖术医";
         var sign = isMedSeer
           ? "<span class='tag tag-green'>挂牌医卜</span>"
           : (n.roleTag ? ("<span class='tag'>" + esc(n.roleTag) + "</span>") : "");
         if (n.estates && n.estates.length > 0) sign += "<span class='tag tag-gold'>东家</span>";
-        if (n.cangue || (n.cangueDays || 0) > 0) sign += "<span class='tag tag-red'>戴枷示众</span>";
+        if (n.prison) sign += "<span class='tag tag-red'>州狱在押</span>";
+        else if (n.cangue || (n.cangueDays || 0) > 0) sign += "<span class='tag tag-red'>戴枷示众</span>";
         var relBadge = "";
         if (rel) {
           if (rel.title) relBadge += "<span class='tag tag-gold'>" + esc(rel.title) + "</span>";
-          if (rel.hatred >= 40) relBadge += "<span class='tag tag-red'>仇" + rel.hatred + "</span>";
+          if (rel.hatred >= 30) relBadge += "<span class='tag tag-red'>仇" + rel.hatred + "</span>";
           else if (rel.favor !== 0) relBadge += "<span class='tag tag-blue'>好感" + rel.favor + "</span>";
+        } else if (theirRel && (theirRel.hatred || 0) >= 30) {
+          relBadge += "<span class='tag tag-red'>敌视" + theirRel.hatred + "</span>";
         }
         var isKid = LS.State.isChild(n);
+        var fog = self.getFogLocationInfo(p, n);
+        var secHint = (n.secularName && n.secularName !== n.name) ? ("·俗名" + esc(n.secularName)) : "";
         return "<div class='npc-row'>" +
-          "<div><div><strong>" + esc(n.name) + "</strong> <span class='muted'>(" + esc(n.gender || "男") + "·" + n.age + "岁·" + esc(n.stance) + ")</span> " + sign + relBadge + "</div>" +
-          "<div class='muted' style='font-size:11px'>" + esc(fac ? (fac.name + "·" + n.rank) : n.rank) + " ｜ 预估战力 " + LS.Combat.calcPower(n) + "</div></div>" +
+          "<div><div><strong>" + esc(n.name) + "</strong> <span class='muted'>(" + esc(n.gender || "男") + "·" + n.age + "岁·" + esc(n.stance) + secHint + ")</span> " + sign + relBadge + "</div>" +
+          "<div class='muted' style='font-size:11px'>" + esc(fac ? (fac.name + "·" + n.rank) : n.rank) + " ｜ 战力 " + LS.Combat.calcPower(n) +
+          (!sameHere ? (" ｜ " + esc(fog.text)) : "") +
+          (rel && rel.note ? (" ｜ <span class='gold'>" + esc(rel.note) + "</span>") : "") + "</div></div>" +
           "<div style='display:flex;gap:4px;flex-shrink:0'>" +
-          (!isKid ? ("<button class='btn btn-sm' onclick='LS.UI.quickSpar(\"" + n.id + "\")' " + (!p.alive ? "disabled" : "") + ">切磋</button>") : "") +
-          "<button class='btn btn-sm btn-gold' onclick='LS.UI.openNpcModal(\"" + n.id + "\")'>交互</button>" +
+          (sameHere && !isKid ? ("<button class='btn btn-sm' onclick='LS.UI.quickSpar(\"" + n.id + "\")' " + (!p.alive ? "disabled" : "") + ">切磋</button>") : "") +
+          "<button class='btn btn-sm btn-gold' onclick='LS.UI.openNpcModal(\"" + n.id + "\")'>" + (sameHere ? "交互" : "名刺") + "</button>" +
           "</div></div>";
-      }).join("") : "<div class='muted'>此坐标层级四下无人，可移动至五大商埠、官道驿站或各大势力驻地寻访众生。</div>";
+      }).join("") + (pool.length > 48 ? ("<div class='muted' style='font-size:11px;padding-top:4px'>共匹配 " + pool.length + " 人，可输入更具体关键字精确筛选。</div>") : "");
+    },
+
+    renderNpcsPane: function (s, p) {
+      var hereCnt = s.npcs.filter(function (n) {
+        return n.alive && !n.prison && n.x === p.x && n.y === p.y && n.z === p.z;
+      }).length;
+      var aliveTotal = s.npcs.filter(function (n) { return n.alive; }).length;
+      var flt = this.npcFilter || "here";
+      var hasQ = !!String(this.npcQuery || "").trim();
+
+      var activeEl = document.activeElement;
+      if (activeEl && activeEl.id === "inp-npc-search") {
+        var listOnly = document.getElementById("npc-list-body");
+        if (listOnly) {
+          listOnly.innerHTML = this.buildNpcRowsHtml(s, p);
+          return;
+        }
+      }
+
+      var chipsHtml = [
+        { id: "here", label: "同格在场(" + hereCnt + ")" },
+        { id: "kin", label: "至交名分" },
+        { id: "known", label: "熟人故旧" },
+        { id: "enemy", label: "仇怨宿敌" },
+        { id: "notable", label: "天下名宿" }
+      ].map(function (c) {
+        var act = !hasQ && flt === c.id;
+        return "<button class='chip " + (act ? "active" : "") + "' onclick='LS.UI.setNpcFilter(\"" + c.id + "\")'>" + esc(c.label) + "</button>";
+      }).join("");
 
       this.setHtmlKeepScroll("right-npcs",
-        "<div class='card'><div class='card-title'><span>同坐标活人 (" + hereNpcs.length + ")</span><span class='muted'>天下具名 " + aliveTotal + "</span></div>" +
-        rows + "</div>"
+        "<div class='card'><div class='card-title'><span>洛州众生名册</span><span class='muted'>天下在世 " + aliveTotal + " 人</span></div>" +
+        "<div class='search-bar'>" +
+        "<input id='inp-npc-search' class='search-inp' type='text' value='" + esc(this.npcQuery || "") + "' placeholder='搜全州姓名/俗名/门派/名医/名匠/东家...' oninput='LS.UI.onNpcSearchInput(this.value)' />" +
+        (hasQ ? "<button class='btn btn-sm' onclick='LS.UI.clearNpcSearch()'>清除</button>" : "") +
+        "</div>" +
+        "<div class='filter-chips'>" + chipsHtml + "</div>" +
+        "<div id='npc-list-body'>" + this.buildNpcRowsHtml(s, p) + "</div></div>"
       );
     },
 
@@ -1640,31 +1910,32 @@
       var topCard = "";
       if (myFac) {
         var isLeader = myFac.leaderId === p.id;
-        var canClaimCourt = isLeader && (myFac.power >= 260 || p.troops >= 15 || LS.State.getTotalWen(p) >= 150000) && p.rank !== "开国皇帝";
+        var canClaimCourt = isLeader && p.rank !== "开国皇帝";
         var quota = LS.State.getDutyQuota(p);
+        var myCap = LS.World.calcFactionPowerCap ? LS.World.calcFactionPowerCap(myFac) : 600;
         topCard =
           "<div class='card' style='border-color:var(--gold)'>" +
           "<div class='card-title'><span>当前归属：【" + esc(myFac.name) + "】</span><span class='tag tag-gold'>" + esc(p.rank) + "</span></div>" +
           "<div class='muted' style='font-size:11.5px'>体统：" + (myFac.line === "court" ? "州郡官府(发铜钱军饷)" : (myFac.isHQ ? "本州总坛(九~一品)" : "外州分舵(常驻九~四品)")) +
           " ｜ 公库：" + LS.State.fmtWen(LS.State.getFactionTotalWen(myFac)) +
-          " ｜ 本月当差：" + (p.monthDutyDays || 0) + "/" + quota + "日 ｜ 门派贡献：" + (p.contrib || 0) + "</div>" +
+          " ｜ 兵威：" + myFac.power + "/" + myCap +
+          " ｜ " + (quota > 0 ? ("本月当差：" + (p.monthDutyDays || 0) + "/" + quota + "日") : "高层免应卯") +
+          " ｜ 贡献：" + (p.contrib || 0) + "</div>" +
           "<div class='btn-grid'>" +
           (!isLeader ? "<button class='btn btn-sm' onclick='LS.UI.doPromote()'>申请叙功晋升</button>" : "") +
           "<button class='btn btn-sm btn-gold' onclick='LS.UI.openVaultModal()'>藏经阁兑九品秘籍</button>" +
           "<button class='btn btn-sm' onclick='LS.UI.doExchangeContrib()'>账房支盘缠 (10贡献→120文)</button>" +
           "<button class='btn btn-sm' onclick='LS.UI.doRecruitBasePop()'>校阅外门提拔良才</button>" +
           (!isLeader ? ("<button class='btn btn-sm btn-danger' onclick='LS.UI.doChallengeFac(\"" + myFac.id + "\")'>挑战掌权之位</button>") : "") +
-          (canClaimCourt ? "<button class='btn btn-sm' onclick='LS.UI.openFoundModal(true)'>据点宣称 · 改制立号</button>" : "") +
+          (canClaimCourt ? "<button class='btn btn-sm' onclick='LS.UI.openFoundModal(true)'>筑坛称帝 · 改制建号 (320两)</button>" : "") +
           "</div></div>";
       } else {
-        var canGather = p.alive && (LS.State.getTotalWen(p) >= 50000 && (p.fame >= 25 || p.troops >= 5 || LS.Combat.calcPower(p) >= 80));
+        var fReq = LS.World.checkFoundingRequirements ? LS.World.checkFoundingRequirements(p, false) : { ok: false };
         topCard =
           "<div class='card'>" +
-          "<div class='card-title'><span>布衣散人 · 去留无拘</span></div>" +
-          "<div class='muted' style='font-size:11.5px'>未入宗门庙堂，四海皆可栖身。可于市井山林百业自适，亦可寻访各方驻地投效。</div>" +
-          (canGather
-            ? "<div class='btn-grid'><button class='btn btn-sm' onclick='LS.UI.openFoundModal(false)'>在此坐标聚众立号...</button></div>"
-            : "") +
+          "<div class='card-title'><span>布衣散人 · 去留无拘</span>" + (fReq.ok ? "<span class='tag tag-gold'>已臻开宗之境</span>" : "") + "</div>" +
+          "<div class='muted' style='font-size:11.5px'>未入宗门庙堂，四海皆可栖身。可于市井山林百业自适，亦可寻访各方驻地投效；若臻一代宗师之境可开山立派。</div>" +
+          (p.alive ? ("<div class='btn-grid'><button class='btn btn-sm " + (fReq.ok ? "btn-gold" : "") + "' onclick='LS.UI.openFoundModal(false)'>" + (fReq.ok ? "在此坐标开山立派 (130两)" : "查看宗师开山立派条件 (130两)") + "</button></div>") : "") +
           "</div>";
       }
 
@@ -1689,7 +1960,7 @@
           "<div class='card-title'><span>" + esc(f.name) + "</span>" +
           "<span class='tag " + (f.line === "court" ? "tag-gold" : "tag-blue") + "'>" + esc(f.tag) + "</span></div>" +
           "<div style='font-size:11.5px'>掌权者：" + esc(leader ? leader.name : "空缺") + " ｜ 驻地 (" + f.x + "," + f.y + "," + f.z + ") · 常驻具名 " + hqCount + " 人</div>" +
-          "<div class='muted' style='font-size:11.5px'>公库 " + LS.State.fmtWen(LS.State.getFactionTotalWen(f)) + " ｜ 战力 " + f.power + " ｜ 外门/丁口 " + (f.basePop || 0) + "</div>" +
+          "<div class='muted' style='font-size:11.5px'>公库 " + LS.State.fmtWen(LS.State.getFactionTotalWen(f)) + " ｜ 兵威 " + f.power + "/" + (LS.World.calcFactionPowerCap ? LS.World.calcFactionPowerCap(f) : f.power) + " ｜ 外门/丁口 " + (f.basePop || 0) + "</div>" +
           (hostiles.length ? ("<div class='red' style='font-size:11px'>敌对：" + esc(hostiles.join("、")) + "</div>") : "") +
           (btns ? ("<div class='btn-grid'>" + btns + "</div>") : "") +
           "</div>";
@@ -1724,19 +1995,53 @@
           "</div></div>";
       }).join("") : "<div class='muted'>乱世尚无人立冢，待前人殒命后此处将载录孤冢与《本纪》。</div>";
 
-      var relIds = Object.keys(p.relLedger);
-      var relHtml = relIds.length ? relIds.slice(0, 25).map(function (rid) {
+      var self = this;
+      var relIds = Object.keys(p.relLedger || {});
+      var relRankScore = function (rid) {
+        var r = p.relLedger[rid] || {};
+        var isKin = /义亲|结义|伴侣|师徒|亲子|义子|义父|生父|生母/.test(r.title || "");
+        var isFeud = (r.hatred || 0) >= 35 || /仇|叛/.test(r.title || "");
+        if (isKin) return 4000 + (r.favor || 0) + (r.grace || 0);
+        if ((r.favor || 0) >= 60 || (r.grace || 0) >= 12) return 3000 + (r.favor || 0) + (r.grace || 0);
+        if (isFeud) return 2000 + (r.hatred || 0);
+        if ((r.favor || 0) >= 15 || !!r.title) return 1000 + (r.favor || 0);
+        return (r.favor || 0) + (r.hatred || 0);
+      };
+      relIds.sort(function (a, b) { return relRankScore(b) - relRankScore(a); });
+
+      var renderRelRow = function (rid) {
         var r = p.relLedger[rid];
         var target = LS.State.findActor(rid);
-        var aliveStr = target ? (target.alive ? (target.prison ? "洛州州狱在押" : ("在(" + target.x + "," + target.y + "," + target.z + ")")) : "已故") : "";
+        var fog = self.getFogLocationInfo(p, target);
+        var stale = target && target.alive && !r.title && (r.grace || 0) < 10 && (s.tick - (r.lastTick || s.tick) > 60);
         return "<div class='list-row'>" +
-          "<div><strong>" + esc(r.name) + "</strong> " + (r.title ? ("<span class='tag tag-gold'>" + esc(r.title) + "</span>") : "") +
-          " <span class='muted' style='font-size:11px'>" + aliveStr + "</span>" +
+          "<div><strong>" + esc(r.name) + "</strong> " +
+          (r.title ? ("<span class='tag tag-gold'>" + esc(r.title) + "</span>") : "") +
+          (stale ? "<span class='tag'>久疏走动</span>" : "") +
+          " <span class='muted' style='font-size:11px'>" + esc(fog.text) + "</span>" +
+          (r.note ? ("<div class='gold' style='font-size:11px'>结缘：" + esc(r.note) + " <span class='muted'>(交集" + (r.met || 1) + "回)</span></div>") : "") +
           "<div style='font-size:11px'>好感<span class='green'>" + r.favor + "</span> ｜ 仇恨<span class='red'>" + r.hatred +
           "</span> ｜ 畏惧<span class='purple'>" + r.fear + "</span> ｜ 恩情<span class='gold'>" + r.grace + "</span></div></div>" +
-          (target ? ("<button class='btn btn-sm' onclick='LS.UI.openNpcModal(\"" + rid + "\")'>详情</button>") : "") +
+          (target ? ("<button class='btn btn-sm' onclick='LS.UI.openNpcModal(\"" + rid + "\")'>名刺</button>") : "") +
           "</div>";
-      }).join("") : "<div class='muted'>尚未与江湖具名人物结下因果。</div>";
+      };
+
+      var gBonds = [], gFeuds = [], gFriends = [], gPassers = [];
+      relIds.forEach(function (rid) {
+        var r = p.relLedger[rid];
+        if (!r) return;
+        if (/义亲|结义|伴侣|师徒|亲子|义子|义父|生父|生母/.test(r.title || "") || (r.favor || 0) >= 60 || (r.grace || 0) >= 12) gBonds.push(rid);
+        else if ((r.hatred || 0) >= 20 || /仇|叛/.test(r.title || "")) gFeuds.push(rid);
+        else if ((r.favor || 0) >= 15 || (r.grace || 0) > 0 || !!r.title) gFriends.push(rid);
+        else gPassers.push(rid);
+      });
+
+      var relSections = [];
+      if (gBonds.length) relSections.push("<div class='rel-group-head'>至亲名分与大恩莫逆 (" + gBonds.length + ")</div>" + gBonds.map(renderRelRow).join(""));
+      if (gFeuds.length) relSections.push("<div class='rel-group-head'>宿怨恩仇 (" + gFeuds.length + ")</div>" + gFeuds.map(renderRelRow).join(""));
+      if (gFriends.length) relSections.push("<div class='rel-group-head'>江湖熟人故旧 (" + gFriends.length + ")</div>" + gFriends.map(renderRelRow).join(""));
+      if (gPassers.length) relSections.push("<div class='rel-group-head'>萍水过客 (" + gPassers.length + " · 久不照面将随心性淡忘)</div>" + gPassers.slice(0, 20).map(renderRelRow).join("") + (gPassers.length > 20 ? ("<div class='muted' style='font-size:11px'>另有 " + (gPassers.length - 20) + " 名点头过客（可在【众生】搜索全名册）</div>") : ""));
+      var relHtml = relSections.length ? relSections.join("") : "<div class='muted'>尚未与江湖具名人物结下因果。</div>";
 
       var lifeHtml = p.lifeLedger.length ? p.lifeLedger.slice(0, 30).map(function (e) {
         return "<div style='padding:4px 0;border-bottom:1px dashed var(--border);font-size:11.5px'>" +

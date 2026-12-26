@@ -55,6 +55,7 @@
             pLead.factionId = null;
             pLead.rankLv = -1;
             pLead.rank = "随行弃徒";
+            if (oldFac.id === "sect_shaolin" && LS.State.returnMonkToSecular) LS.State.returnMonkToSecular(pLead, false);
             if (oldFac.line === "court") pLead.bounty = Math.min(200, (pLead.bounty || 0) + 6);
             if (LS.State.deriveOccupationId) pLead.occupationId = LS.State.deriveOccupationId(pLead);
             LS.State.adjustRel(expelled, pLead, { favor: 22, grace: 28 });
@@ -80,6 +81,7 @@
               m.factionId = null;
               m.rankLv = -1;
               m.rank = "随行幼辈";
+              if (oldFac.id === "sect_shaolin" && LS.State.returnMonkToSecular) LS.State.returnMonkToSecular(m, false);
               if (LS.State.deriveOccupationId) m.occupationId = LS.State.deriveOccupationId(m);
             } else {
               LS.State.leaveParty(m);
@@ -100,6 +102,7 @@
             m.factionId = null;
             m.rankLv = -1;
             m.rank = "随行弃徒";
+            if (oldFac.id === "sect_shaolin" && LS.State.returnMonkToSecular) LS.State.returnMonkToSecular(m, false);
             if (oldFac.line === "court") m.bounty = Math.min(200, (m.bounty || 0) + 6);
             if (LS.State.deriveOccupationId) m.occupationId = LS.State.deriveOccupationId(m);
             LS.State.adjustRel(expelled, m, { favor: 24, grace: 28 });
@@ -131,6 +134,7 @@
           actor.factionId = null;
           actor.rankLv = -1;
           actor.rank = "被黜叛徒";
+          if (fac.id === "sect_shaolin" && LS.State.returnMonkToSecular) LS.State.returnMonkToSecular(actor, false);
           if (fac.line === "court") {
             actor.bounty = Math.min(200, (actor.bounty || 0) + 25);
           }
@@ -174,6 +178,7 @@
         actor.factionId = null;
         actor.rankLv = -1;
         actor.rank = "被逐弃徒";
+        if (fac.id === "sect_shaolin" && LS.State.returnMonkToSecular) LS.State.returnMonkToSecular(actor, false);
         // v2.1.3_1 严格遵守属地管辖：仅官府革除叛吏才签发朝廷海捕文书，江湖门派家法绝不越权发官府悬赏
         if (fac.line === "court") {
           actor.bounty = Math.min(200, (actor.bounty || 0) + (sev >= 3 ? 16 : 8));
@@ -199,14 +204,33 @@
     },
 
     // =========================================================================
-    // 月度双轨结算
+    // 月度双轨结算（v2.1.4 大五认脸念旧记忆新陈代谢 + 高层免打卡与底层和平销籍还俗）
     // =========================================================================
+    areActorsDailyCoPresent: function (a, b) {
+      if (!a || !b || !a.alive || !b.alive || a.id === b.id || a.prison || b.prison) return false;
+      if (a.partyLeaderId === b.id || b.partyLeaderId === a.id || (a.partyLeaderId && a.partyLeaderId === b.partyLeaderId)) {
+        return true;
+      }
+      if (a.factionId && a.factionId === b.factionId) {
+        var f = LS.State.getFaction(a.factionId);
+        if (f && a.x === f.x && a.y === f.y && b.x === f.x && b.y === f.y) return true;
+      }
+      if (a.x === b.x && a.y === b.y && a.z === 0 && b.z === 0) {
+        if (a.jobSlotId && (a.jobSlotId === b.jobSlotId || (Array.isArray(b.estates) && b.estates.indexOf(a.jobSlotId) !== -1))) return true;
+        if (b.jobSlotId && Array.isArray(a.estates) && a.estates.indexOf(b.jobSlotId) !== -1) return true;
+      }
+      return false;
+    },
+
     runMonthlyEconomy: function () {
+      var self = this;
       var s = LS.State.current;
       var allActors = [s.player].concat(s.npcs);
 
       var facCounts = {};
+      var actorMap = {};
       allActors.forEach(function (a) {
+        if (a && a.id) actorMap[a.id] = a;
         if (a && a.alive && a.factionId) {
           facCounts[a.factionId] = (facCounts[a.factionId] || 0) + 1;
         }
@@ -216,19 +240,60 @@
         if (!a || !a.alive) return;
         if (a.socialCd && typeof a.socialCd === "object") {
           Object.keys(a.socialCd).forEach(function (ck) {
+            if (ck.indexOf("day_") === 0) { delete a.socialCd[ck]; return; }
             if (s.tick - (a.socialCd[ck] || 0) > 45) delete a.socialCd[ck];
           });
         }
         if (a.relLedger) {
           var aProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(a) : { emoMult: 1.0 };
           var hatDecay = Math.max(2, Math.round(5 / Math.max(0.65, aProf.emoMult)));
+          var ah = a.hidden || {};
+          var nostalgia = 0.45 * (ah.social !== undefined ? ah.social : 50) +
+            0.35 * (ah.kindness !== undefined ? ah.kindness : 50) +
+            0.20 * (ah.sensitivity !== undefined ? ah.sensitivity : 45);
+          var freshDays = Math.round(36 + 0.58 * nostalgia);
+          var favDrop = LS.State.clamp(Math.round(4.2 - nostalgia * 0.028), 1, 4);
+
           Object.keys(a.relLedger).forEach(function (rid) {
             var rl = a.relLedger[rid];
-            if (!rl || (rl.hatred || 0) <= 0) return;
-            var permanentFeud = rl.title && /血仇|杀父|血辱|叛徒|贪墨死仇/.test(rl.title);
-            if (!permanentFeud) {
+            if (!rl) return;
+            var permanentFeud = rl.title && /血仇|杀父|血辱|叛徒|贪墨死仇|监斩/.test(rl.title);
+            if ((rl.hatred || 0) > 0 && !permanentFeud) {
               rl.hatred = Math.max(0, rl.hatred - hatDecay);
               if (rl.title === "死仇" && rl.hatred < 30) rl.title = "";
+            }
+
+            var peerRef = actorMap[rid];
+            if (peerRef && peerRef.alive && self.areActorsDailyCoPresent(a, peerRef)) {
+              rl.lastTick = s.tick;
+              return;
+            }
+            var sinceMet = s.tick - (rl.lastTick || 1);
+            if (sinceMet > freshDays) {
+              var hasTitle = !!rl.title;
+              var hasGrace = (rl.grace || 0) >= 10;
+              if (!hasTitle && !hasGrace) {
+                var curF = rl.favor || 0;
+                if (curF >= 60) {
+                  rl.favor = Math.max(60, curF - 1);
+                } else if (curF > 0) {
+                  var metCnt = rl.met || 1;
+                  var keepFloor = 0;
+                  if ((metCnt >= 2 || curF >= 15) && nostalgia >= 48) {
+                    keepFloor = LS.State.clamp(Math.round(10 + (nostalgia - 48) * 0.24 + Math.min(4, metCnt)), 12, 22);
+                  }
+                  if (curF > keepFloor) {
+                    rl.favor = Math.max(keepFloor, curF - favDrop);
+                  } else if (keepFloor === 0) {
+                    rl.favor = Math.max(0, curF - favDrop);
+                  }
+                } else if (curF < 0 && (rl.hatred || 0) === 0) {
+                  rl.favor = Math.min(0, curF + favDrop);
+                }
+              }
+              if (!permanentFeud && (rl.hatred || 0) < 35 && (rl.fear || 0) > 0 && (!rl.title || !/死仇|欺门恶霸/.test(rl.title))) {
+                rl.fear = Math.max(0, rl.fear - 2);
+              }
             }
           });
         }
@@ -253,6 +318,26 @@
           a.consecutiveNoDutyMonths = 0;
         }
 
+        // v2.1.4 考勤去叛徒化：Lv1 连旷 >=3 月仅微扣闲置贡献；Lv0 底层外门连旷 >=5 月且低贡献按散漫倾向和平销籍还俗（不记黑册不结仇）
+        if (a.factionId && a.rankLv === 1 && (a.consecutiveNoDutyMonths || 0) >= 3) {
+          a.contrib = Math.max(0, (a.contrib || 0) - 15);
+        } else if (!a.isPlayer && a.factionId && a.rankLv === 0 && (a.consecutiveNoDutyMonths || 0) >= 5 &&
+                   (a.contrib || 0) < 40 && !a.partyLeaderId) {
+          var lv0Prof = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(a) : { chaosBias: 1 };
+          if (Math.random() < LS.State.clamp(0.28 * lv0Prof.chaosBias, 0.05, 0.50)) {
+            var leftF = LS.State.getFaction(a.factionId);
+            var wasSl = leftF && leftF.id === "sect_shaolin";
+            a.factionId = null;
+            a.rankLv = -1;
+            a.rank = "散人";
+            a.consecutiveNoDutyMonths = 0;
+            if (wasSl && LS.State.returnMonkToSecular) LS.State.returnMonkToSecular(a, false);
+            if (LS.State.deriveOccupationId) a.occupationId = LS.State.deriveOccupationId(a);
+            LS.State.recordLife(a, "久在尘世游历无心门中杂役，自行向【" + (leftF ? leftF.name : "原派") + "】挂单销籍复归布衣", null, false);
+            if (s.auditStats) s.auditStats.peacefulLeftSect = (s.auditStats.peacefulLeftSect || 0) + 1;
+          }
+        }
+
         if (!a.isPlayer && a.factionId && a.rankLv >= 0) {
           var auditFac = LS.State.getFaction(a.factionId);
           if (auditFac && auditFac.line === "court" && auditFac.leaderId === a.id && (a.bounty || 0) > 0) {
@@ -268,7 +353,6 @@
             var hasTattooM = Array.isArray(a.tattoos) && a.tattoos.indexOf("黥面罪徒") !== -1;
             var wantedM = (a.bounty || 0) >= 12 || (auditFac.line === "court" && (a.bounty || 0) >= 3);
             var recordM = (a.arrestCount || 0) >= 1 && (auditFac.line === "court" || (a.infamy || 0) >= 22);
-            var awolM = (a.consecutiveNoDutyMonths || 0) >= 2;
             var highKarma = (a.hidden && (a.hidden.karma || 0) >= 85);
             var mProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(a) : { kindness: 50, discipline: 50 };
             var darkHeart = (mProf.kindness <= 28 && mProf.discipline <= 32);
@@ -295,10 +379,6 @@
               purgeProb = 0.72;
               purgeReason = "曾犯实罪锁拿入狱，案底败坏门风";
               purgeSev = 2;
-            } else if (awolM) {
-              purgeProb = 0.58;
-              purgeReason = "连月旷差擅离职守";
-              purgeSev = 2;
             } else if (darkHeart && ((a.infamy || 0) >= 26 || (a.hidden && (a.hidden.karma || 0) >= 32))) {
               purgeProb = 0.35;
               purgeReason = "心性乖戾屡犯门规";
@@ -306,7 +386,7 @@
             }
             if (purgeProb > 0) {
               var corruptCover = (auditFac.line === "court" && LS.World.isCorruptGovernor && LS.World.isCorruptGovernor() &&
-                !awolM && LS.State.getTotalWen(a) >= 4500 && Math.random() < 0.25);
+                LS.State.getTotalWen(a) >= 4500 && Math.random() < 0.25);
               if (corruptCover) {
                 LS.State.payWen(a, 3200, true);
                 if (fLead && fLead.alive) LS.State.addWen(fLead, 3200);
@@ -484,6 +564,31 @@
       LS.State.addLog("world", "【总坛巡察】【" + fac.name + "】迎来外州总坛巡察长老【" + ins.name + "】下州视察半月（15日），分舵核心弟子可趁机求教三品以上真传！");
     },
 
+    // v2.1.4 势力常备兵威承载软上限（挂钩总坛/分舵规格、编户民户、外门丁口与公库财力）
+    calcFactionPowerCap: function (fac) {
+      if (!fac) return 300;
+      var s = LS.State.current;
+      var namedCnt = 0;
+      if (s) {
+        if (s.player && s.player.alive && s.player.factionId === fac.id) namedCnt++;
+        for (var i = 0; i < (s.npcs || []).length; i++) {
+          var n = s.npcs[i];
+          if (n && n.alive && n.factionId === fac.id && !n.isInspector) namedCnt++;
+        }
+      }
+      var basePop = fac.basePop || 150;
+      var wealth = fac.wealth || 0;
+      if (fac.line === "court") {
+        var cNd = this.getSparseNode ? this.getSparseNode(fac.x, fac.y, 0, false) : null;
+        var localH = (cNd && cNd.households !== undefined) ? cNd.households : 1000;
+        return LS.State.clamp(Math.round(210 + localH * 0.34 + basePop * 0.22 + Math.min(160, wealth * 0.04)), 320, 860);
+      }
+      if (fac.isHQ) {
+        return LS.State.clamp(Math.round(150 + basePop * 0.58 + namedCnt * 4.5 + Math.min(150, wealth * 0.045)), 200, 760);
+      }
+      return LS.State.clamp(Math.round(120 + basePop * 0.55 + namedCnt * 4.0 + Math.min(90, wealth * 0.035)), 180, 420);
+    },
+
     evolveFactionsMonthly: function () {
       var self = this;
       var s = LS.State.current;
@@ -598,6 +703,12 @@
         }
         fac.monthlyFlowWen = 0;
 
+        var pCap = this.calcFactionPowerCap(fac);
+        if (fac.power > pCap) {
+          var retire = Math.max(2, Math.round((fac.power - pCap) * 0.16));
+          fac.power = Math.max(pCap, fac.power - retire);
+        }
+
         var upkeepWen = Math.round(fac.power * (fac.line === "court" ? 45 : 28));
         var netWen = inflowWen - upkeepWen;
         var curPoolWen = LS.State.getFactionTotalWen(fac);
@@ -615,7 +726,7 @@
         } else {
           LS.State.addFactionWen(fac, netWen);
           fac.unpaidMonths = 0;
-          if (fac.wealth > 3200 && fac.power < 420) {
+          if (fac.wealth > 3200 && fac.power < Math.min(420, pCap - 12)) {
             LS.State.addFactionWen(fac, -120000);
             fac.power += 10;
             fac.basePop = Math.min(1800, (fac.basePop || 200) + LS.State.randInt(10, 28));
@@ -726,6 +837,9 @@
         var oldFac = LS.State.getFaction(actor.factionId);
         actor.factionId = null;
         if (oldFac) {
+          if (oldFac.id === "sect_shaolin" && LS.State.returnMonkToSecular) {
+            LS.State.returnMonkToSecular(actor, false);
+          }
           if (!Array.isArray(actor.expelledFactions)) actor.expelledFactions = [];
           if (actor.expelledFactions.indexOf(oldFac.id) === -1) actor.expelledFactions.push(oldFac.id);
           oldFac.diplomacy[fac.id] = "敌对";
@@ -760,6 +874,9 @@
       actor.merit = 0;
       actor.contrib = 0;
       actor.monthDutyDays = 0;
+      if (fac.id === "sect_shaolin" && LS.State.ordainShaolinMonk) {
+        LS.State.ordainShaolinMonk(actor, null, false);
+      }
       if (!actor.isPlayer && fac.id === "sect_shaolin" && LS.State.isShaolinWeaponForbidden &&
           LS.State.isShaolinWeaponForbidden(actor, actor.weaponId)) {
         LS.State.equipMatchingStarterWeapon(actor, 1);
@@ -885,7 +1002,13 @@
         }
         actor.outsideSect = "";
         if (/游侠$/.test(actor.roleTag || "")) actor.roleTag = "";
+        if (actor.factionId === "sect_shaolin" && fac.id !== "sect_shaolin" && LS.State.returnMonkToSecular) {
+          LS.State.returnMonkToSecular(actor, false);
+        }
         actor.factionId = fac.id;
+        if (fac.id === "sect_shaolin" && LS.State.ordainShaolinMonk) {
+          LS.State.ordainShaolinMonk(actor, null, false);
+        }
         var topLv = fac.isHQ ? 5 : (fac.maxRankLv || 3);
         var demoteLv = Math.max(1, topLv - 2);
         if (leader.alive) {
@@ -915,6 +1038,7 @@
           actor.factionId = null;
           actor.rankLv = -1;
           actor.rank = "叛逃弃徒";
+          if (fac.id === "sect_shaolin" && LS.State.returnMonkToSecular) LS.State.returnMonkToSecular(actor, false);
           if (fac.line === "court") {
             actor.bounty = Math.min(200, (actor.bounty || 0) + 15);
           }
@@ -928,47 +1052,149 @@
       }
     },
 
+    // v2.1.4 宗师级开山立派与筑坛称帝五大硬门槛校验（玩家与 NPC 100% 同权）
+    checkFoundingRequirements: function (actor, asEmperor) {
+      var s = LS.State.current;
+      var reasons = [];
+      var needWen = asEmperor ? 320000 : 130000;
+      if (!s || !actor || !actor.alive) return { ok: false, reasons: ["角色未在世"], needWen: needWen };
+      var curFac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
+      var isLeader = !!(curFac && curFac.leaderId === actor.id);
+      var pwr = LS.Combat ? LS.Combat.calcPower(actor) : 0;
+      var totalW = LS.State.getTotalWen(actor);
+
+      if (asEmperor) {
+        if (!isLeader) reasons.push("须先执掌一方势力魁首");
+        if (pwr < 210) reasons.push("个人战力≥210(当前" + pwr + ")");
+        var tyLv = (actor.skills && actor.skills.tongyu) ? actor.skills.tongyu.lv : 0;
+        if (tyLv < 70) reasons.push("统御≥70(当前" + tyLv + ")");
+        if (!curFac || curFac.power < 450) reasons.push("麾下兵威≥450");
+        if (!curFac || (curFac.prestige || 0) < 260) reasons.push("势力威望≥260");
+        if (totalW < needWen) reasons.push("国库资粮≥320两");
+        return { ok: reasons.length === 0, reasons: reasons, needWen: needWen };
+      }
+
+      if (actor.factionId && !isLeader) reasons.push("须为无派自由之身");
+      if (!isLeader) {
+        if (actor.z < 0) reasons.push("须在地表或山巅(Z≥0)选址");
+        var cellOccupied = (s.factions || []).some(function (f) { return f.x === actor.x && f.y === actor.y; });
+        if (cellOccupied) reasons.push("此坐标已有现存势力驻地");
+        var customCnt = (s.factions || []).filter(function (f) { return /^player_fac_|^custom_fac_/.test(f.id); }).length;
+        if (customCnt >= 2 || (s.factions || []).length >= 9) reasons.push("洛州新兴自立山门已达格局上限");
+        var tHere = this.getTerrainAt ? this.getTerrainAt(actor.x, actor.y, actor.z) : null;
+        if (tHere && tHere.hasMarket && (actor.bounty || 0) >= 3) reasons.push("身背官府海捕不可在商埠立旗");
+      }
+      if (pwr < 175) reasons.push("宗师战力≥175(当前" + pwr + ")");
+      var maxSkLv = 0;
+      LS.Data.MARTIAL_ALL_SKILLS.forEach(function (sid) {
+        var lv = (actor.skills && actor.skills[sid]) ? actor.skills[sid].lv : 0;
+        if (lv > maxSkLv) maxSkLv = lv;
+      });
+      if (maxSkLv < 110) reasons.push("最高武学造诣≥110级(当前" + maxSkLv + ")");
+      var hasUpperManual = Object.keys(actor.bookProgress || {}).some(function (bid) {
+        var bm = LS.Data.getManualMeta(bid);
+        return bm && bm.grade <= 4 && LS.State.getBookPct(actor, bid) >= 60;
+      });
+      if (!hasUpperManual) reasons.push("须参悟至少1门四品以上绝学达60%");
+      if (Math.max(actor.fame || 0, actor.infamy || 0) < 100) reasons.push("声望或凶名≥100");
+      var adultMates = LS.State.getPartyMembers(actor, false).filter(function (m) { return !LS.State.isChild(m); }).length;
+      var hasLocalEstate = Array.isArray(actor.estates) && actor.estates.some(function (eid) {
+        var ind = LS.Industry && LS.Industry.getIndustryById ? LS.Industry.getIndustryById(eid) : null;
+        return ind && ind.x === actor.x && ind.y === actor.y;
+      });
+      if (adultMates < 1 && (actor.troops || 0) < 8 && !hasLocalEstate) {
+        reasons.push("需成年追随同道≥1人、部曲≥8人或当地恒产");
+      }
+      if (totalW < needWen) reasons.push("开山基业银≥130两");
+      return { ok: reasons.length === 0, reasons: reasons, needWen: needWen };
+    },
+
+    generateFoundedFactionName: function (actor, asEmperor) {
+      var rawBaseName = (actor.name && actor.name.charAt(0) !== "释")
+        ? actor.name
+        : (actor.secularName && actor.secularName.charAt(0) !== "释" ? actor.secularName : "");
+      var surname = rawBaseName ? rawBaseName.charAt(0) : "";
+      var lm = LS.Data.LANDMARKS && LS.Data.LANDMARKS[actor.x + "," + actor.y];
+      var geoPrefix = lm ? lm.name.slice(0, 2) : (actor.z > 0 ? "云峰" : (actor.y >= 3 ? "朔北" : (actor.y <= -3 ? "南津" : "河洛")));
+      if (asEmperor) {
+        return ((surname && Math.random() < 0.5 ? ("大" + surname) : geoPrefix) + "朝").slice(0, 8);
+      }
+      var bestC = LS.Combat.getBestCombatSkill(actor);
+      var styleMap = {
+        jianfa: "剑宗", daofa: "刀门", changbing: "枪会", zhongbing: "霸武堂",
+        quanzhang: "武馆", zhizhua: "玄指门", tuijiao: "神行堂", anqi: "影堂", gongnu: "神射营"
+      };
+      var suffix = styleMap[bestC.id] || "武院";
+      if (surname && Math.random() < 0.45) {
+        return (surname + "氏山庄").slice(0, 8);
+      }
+      return (geoPrefix + suffix).slice(0, 8);
+    },
+
     foundOrClaimEmpire: function (actor, customName, asEmperor) {
       var s = LS.State.current;
       if (!actor || !actor.alive) return false;
-      var needWen = asEmperor ? 150000 : 50000;
-      if (!LS.State.payWen(actor, needWen, true)) {
-        if (actor.isPlayer) LS.State.addLog("normal", "钱粮不足（需 " + LS.State.fmtWen(needWen) + "），难以聚众立旗。");
-        return false;
+      var fac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
+      var isLeader = !!(fac && fac.leaderId === actor.id);
+
+      if (!(isLeader && !asEmperor && customName)) {
+        var req = this.checkFoundingRequirements(actor, !!asEmperor);
+        if (!req.ok) {
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", "【立旗未果】尚缺开山建号之资望：" + req.reasons.join("；") + "。");
+          }
+          return false;
+        }
+        if (!LS.State.payWen(actor, req.needWen, true)) {
+          if (actor.isPlayer) LS.State.addLog("normal", "钱粮不足（需 " + LS.State.fmtWen(req.needWen) + "），难以聚众立旗。");
+          return false;
+        }
       }
 
+      if (actor.name && actor.name.charAt(0) === "释" && actor.factionId !== "sect_shaolin" && LS.State.returnMonkToSecular) {
+        LS.State.returnMonkToSecular(actor, false);
+      }
       if (actor.jobSlotId && LS.Industry && LS.Industry.resignStaff) {
         LS.Industry.resignStaff(actor, true);
       }
       actor.outsideSect = "";
       if (/游侠$/.test(actor.roleTag || "")) actor.roleTag = "";
 
-      var fac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
-      var isLeader = fac && fac.leaderId === actor.id;
-
       if (!isLeader) {
-        var fName = (customName || (actor.name.charAt(0) + (asEmperor ? "朝" : "氏山庄"))).slice(0, 8);
+        var fName = (customName || this.generateFoundedFactionName(actor, !!asEmperor)).slice(0, 8);
         var line = asEmperor ? "court" : "jianghu";
+        var bestC = LS.Combat.getBestCombatSkill(actor);
+        var dip = {};
+        (s.factions || []).forEach(function (ofac) {
+          dip[ofac.id] = "中立";
+          if (ofac.diplomacy) ofac.diplomacy["custom_fac_" + s.tick] = "中立";
+        });
         fac = {
-          id: "player_fac_" + s.tick,
+          id: "custom_fac_" + s.tick,
           name: fName,
           line: line,
           tag: asEmperor ? "自立皇朝" : "自立宗门",
           isHQ: true,
           maxRankLv: 5,
-          righteous: false,
-          coreSkills: [LS.Combat.getBestCombatSkill(actor).id, "neigong"],
+          maleOnly: false,
+          righteous: (actor.hidden && actor.hidden.kindness >= 52 && (actor.infamy || 0) < 35),
+          coreSkills: [bestC.id, "neigong"],
+          inspectMonth: 0,
           x: actor.x,
           y: actor.y,
           z: actor.z,
-          wealth: Math.round(needWen / 100),
+          wealth: 65,
           treasuryWen: 500,
-          power: 110 + actor.troops * 4 + Math.round(LS.Combat.calcPower(actor) * 0.8),
-          prestige: actor.fame + (asEmperor ? 120 : 50),
-          basePop: 60 + actor.troops * 6,
+          power: Math.min(260, 130 + (actor.troops || 0) * 4 + Math.round(LS.Combat.calcPower(actor) * 0.45)),
+          prestige: Math.max(80, (actor.fame || 0) + (asEmperor ? 120 : 50)),
+          basePop: 80 + (actor.troops || 0) * 6,
+          desc: "由一代宗师【" + actor.name + "】于洛州开山立柜之新兴门庭。",
           leaderId: actor.id,
-          diplomacy: {},
-          unpaidMonths: 0
+          diplomacy: dip,
+          unpaidMonths: 0,
+          taxRateMult: 1.0,
+          inspectorNpcId: null,
+          monthlyFlowWen: 0
         };
         s.factions.push(fac);
         actor.factionId = fac.id;
@@ -991,6 +1217,7 @@
             hostileNames.push(other.name);
           }
         });
+        if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
         LS.State.recordLife(actor, "于 (" + actor.x + "," + actor.y + "," + actor.z + ") 登基称帝，建国号【" + fac.name + "】", { explore: 8, discipline: -4 }, true);
         LS.State.addLog(
           "important",
@@ -1000,8 +1227,12 @@
       } else {
         actor.rankLv = 5;
         actor.rank = LS.Data.RANKS[fac.line][5].title;
+        if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
         LS.State.recordLife(actor, "于 (" + actor.x + "," + actor.y + "," + actor.z + ") 开山立柜，创建【" + fac.name + "】", { social: 6 }, true);
-        LS.State.addLog("important", "【开宗立派】你在 (" + actor.x + "," + actor.y + "," + actor.z + ") 自立旗号创建【" + fac.name + "】，自任「" + actor.rank + "」！");
+        LS.State.pushRumor(actor.x + "," + actor.y, "【开宗立派】一代宗师【" + actor.name + "】豪掷百两于 (" + actor.x + "," + actor.y + ") 开山立柜创建【" + fac.name + "】，震动河洛武林！", "sect");
+        if (actor.isPlayer) {
+          LS.State.addLog("important", "【开宗立派】你在 (" + actor.x + "," + actor.y + "," + actor.z + ") 自立旗号创建【" + fac.name + "】，自任「" + actor.rank + "」！");
+        }
       }
       return true;
     }

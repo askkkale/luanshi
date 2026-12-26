@@ -152,6 +152,11 @@
           { opt: 0, w: 18 * prof.chaosBias * prof.emoMult },
           { opt: 1, w: 18 * prof.orderBias }
         ];
+      } else if (urg.type === "kin_jailed") {
+        pool = [
+          { opt: 0, w: 24 * prof.goodBias * prof.socBias },
+          { opt: 1, w: 14 * (1.8 - prof.goodBias * 0.6) * (severeHurt ? 1.8 : 1.0) }
+        ];
       } else if (urg.type === "scheme_detected") {
         pool = [
           { opt: 0, w: 20 * (0.5 * prof.orderBias + 0.5 * prof.evilBias) * prof.emoMult },
@@ -165,24 +170,31 @@
       return 0;
     },
 
-    // 校验 T0 当面事件结算时的物理现场有效性（防隔空爆头、防狱中仇家跨墙砍人）
+    // 校验当面事件（含当面结义/招揽）结算时的物理现场有效性（防隔空爆头、防人已走远仍隔空烧黄纸结拜）
     validateUrgentScene: function (player, urg, target) {
-      if (!urg || !urg.isT0) return { valid: true };
+      if (!urg) return { valid: true };
+      var isFaceBondOffer = (urg.type === "sworn_offer" || urg.type === "faction_invite");
+      if (!urg.isT0 && !isFaceBondOffer) return { valid: true };
       if (player.prison) {
-        return { valid: false, msg: "你已被收押入州狱，此前的城外纠葛暂告错开。" };
+        return { valid: false, msg: "你已被收押入州狱，此前的城外纠葛与邀约暂告错开。" };
       }
       var needTargetSameCell = (urg.type === "nemesis_hunt" || urg.type === "npc_extort" ||
         urg.type === "auction_ambush" || urg.type === "scheme_detected" ||
-        urg.type === "orphan_truth" || urg.type === "npc_peddle");
+        urg.type === "orphan_truth" || urg.type === "npc_peddle" || isFaceBondOffer);
       if (needTargetSameCell) {
         if (!target || !target.alive) {
-          return { valid: false, msg: "【时过境迁】对方已不在人世，这场当面对峙随之烟消云散。" };
+          return { valid: false, msg: "【时过境迁】对方已不在人世，先前的会面随之烟消云散。" };
         }
         if (target.prison) {
-          return { valid: false, msg: "【仇家落网】【" + target.name + "】已被锁入洛州州狱，眼下无从向你发难。" };
+          return { valid: false, msg: "【世事无常】【" + target.name + "】已被锁入洛州州狱，眼下无从会面。" };
         }
         if (target.x !== player.x || target.y !== player.y || target.z !== player.z) {
-          return { valid: false, msg: "【错身避开】你与【" + target.name + "】已不在同一地界，先前的截堵不攻自解。" };
+          return {
+            valid: false,
+            msg: isFaceBondOffer
+              ? ("【错身而过】【" + target.name + "】已动身离开此地（不再同格），先前的当面邀约暂且作罢，待他日江湖重逢再议。")
+              : ("【错身避开】你与【" + target.name + "】已不在同一地界，先前的截堵不攻自解。")
+          };
         }
         return { valid: true };
       }
@@ -266,7 +278,10 @@
             nd.resource = { id: potMap.id, name: potMap.name, item: potMap.item, skill: potMap.skill, stock: mapStock };
           }
           if (nd.resource && nd.resource.stock > 0) {
-            LS.State.addLog("important", prefix + "你花费 " + LS.State.fmtWen(mapCost) + " 自老山客手中买下羊皮残图，按图核实 (" + rx + "," + ry + "," + rz + ") 确藏有【" + nd.resource.name + "】（余量 " + nd.resource.stock + "）！");
+            if (LS.State.recordMapNote) {
+              LS.State.recordMapNote(p, rx, ry, rz, nd.resource.name + "(残图)", "resource", { stock: nd.resource.stock, depleted: false });
+            }
+            LS.State.addLog("important", prefix + "你花费 " + LS.State.fmtWen(mapCost) + " 自老山客手中买下羊皮残图，按图核实 (" + rx + "," + ry + "," + rz + ") 确藏有【" + nd.resource.name + "】（余量 " + nd.resource.stock + "，已记入舆图手札）！");
           } else {
             LS.State.addLog("normal", prefix + "你花 " + LS.State.fmtWen(mapCost) + " 买下残图核对山川，却发现 (" + rx + "," + ry + "," + rz + ") 处秘藏早已被前人捷足先登掘空了！");
           }
@@ -275,10 +290,11 @@
         }
       } else if (urg.type === "sworn_offer") {
         if (optIdx === 0 && target && target.alive) {
-          LS.State.adjustRel(p, target, { favor: 25, grace: 15 }, "义亲");
-          LS.State.adjustRel(target, p, { favor: 25, grace: 15 }, "义亲");
+          LS.State.adjustRel(p, target, { favor: 25, grace: 15 }, "义亲", { note: "撮土为香生死结义", heavyNote: true });
+          LS.State.adjustRel(target, p, { favor: 25, grace: 15 }, "义亲", { note: "撮土为香生死结义", heavyNote: true });
           LS.State.recordLife(p, "与【" + target.name + "】斩鸡头烧黄纸结为异姓生死义亲", { social: 6, kindness: 4 }, true);
-          LS.State.addLog("important", prefix + "你与【" + target.name + "】撮土为香义结金兰，今后乱世守望相助！");
+          LS.State.recordLife(target, "与【" + p.name + "】斩鸡头烧黄纸结为异姓生死义亲", { social: 4, kindness: 3 }, true);
+          LS.State.addLog("important", prefix + "你与【" + target.name + "】当面撮土为香义结金兰，今后乱世守望相助！");
         } else {
           LS.State.addLog("normal", prefix + "你淡然推辞了结拜之议。");
         }
@@ -492,6 +508,18 @@
             ? "你将贪官与恶牢头死死记入血仇账本，准备破狱钻入 (0,0,-1) 暗渠鬼市寻回【" + (urg.itemName || "爱物") + "】！"
             : "你强压胸中怒火，决意先脱困出狱再赴鬼市与州衙算总账。")
         );
+      } else if (urg.type === "kin_jailed") {
+        if (optIdx === 0 && target && target.alive && target.prison) {
+          if (p.x === 0 && p.y === 0 && p.z === 0) {
+            LS.State.addLog("important", prefix + "你现已在洛州孤城，可直接在右栏【洛州州狱】卡片或【众生】档案中代缴赎银保释或拔刀劫牢救出【" + target.name + "】！");
+            if (!isAuto && LS.UI && LS.UI.openPrisonModal) setTimeout(function () { LS.UI.openPrisonModal(); }, 30);
+          } else {
+            p.autoDest = { x: 0, y: 0, z: 0 };
+            LS.State.addLog("important", prefix + "情义重于泰山！你已设定目标赶赴 (0,0,0) 洛州孤城州狱，准备营救【" + target.name + "】！");
+          }
+        } else {
+          LS.State.addLog("normal", prefix + "你权衡自身处境险恶，暂未贸然前往洛州州狱涉险。");
+        }
       } else if (urg.type === "scheme_detected" && target && target.alive) {
         target.schemingTargetId = null;
         target.schemingUntilTick = 0;
@@ -509,12 +537,27 @@
     tickUrgentExpirations: function () {
       var s = LS.State.current;
       if (!s || !s.urgentBox.length) return;
+      var p = s.player;
       for (var i = s.urgentBox.length - 1; i >= 0; i--) {
         var u = s.urgentBox[i];
-        // 出狱后自动销毁尚未点击的狱内急报
-        if (u.type === "player_jailed" && s.player && !s.player.prison) {
+        if (u.type === "player_jailed" && p && !p.prison) {
           s.urgentBox.splice(i, 1);
           continue;
+        }
+        if (u.type === "kin_jailed" && u.npcId) {
+          var kn = LS.State.findActor(u.npcId);
+          if (!kn || !kn.alive || !kn.prison) {
+            s.urgentBox.splice(i, 1);
+            continue;
+          }
+        }
+        // 当面结义/招揽若对方或主角已离开同格，自动销单不再留死信
+        if ((u.type === "sworn_offer" || u.type === "faction_invite") && u.npcId && p) {
+          var fn = LS.State.findActor(u.npcId);
+          if (!fn || !fn.alive || fn.prison || p.prison || fn.x !== p.x || fn.y !== p.y || fn.z !== p.z) {
+            s.urgentBox.splice(i, 1);
+            continue;
+          }
         }
         if (s.tick >= u.expireTick) {
           var autoOpt = this.pickAutoOptionByPersonality(s.player, u);
@@ -1133,7 +1176,7 @@
             pool.push({ act: "tea_poison", target: target, w: tpW, cat: "scheme" });
           }
 
-          if (validPeers.length >= 2) {
+          if (validPeers.length >= 2 && (hatred >= 15 || sectRival || peerColleague)) {
             var disSkM = self.curve(actor.skills.koucai.lv * 0.70 + actor.attrs.int * 0.30, 0.18, 1.65, false);
             var colleagueGossipM = (peerColleague && hatred < 35) ? 1.75 : 1.0;
             var disW = 5.2 * Math.max(revDrive, rivDrive) * (hasPaved ? 2.8 : 0.85) * prof.evilBias * prof.socBias * colleagueGossipM *
@@ -1142,7 +1185,8 @@
             pool.push({ act: "discord", target: target, w: disW, cat: "scheme" });
           }
 
-          if (myTotalWen >= 22000) {
+          if (myTotalWen >= 22000 && (hatred >= 38 || sectRival) &&
+              (!LS.Events.Economy || !LS.Events.Economy.getAssassinChannel || LS.Events.Economy.getAssassinChannel(actor, target).ok)) {
             var orthodoxElderDamp = (isRighteousMember && (actor.rankLv || 0) >= 3 && hatred < 80)
               ? (actor.factionId === "sect_shaolin" ? 0.14 : 0.26)
               : (isRighteousMember ? 0.55 : 1.0);
@@ -1191,7 +1235,7 @@
           LS.Data.BODY_PARTS.forEach(function (bp) {
             target.wounds[bp.id].ext = Math.max(0, target.wounds[bp.id].ext - 6);
           });
-          LS.State.adjustRel(target, actor, { grace: 10, favor: 8 });
+          LS.State.adjustRel(target, actor, { grace: 10, favor: 8 }, null, { note: "带伤蒙其赠药包扎", heavyNote: true });
           if (target.isPlayer) {
             LS.State.addLog("important", "【故友赠药】【" + actor.name + "】见你带伤在身，慨然解囊赠药替你包扎外伤。");
           } else if (actor.isPlayer) {
@@ -1201,7 +1245,7 @@
           var giftW = Math.min(200, Math.round(LS.State.getWen(actor) * 0.2));
           if (giftW > 0 && LS.State.payWen(actor, giftW, false)) {
             LS.State.addWen(target, giftW);
-            LS.State.adjustRel(target, actor, { grace: 10, favor: 10 });
+            LS.State.adjustRel(target, actor, { grace: 10, favor: 10 }, null, { note: "落魄蒙其解囊接济", heavyNote: true });
             if (target.isPlayer) {
               LS.State.addLog("important", "【雪中送炭】【" + actor.name + "】见你囊中羞涩，顺手接济了 " + LS.State.fmtWen(giftW) + " 盘缠。");
             } else if (actor.isPlayer) {
@@ -1506,24 +1550,32 @@
       if (actor.isPlayer && !actor.factionId && other.factionId && other.rankLv >= 3 && actor.fame >= 15 && Math.random() < 0.22) {
         var fac = LS.State.getFaction(other.factionId);
         if (fac && (!fac.righteous || ((actor.bounty || 0) < 3 && (actor.infamy || 0) < 45))) {
+          if (LS.State.current) other.busyTick = LS.State.current.tick;
           this.pushUrgent({
             type: "faction_invite",
             factionId: fac.id,
             npcId: other.id,
-            title: "【" + fac.name + "】" + other.rank + "【" + other.name + "】招揽入幕",
-            desc: "【" + other.name + "】赏识你的身手声名，邀你加入【" + fac.name + "】（" + fac.tag + "），奉上 2 两安家银。",
+            title: "【" + fac.name + "】" + other.rank + "【" + other.name + "】当面招揽入幕",
+            desc: "你正在此地与【" + other.name + "】同处，对方赏识你的身手声名，当面邀你加入【" + fac.name + "】（" + fac.tag + "），并奉上 2 两安家银。",
             options: ["欣然拜入麾下", "婉言谢绝"]
           });
           return true;
         }
       }
 
-      if (actor.isPlayer && myRel.favor >= 45 && !myRel.title && Math.random() < 0.25) {
+      var theirRelToMe = LS.State.getRel(other, actor.id, actor.name);
+      if (actor.isPlayer && !LS.State.isChild(actor) && !LS.State.isChild(other) &&
+          myRel.favor >= 55 && (theirRelToMe.favor || 0) >= 55 &&
+          (myRel.hatred || 0) < 10 && (theirRelToMe.hatred || 0) < 10 &&
+          !myRel.title && !theirRelToMe.title &&
+          (((myRel.grace || 0) + (theirRelToMe.grace || 0)) >= 10 || (myRel.met || 0) >= 4) &&
+          Math.random() < 0.24) {
+        if (LS.State.current) other.busyTick = LS.State.current.tick;
         this.pushUrgent({
           type: "sworn_offer",
           npcId: other.id,
-          title: "【" + other.name + "】邀你义结金兰",
-          desc: "你与【" + other.name + "】（" + other.stance + "）意气相投，对方提议结为异姓生死义亲。",
+          title: "【" + other.name + "】当面邀你义结金兰",
+          desc: "你与同处的【" + other.name + "】历经数番深交意气相投，对方当面拱手提议撮土为香，结为异姓生死义亲。",
           options: ["撮土为香结拜", "婉拒名分"]
         });
         return true;

@@ -355,11 +355,12 @@
       var res = LS.State.addBookExp(student, targetMeta, expAdd, capPct);
 
       if (freeReason === "至交倾囊" || freeReason === "血脉喂招") {
-        LS.State.adjustRel(student, master, { grace: 6 });
+        LS.State.adjustRel(student, master, { grace: 6, favor: 5 }, null, { note: "蒙其倾囊指点武学破障", heavyNote: true });
         if (!student.teachCd) student.teachCd = {};
         student.teachCd[master.id] = s.tick + 6;
       } else if (freeReason === "同门传功") {
         master.contrib = (master.contrib || 0) + 6;
+        LS.State.adjustRel(student, master, { favor: 4, grace: 3 }, null, { note: "同门传功授业之谊" });
       }
 
       if (student.isPlayer) {
@@ -621,11 +622,13 @@
       LS.State.gainSkill(actor, "koucai", 1);
       if (chk.ok) {
         var fAdd = 8 + Math.max(0, Math.round(affinityBonus * 0.6));
-        LS.State.adjustRel(target, actor, { favor: fAdd, hatred: -4 });
-        LS.State.adjustRel(actor, target, { favor: Math.max(5, fAdd - 2) });
+        LS.State.adjustRel(target, actor, { favor: fAdd, hatred: -4 }, null, { casual: true, note: "茶肆拼桌纵谈风闻" });
+        LS.State.adjustRel(actor, target, { favor: Math.max(5, fAdd - 2) }, null, { casual: true, note: "茶肆拼桌纵谈风闻" });
         if (actor.isPlayer || target.isPlayer) {
           var peer = actor.isPlayer ? target : actor;
-          LS.State.addLog("normal", "【茶肆相交】你与【" + peer.name + "】（" + peer.stance + "·" + peer.rank + "）把酒纵谈江湖风闻，相谈甚欢（好感提升）。", chk.tag);
+          var rNow = LS.State.getRel(peer, actor.isPlayer ? actor.id : target.id);
+          var capHint = (rNow.favor || 0) >= 28 ? "（茶肆泛交已达点头熟人上限）" : "（好感提升）";
+          LS.State.addLog("normal", "【茶肆相交】你与【" + peer.name + "】（" + peer.stance + "·" + peer.rank + "）把酒纵谈江湖风闻，相谈甚欢" + capHint + "。", chk.tag);
         }
         return true;
       }
@@ -645,8 +648,8 @@
       var chk = LS.Events.rollCheck(actor, val, diff, "化解前嫌");
       if (chk.ok) {
         var drop = LS.State.randInt(18, 30);
-        LS.State.adjustRel(actor, target, { hatred: -drop, favor: 10 });
-        LS.State.adjustRel(target, actor, { hatred: -drop, favor: 10 });
+        LS.State.adjustRel(actor, target, { hatred: -drop, favor: 10 }, null, { note: "把盏冰释前嫌" });
+        LS.State.adjustRel(target, actor, { hatred: -drop, favor: 10 }, null, { note: "把盏冰释前嫌" });
         LS.State.recordLife(actor, "与【" + target.name + "】把盏冰释前嫌，化干戈为玉帛", { kindness: 2, sensitivity: -1 }, false);
         if (actor.isPlayer || target.isPlayer) {
           var peer = actor.isPlayer ? target : actor;
@@ -664,8 +667,8 @@
       var tSk = target.skills && target.skills[best.id] ? target.skills[best.id].lv : 0;
       if (best.lv < tSk + 12) return false;
       LS.State.gainSkillExp(target, best.id, LS.State.randInt(18, 36));
-      LS.State.adjustRel(target, actor, { favor: 12, grace: 12 });
-      LS.State.adjustRel(actor, target, { favor: 8 });
+      LS.State.adjustRel(target, actor, { favor: 12, grace: 12 }, null, { note: "蒙其热心点拨武学", heavyNote: true });
+      LS.State.adjustRel(actor, target, { favor: 8 }, null, { note: "顺手点拨后进武艺" });
       if (actor.isPlayer) {
         LS.State.addLog("normal", "【指点后进】你顺手点拨【" + target.name + "】几招「" + best.name + "」要诀，对方受益匪浅、深感提携之恩。");
       } else if (target.isPlayer) {
@@ -680,8 +683,8 @@
       var rAT = LS.State.getRel(actor, target.id, target.name);
       var rTA = LS.State.getRel(target, actor.id, actor.name);
       if (rAT.title || rTA.title) return false;
-      LS.State.adjustRel(actor, target, { favor: 22, grace: 15 }, "义亲");
-      LS.State.adjustRel(target, actor, { favor: 22, grace: 15 }, "义亲");
+      LS.State.adjustRel(actor, target, { favor: 22, grace: 15 }, "义亲", { note: "撮土为香生死结义", heavyNote: true });
+      LS.State.adjustRel(target, actor, { favor: 22, grace: 15 }, "义亲", { note: "撮土为香生死结义", heavyNote: true });
       LS.State.recordLife(actor, "与【" + target.name + "】意气相投，撮土为香结为生死义亲", { kindness: 2, social: 3 }, true);
       LS.State.recordLife(target, "与【" + actor.name + "】意气相投，撮土为香结为生死义亲", { kindness: 2, social: 3 }, true);
       if (s.auditStats) s.auditStats.npcSworn = (s.auditStats.npcSworn || 0) + 1;
@@ -711,8 +714,8 @@
       };
       if (hasLivingSpouse(actor) || hasLivingSpouse(target)) return false;
 
-      LS.State.adjustRel(actor, target, { favor: 26, grace: 12 }, "伴侣");
-      LS.State.adjustRel(target, actor, { favor: 26, grace: 12 }, "伴侣");
+      LS.State.adjustRel(actor, target, { favor: 26, grace: 12 }, "伴侣", { note: "倾心相许白首伴侣", heavyNote: true });
+      LS.State.adjustRel(target, actor, { favor: 26, grace: 12 }, "伴侣", { note: "倾心相许白首伴侣", heavyNote: true });
       LS.State.recordLife(actor, "与【" + target.name + "】两情相悦，定下白首之约结为伴侣", { kindness: 3, sensitivity: -3, social: 2 }, true);
       LS.State.recordLife(target, "与【" + actor.name + "】两情相悦，定下白首之约结为伴侣", { kindness: 3, sensitivity: -3, social: 2 }, true);
       if (s.auditStats) s.auditStats.npcRomance = (s.auditStats.npcRomance || 0) + 1;
@@ -795,9 +798,10 @@
       var chk = LS.Events.rollCheck(actor, Math.round(score), 46, "招揽入幕");
       if (chk.ok && fac) {
         LS.World.joinFaction(target, fac.id);
-        fac.power += 6;
+        var pCapR = (LS.World && LS.World.calcFactionPowerCap) ? LS.World.calcFactionPowerCap(fac) : 600;
+        if (fac.power < pCapR) fac.power = Math.min(pCapR, fac.power + 4);
         actor.merit += 15;
-        LS.State.adjustRel(target, actor, { favor: 12, grace: 8 }, "引荐同门");
+        LS.State.adjustRel(target, actor, { favor: 12, grace: 8 }, "引荐同门", { note: "蒙其引荐拜入山门", heavyNote: true });
         LS.State.addLog("important", "【招揽贤才】【" + target.name + "】感佩你的诚意，欣然投效【" + fac.name + "】（你获引荐功劳 +15）！", chk.tag);
         return true;
       } else {
@@ -806,42 +810,137 @@
       }
     },
 
+    // v2.1.4 买凶三渠道校验（1. 洛州暗渠鬼市直雇；2. 同格有界青/血吼/凶徒愿接私活；3. 五大商埠茶肆暗桩转递）
+    findLocalWillingHitman: function (actor, target) {
+      var s = LS.State.current;
+      if (!s || !actor || !target) return null;
+      var cands = (s.npcs || []).filter(function (n) {
+        if (!n || !n.alive || n.prison || n.cangue || (n.cangueDays || 0) > 0 || LS.State.isChild(n)) return false;
+        if (n.id === actor.id || n.id === target.id) return false;
+        if (n.partyLeaderId === actor.id || actor.partyLeaderId === n.id || n.partyLeaderId === target.id || target.partyLeaderId === n.id) return false;
+        if (n.x !== actor.x || n.y !== actor.y || n.z !== actor.z) return false;
+        var isUnderworldMember = (n.factionId === "sect_jieqing" || n.factionId === "sect_xuehou");
+        var isRuthlessMerc = (n.hidden && (n.hidden.kindness || 50) <= 28 && (n.hidden.karma || 0) >= 28 && LS.Combat.calcPower(n) >= 75);
+        if (!isUnderworldMember && !isRuthlessMerc) return false;
+        var rToT = LS.State.getRel(n, target.id, target.name);
+        if ((rToT.favor || 0) >= 45 || /义亲|结义|伴侣|师徒|亲子|义子|义父|同门/.test(rToT.title || "")) return false;
+        if (target.factionId && n.factionId === target.factionId) return false;
+        return true;
+      });
+      if (!cands.length) return null;
+      cands.sort(function (a, b) { return LS.Combat.calcPower(b) - LS.Combat.calcPower(a); });
+      return cands[0];
+    },
+
+    getAssassinChannel: function (actor, target) {
+      if (!actor || !target || !target.alive) {
+        return { ok: false, mode: "", cost: 15000, hitman: null, label: "", reason: "目标已不在人世。" };
+      }
+      if (actor.x === 0 && actor.y === 0 && actor.z === -1) {
+        return { ok: true, mode: "canal", cost: 15000, hitman: null, label: "暗渠鬼市直雇界青死士 (15两)", reason: "" };
+      }
+      var localMerc = this.findLocalWillingHitman(actor, target);
+      if (localMerc) {
+        return {
+          ok: true,
+          mode: "local_hitman",
+          cost: 15000,
+          hitman: localMerc,
+          label: "密雇在场狠人【" + localMerc.name + "】接私活 (15两)",
+          reason: ""
+        };
+      }
+      var t = LS.World && LS.World.getTerrainAt ? LS.World.getTerrainAt(actor.x, actor.y, actor.z) : null;
+      if (t && t.hasMarket && actor.z === 0) {
+        return { ok: true, mode: "teahouse_broker", cost: 15000, hitman: null, label: "商埠茶肆暗桩转递血酬 (15两)", reason: "" };
+      }
+      return {
+        ok: false,
+        mode: "",
+        cost: 15000,
+        hitman: null,
+        label: "",
+        reason: "此处荒僻无买凶门路（须赴 (0,0,-1) 洛州暗渠鬼市、五大商埠茶肆暗桩，或同格有界青/血吼凶徒在场接活）！"
+      };
+    },
+
     hireAssassin: function (actor, target) {
-      var cost = 15000;
-      if (!target || !target.alive) return false;
-      if (!LS.State.payWen(actor, cost, true)) {
-        LS.State.addLog("normal", "暗市血酬不足（买凶需 " + LS.State.fmtWen(cost) + "）。");
+      var s = LS.State.current;
+      if (!actor || !target || !target.alive) return false;
+      if (!actor.isPlayer) {
+        var rCheck = LS.State.getRel(actor, target.id, target.name);
+        var sameSectSlot = false;
+        if (actor.factionId && actor.factionId === target.factionId && actor.rankLv >= 1 && target.rankLv === actor.rankLv + 1) {
+          var af = LS.State.getFaction(actor.factionId);
+          if (af && LS.World && LS.World.getRankSlotInfo) {
+            sameSectSlot = LS.World.getRankSlotInfo(af, target.rankLv).holders.length >= LS.World.getRankSlotInfo(af, target.rankLv).cap;
+          }
+        }
+        if ((rCheck.hatred || 0) < 35 && !sameSectSlot) {
+          if (s && s.auditStats) s.auditStats.unmotivatedAssassins = (s.auditStats.unmotivatedAssassins || 0) + 1;
+          return false;
+        }
+      }
+      var ch = this.getAssassinChannel(actor, target);
+      if (!ch.ok) {
+        if (actor.isPlayer) LS.State.addLog("normal", "【买凶无门】" + ch.reason);
         return false;
       }
-      var jqAss = LS.State.getFaction("sect_jieqing");
-      if (jqAss) {
-        var cutAss = Math.round(cost * 0.35);
-        jqAss.monthlyFlowWen = (jqAss.monthlyFlowWen || 0) + cutAss;
-        LS.State.addFactionWen(jqAss, cutAss);
+      var cost = ch.cost || 15000;
+      if (!LS.State.payWen(actor, cost, true)) {
+        if (actor.isPlayer) LS.State.addLog("normal", "暗市血酬不足（买凶需 " + LS.State.fmtWen(cost) + "）。");
+        return false;
       }
-      actor.hidden.karma = LS.State.clamp(actor.hidden.karma + 14, 0, 200);
-      var killerPower = 95 + LS.State.randInt(15, 65);
+      var hiredNpc = ch.hitman;
+      var killerPower;
+      if (hiredNpc && hiredNpc.alive) {
+        LS.State.addWen(hiredNpc, cost);
+        hiredNpc.hidden.karma = LS.State.clamp((hiredNpc.hidden.karma || 0) + 10, 0, 200);
+        killerPower = LS.Combat.calcPower(hiredNpc) + LS.State.randInt(10, 34);
+      } else {
+        var jqAss = LS.State.getFaction("sect_jieqing");
+        if (jqAss) {
+          var cutAss = Math.round(cost * (ch.mode === "canal" ? 0.42 : 0.32));
+          jqAss.monthlyFlowWen = (jqAss.monthlyFlowWen || 0) + cutAss;
+          LS.State.addFactionWen(jqAss, cutAss);
+        }
+        killerPower = 95 + LS.State.randInt(15, 65);
+      }
+      actor.hidden.karma = LS.State.clamp((actor.hidden.karma || 0) + 14, 0, 200);
       var targetPower = LS.Combat.calcPower(target) + LS.State.randInt(1, 35);
 
       if (killerPower >= targetPower + 22) {
-        LS.State.killActor(target, "夜行遭神秘黑衣刺客一剑封喉", actor);
-        LS.State.recordLife(actor, "斥重金买凶刺杀【" + target.name + "】得手", { kindness: -10, karma: 12 }, true);
+        // v2.1.4 秘密买凶解耦当街手刃 killer 误传，消除双倍生平、四重业力与无目击自挂海捕
+        LS.State.killActor(target, "夜行遭神秘黑衣刺客一剑封喉", null, { countKillStat: true });
+        LS.State.recordLife(
+          actor,
+          hiredNpc ? ("暗掷15两血酬密雇【" + hiredNpc.name + "】刺杀【" + target.name + "】得手") : ("斥重金买凶刺杀【" + target.name + "】得手"),
+          { kindness: -10, karma: 12 },
+          true
+        );
+        if (hiredNpc && hiredNpc.alive) {
+          LS.State.recordLife(hiredNpc, "收受15两暗市血酬夜袭刺杀【" + target.name + "】得手", { kindness: -6, karma: 10 }, true);
+        }
         if (actor.isPlayer || target.isPlayer) {
-          LS.State.addLog("important", "【买凶得手】黑市死士夜袭得手，【" + target.name + "】已横死暗巷！");
+          LS.State.addLog("important", "【买凶得手】" + (hiredNpc ? ("受雇凶徒【" + hiredNpc.name + "】蒙面") : "黑市死士") + "夜袭得手，【" + target.name + "】已横死暗巷！");
         } else if (target.rankLv >= 3 || (target.estates && target.estates.length > 0)) {
-          LS.State.pushRumor(target.x + "," + target.y, "【" + target.name + "】昨夜遭界青门蒙面死士暗杀于巷口，幕后买主成谜！", "assassin");
+          LS.State.pushRumor(target.x + "," + target.y, "【" + target.name + "】昨夜遭蒙面刺客暗杀于巷口，幕后买主成谜！", "assassin");
         }
       } else if (killerPower >= targetPower - 10) {
         LS.Combat.inflictWound(target, LS.Data.BODY_PARTS[1], 28, 22, null);
         target.poisons.blood = LS.State.clamp((target.poisons.blood || 0) + 20, 0, 100);
         if (actor.isPlayer || target.isPlayer) {
-          LS.State.addLog("combat", "【刺杀重创】黑市刺客夜袭【" + target.name + "】，虽未取其性命，亦将其重创染毒！");
+          LS.State.addLog("combat", "【刺杀重创】蒙面刺客夜袭【" + target.name + "】，虽未取其性命，亦将其重创染毒后遁入夜色！");
         }
       } else {
         actor.infamy += 12;
-        LS.State.adjustRel(target, actor, { hatred: 75 }, "死仇");
+        LS.State.adjustRel(target, actor, { hatred: 75, favor: -70 }, "死仇", { note: "买凶行刺败露结下死仇", heavyNote: true });
+        if (hiredNpc && hiredNpc.alive) {
+          hiredNpc.infamy = (hiredNpc.infamy || 0) + 10;
+          LS.State.adjustRel(target, hiredNpc, { hatred: 68, favor: -65 }, "死仇", { note: "受雇夜袭行刺败露", heavyNote: true });
+        }
         if (actor.isPlayer || target.isPlayer) {
-          LS.State.addLog("combat", "【买凶败露】刺客失手被擒并供出了幕后主使【" + actor.name + "】，【" + target.name + "】立下不死血仇！");
+          LS.State.addLog("combat", "【买凶败露】" + (hiredNpc ? ("受雇行刺的【" + hiredNpc.name + "】失手败露并走漏了") : "刺客失手被擒并供出了") + "幕后主使【" + actor.name + "】，【" + target.name + "】立下不死血仇！");
         }
       }
       return true;

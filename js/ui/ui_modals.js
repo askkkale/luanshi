@@ -155,9 +155,10 @@
       this.renderAll(true);
     },
 
-    // 人物详情与深度交互弹窗
+    // v2.1.4 人物名刺与渐进式交互弹窗（双名字俗名展示、结缘印记、异格迷雾飞鸽/茶肆打听、三渠道买凶）
     openNpcModal: function (npcId) {
-      var p = LS.State.current.player;
+      var s = LS.State.current;
+      var p = s.player;
       var n = LS.State.findActor(npcId);
       if (!n) return;
       var fac = LS.State.getFaction(n.factionId);
@@ -189,10 +190,14 @@
       }).join("");
 
       var nWGrade = LS.Data.getGearGradeNameByBonus(n.weaponBonus || 4, false);
+      var secTitle = (n.secularName && n.secularName !== n.name) ? (" · 俗名：" + esc(n.secularName)) : "";
+      var fog = this.getFogLocationInfo ? this.getFogLocationInfo(p, n) : { text: "行踪未明", exactCoord: null, homeCoord: null };
+      var bondNote = myRel.note || theirRel.note || ((myRel.met || 0) > 0 ? "曾有照面之缘" : "素未谋面·仅闻其名");
+      var assCh = (LS.Events.Economy && LS.Events.Economy.getAssassinChannel) ? LS.Events.Economy.getAssassinChannel(p, n) : { ok: false, reason: "" };
 
       var html =
         "<div class='card'>" +
-        "<div class='card-title'><span>" + esc(n.name) + " (" + esc(n.gender || "男") + " · " + esc(n.orientation || "异性恋") + ") · " + n.age + "岁 (" + (n.alive ? "在世" : "已故") + ")</span>" +
+        "<div class='card-title'><span>" + esc(n.name) + secTitle + " (" + esc(n.gender || "男") + " · " + esc(n.orientation || "异性恋") + ") · " + n.age + "岁 (" + (n.alive ? "在世" : "已故") + ")</span>" +
         "<span class='tag tag-gold'>立场：" + esc(n.stance) + "</span></div>" +
         "<div class='kv-grid'>" +
         "<div>出身：" + esc(n.origin) + "</div>" +
@@ -200,24 +205,26 @@
         "<div>成名武艺：" + esc(best.name) + " (" + best.lv + ")</div>" +
         "<div>明面战力：<span class='gold'>" + LS.Combat.calcPower(n) + "</span></div>" +
         "<div>随身兵甲：【" + nWGrade + "】" + esc(n.weaponName || "短刃") + "(+" + (n.weaponBonus || 0) + ") / " + esc(n.armorName || "布衣") + "</div>" +
-        "<div>身怀秘籍：" + Object.keys(n.bookProgress || {}).length + " 册 ｜ 盘缠约 " + LS.State.fmtWen(LS.State.getWen(n)) + "</div>" +
+        "<div>身怀秘籍：" + Object.keys(n.bookProgress || {}).length + " 册" + (sameCell ? (" ｜ 盘缠约 " + LS.State.fmtWen(LS.State.getWen(n))) : "") + "</div>" +
+        "<div style='grid-column:1/-1'>行踪门庭：<span class='blue'>" + esc(fog.text) + "</span></div>" +
         (estateNames ? ("<div style='grid-column:1/-1'>名下恒产：<span class='gold'>" + esc(estateNames) + "</span></div>") : "") +
         (n.prison ? ("<div class='red' style='grid-column:1/-1'>洛州州狱在押：" + esc(n.prison.crime) + (n.prison.executionDays ? ("（死牢余" + n.prison.executionDays + "日）") : ("（余刑" + n.prison.daysLeft + "日）")) + "</div>") : "") +
         "</div>" +
         "<div class='muted' style='margin-top:6px;font-size:12px'>" + esc(LS.Events.getPublicRumor(n)) + "</div>" +
         "</div>" +
-        "<div class='card'><div class='card-title'><span>江湖过往与人脉因果</span></div>" +
-        (npcTies ? ("<div style='margin-bottom:5px'>" + npcTies + "</div>") : "") +
-        npcDeedsHtml +
-        "</div>" +
-        "<div class='card'><div class='card-title'><span>关系账本 (对方对你的态度)</span>" +
-        (myRel.title ? ("<span class='tag tag-gold'>名分：" + esc(myRel.title) + "</span>") : "") + "</div>" +
+        "<div class='card'><div class='card-title'><span>结缘印记与双向态度</span>" +
+        ((myRel.title || theirRel.title) ? ("<span class='tag tag-gold'>名分：" + esc(myRel.title || theirRel.title) + "</span>") : "") + "</div>" +
+        "<div style='font-size:12px;margin-bottom:5px'>渊源：<span class='gold'>" + esc(bondNote) + "</span> <span class='muted'>（累计交集 " + (Math.max(myRel.met || 0, theirRel.met || 0)) + " 回 ｜ 你对其好感 " + (myRel.favor || 0) + "）</span></div>" +
         "<div class='kv-grid'>" +
-        "<div>好感：<span class='green'>" + theirRel.favor + "</span></div>" +
+        "<div>其对你态度 → 好感：<span class='green'>" + theirRel.favor + "</span></div>" +
         "<div>仇恨：<span class='red'>" + theirRel.hatred + "</span></div>" +
         "<div>畏惧：<span class='purple'>" + theirRel.fear + "</span></div>" +
         "<div>恩情：<span class='gold'>" + theirRel.grace + "</span></div>" +
-        "</div></div>";
+        "</div></div>" +
+        "<div class='card'><div class='card-title'><span>江湖过往与人脉因果</span></div>" +
+        (npcTies ? ("<div style='margin-bottom:5px'>" + npcTies + "</div>") : "") +
+        npcDeedsHtml +
+        "</div>";
 
       if (sameCell) {
         var giftItemBtns = Object.keys(p.bag || {}).filter(function (k) { return p.bag[k] > 0; }).map(function (k) {
@@ -250,45 +257,96 @@
             (!canPassW && !canPassA && !shareBooks ? "<span class='muted' style='font-size:11px'>（暂无高于对方的随身兵甲或已入门秘籍可传授，行囊丹药杂物可用下方按钮直接赠予）</span>" : "") +
             "</div></div>";
         }
+
+        var canPulse = !isKid && ((n.skills && n.skills.yishu && n.skills.yishu.lv >= 22) || n.roleTag === "坐堂名医" || n.roleTag === "江湖术医");
+        var canDivine = !isKid && ((n.skills && n.skills.xuanshu && n.skills.xuanshu.lv >= 22) || n.roleTag === "隐世术士" || n.roleTag === "江湖术医");
+        var drinkLabel = isKid ? "买糖葫芦 (15文)" : (n.factionId === "sect_shaolin" ? "清茶论禅 (35文)" : "把酒言欢 (酒/120文)");
+
+        var deepBtns = [];
+        var deepHints = [];
+        if (isKid) {
+          deepBtns.push("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"recruit_npc\")'>收留膝下抚养</button>");
+        } else {
+          if (Object.keys(n.bookProgress || {}).length > 0 && (theirRel.favor >= 15 || (p.factionId && p.factionId === n.factionId) || /师徒|伴侣|义亲/.test(theirRel.title || ""))) {
+            deepBtns.push("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"teach\")'>请教秘籍破障</button>");
+          }
+          if (inMyParty) {
+            deepBtns.push("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"leave_party\")'>拱手辞别同道</button>");
+          } else {
+            if (theirRel.favor >= 45 || /师徒|伴侣|义亲|结义|亲子|义子/.test(theirRel.title || "")) {
+              deepBtns.push("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"invite_party\")'>邀为同道同行</button>");
+            } else {
+              deepHints.push("同道同行(需对方好感≥45)");
+            }
+            if (n.rankLv < 3 && (theirRel.hatred || 0) < 20) {
+              deepBtns.push("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"hire_party\")'>日薪雇为护卫</button>");
+            }
+          }
+          if (p.factionId && !n.factionId && theirRel.favor >= 18) {
+            deepBtns.push("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"recruit_npc\")'>引荐招揽入派</button>");
+          }
+          if (!/师徒/.test((myRel.title || "") + (theirRel.title || ""))) {
+            if (theirRel.favor >= 40 && LS.Combat.calcPower(n) > LS.Combat.calcPower(p)) {
+              deepBtns.push("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"master\")'>磕头拜师学艺</button>");
+            } else if (LS.Combat.calcPower(n) > LS.Combat.calcPower(p)) {
+              deepHints.push("拜师(需对方好感≥40)");
+            }
+          }
+          var hasSwornOrKin = /义亲|结义|伴侣|师徒|亲子|义子|义父/.test((myRel.title || "") + (theirRel.title || ""));
+          var deepEnoughForSworn = ((myRel.grace || 0) + (theirRel.grace || 0) >= 8) || (Math.max(myRel.met || 0, theirRel.met || 0) >= 3);
+          if (!hasSwornOrKin) {
+            if (theirRel.favor >= 55 && (myRel.favor || 0) >= 40 && deepEnoughForSworn) {
+              deepBtns.push("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"sworn\")'>撮土义结金兰</button>");
+            } else {
+              deepHints.push("义结金兰(需对方好感≥55且有恩义/3回以上深交)");
+            }
+          }
+          var isSpouseNow = /伴侣/.test((myRel.title || "") + (theirRel.title || ""));
+          var isLoveHateNow = /孽缘/.test((myRel.title || "") + (theirRel.title || ""));
+          if (!isSpouseNow && LS.State.canBeLovers(p, n)) {
+            if (theirRel.favor >= 65) {
+              deepBtns.push("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"lover\")'>倾心表白结伴侣</button>");
+            } else if (theirRel.favor >= 30) {
+              deepHints.push("结为伴侣(需对方好感≥65)");
+            }
+          }
+          if (isSpouseNow || isLoveHateNow || (LS.State.canBeLovers(p, n) && theirRel.favor >= 75 && n.hidden.discipline < 55)) {
+            deepBtns.push("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"intimate\")'>红烛春宵一刻</button>");
+          }
+        }
+
         html +=
           partyGearHtml +
-          "<div class='card'><div class='card-title'>日常交际 · 同道结缘 · 请教破障</div><div class='btn-grid'>" +
+          "<div class='card'><div class='card-title'><span>日常交际 · 行当问询</span><span class='muted'>泛交闲谈上限~28 · 同日连刷递减</span></div><div class='btn-grid'>" +
           "<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"chat\")'>闲聊打听风闻</button>" +
-          "<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"drink\")'>" + (isKid ? "买糖葫芦 (15文)" : "把酒言欢 (酒/120文)") + "</button>" +
-          "<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"gift\")'>奉礼 1 两结欢</button>" +
+          "<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"drink\")'>" + drinkLabel + "</button>" +
+          "<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"gift\")'>奉银 1 两结欢</button>" +
           (!isKid ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"spar\")'>比武切磋</button>") : "") +
-          (!isKid ? ("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"teach\")'>请教秘籍破障</button>") : "") +
-          (!isKid && Object.keys(n.bookProgress || {}).length ? ("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"trade\")'>询价求购抄本</button>") : "") +
-          (inMyParty
-            ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"leave_party\")'>拱手辞别同道</button>")
-            : ("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"invite_party\")'>邀为同道同行</button>")) +
-          (!isKid && !inMyParty ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"hire_party\")'>日薪雇为护卫</button>") : "") +
-          (!isKid ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"sworn\")'>义结金兰</button>") : "") +
-          (!isKid ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"master\")'>拜师学艺</button>") : "") +
-          (!isKid ? ("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"lover\")'>表白结为伴侣</button>") : "") +
-          (!isKid ? ("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"intimate\")'>春宵一刻</button>") : "") +
-          (isKid
-            ? ("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"recruit_npc\")'>收留膝下抚养</button>")
-            : (p.factionId && !n.factionId ? ("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"recruit_npc\")'>引荐招揽入派</button>") : "")) +
+          (!isKid && Object.keys(n.bookProgress || {}).length ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"trade\")'>询价求购抄本</button>") : "") +
+          (canPulse ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"pulse\")'>请其诊脉 (600文)</button>") : "") +
+          (canDivine ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"divine\")'>请其起卦 (650文)</button>") : "") +
           "</div>" +
           (giftItemBtns ? ("<div class='btn-grid' style='margin-top:6px;border-top:1px dashed var(--border);padding-top:6px'>" + giftItemBtns + "</div>") : "") +
+          "</div>" +
+          "<div class='card'><div class='card-title'><span>深度结缘 · 同道名分</span></div>" +
+          (deepBtns.length ? ("<div class='btn-grid'>" + deepBtns.join("") + "</div>") : "") +
+          (deepHints.length ? ("<div class='muted' style='font-size:11px;margin-top:" + (deepBtns.length ? "5px" : "0") + "'>进阶条件：" + esc(deepHints.join(" ｜ ")) + "</div>") : "") +
           "</div>";
 
         if (!isKid) {
           html +=
-            "<div class='card'><div class='card-title'>医卜问命</div><div class='btn-grid'>" +
-            "<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"pulse\")'>请其诊脉看伤寿 (600文)</button>" +
-            "<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"divine\")'>请其起卦问气数 (650文)</button>" +
-            "</div></div>" +
-            "<div class='card'><div class='card-title'><span class='red'>阴谋倾轧 · 夺宝结仇</span></div><div class='btn-grid'>" +
+            "<details class='fold-details'><summary>阴谋倾轧 · 夺宝结仇（点击展开恶行选项）</summary>" +
+            "<div class='btn-grid' style='margin-top:7px'>" +
             "<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"discord\")'>巧言挑拨是非</button>" +
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"kill\")'>拔刃生死搏杀</button>" +
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"steal\")'>妙手暗窃财物</button>" +
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"poison\")'>暗中投毒</button>" +
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"torture\")'>酷刑逼供秘籍</button>" +
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"force_intimate\")'>采花强逼</button>" +
-            "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"assassin\")'>暗市买凶刺杀 (15两)</button>" +
-            "</div></div>";
+            (assCh.ok
+              ? ("<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"assassin\")'>" + esc(assCh.label) + "</button>")
+              : ("<span class='muted' style='font-size:11px'>" + esc(assCh.reason) + "</span>")) +
+            "</div></details>";
         }
       } else if (p.alive && !p.prison && n.alive && n.prison && p.x === 0 && p.y === 0 && p.z === 0) {
         var bCost = LS.World.calcBailCostWen ? LS.World.calcBailCostWen(n) : 0;
@@ -298,13 +356,50 @@
           (!n.prison.executionDays ? ("<button class='btn btn-gold' onclick='LS.UI.doVisitorBail(\"" + n.id + "\")'>代缴赎银保释 (" + LS.State.fmtWen(bCost) + ")</button>") : "") +
           "<button class='btn btn-danger' onclick='LS.UI.doVisitorRaid(\"" + n.id + "\")'>提刀强闯州狱劫人</button>" +
           "</div></div>";
-      } else if (p.alive && n.alive && !isKid) {
+      } else if (p.alive && !p.prison && n.alive) {
+        var canPig = LS.Events.Economy && LS.Events.Economy.canUsePigeonWith && LS.Events.Economy.canUsePigeonWith(p, n);
+        var pTer = LS.World.getTerrainAt(p.x, p.y, p.z);
+        var canInqSpot = (p.z === 0 && (pTer.hasMarket || pTer.hasPostStation)) || (p.x === 0 && p.y === 0 && p.z === -1);
+        var inqFee = (LS.Events.Economy && LS.Events.Economy.calcInquireLocationFee) ? LS.Events.Economy.calcInquireLocationFee(n) : 500;
+        var navTarget = fog.exactCoord || fog.homeCoord;
         html +=
-          "<div class='card'><div class='muted'>对方当前位于 (" + n.x + ", " + n.y + ", " + n.z + ")，不在同一坐标。</div>" +
-          "<div class='btn-grid'><button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"assassin\")'>暗市买凶远程刺杀 (15两)</button></div></div>";
+          "<div class='card'><div class='card-title'><span>异格寻踪 · 飞鸽与茶肆眼线</span></div>" +
+          "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>对方当前未与你同处一格。至亲同门可飞鸽传书直询实时坐标；散人仇家可在五大商埠茶肆或官道驿站向眼线付费打听。</div>" +
+          "<div class='btn-grid'>" +
+          (canPig ? ("<button class='btn btn-gold' onclick='LS.UI.npcRemoteAction(\"" + n.id + "\",\"pigeon\")'>飞鸽传书问讯 (30文)</button>") : "") +
+          (canInqSpot
+            ? ("<button class='btn btn-gold' onclick='LS.UI.npcRemoteAction(\"" + n.id + "\",\"inquire\")'>向眼线打听下落 (" + LS.State.fmtWen(inqFee) + ")</button>")
+            : "<button class='btn' disabled>打听下落 (需在商埠茶肆/官驿/鬼市)</button>") +
+          (navTarget
+            ? ("<button class='btn' onclick='LS.UI.goKnownTargetLoc(" + navTarget.x + "," + navTarget.y + "," + (navTarget.z || 0) + ",\"" + esc(navTarget.label || n.name) + "\")'>动身前往 " + esc(navTarget.label || "常驻地") + " (" + navTarget.x + "," + navTarget.y + ") ▸</button>")
+            : "") +
+          "</div></div>" +
+          (!isKid
+            ? ("<details class='fold-details'><summary>远程暗市雇凶（点击展开）</summary><div class='btn-grid' style='margin-top:7px'>" +
+               (assCh.ok
+                 ? ("<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"assassin\")'>" + esc(assCh.label) + "</button>")
+                 : ("<span class='muted' style='font-size:11px'>" + esc(assCh.reason) + "</span>")) +
+               "</div></details>")
+            : "");
       }
 
-      this.openModal("人物档案与交互 · " + n.name, html);
+      this.openModal("人物名刺与交互 · " + n.name, html);
+    },
+
+    npcRemoteAction: function (npcId, mode) {
+      var p = LS.State.current.player;
+      var n = LS.State.findActor(npcId);
+      if (!p || !p.alive || !n || !n.alive) { this.closeModal(); return; }
+      if (mode === "pigeon") LS.Events.Economy.pigeonAskLocation(p, n);
+      else if (mode === "inquire") LS.Events.Economy.inquirePersonLocation(p, n);
+      LS.State.save();
+      this.renderAll(true);
+      this.openNpcModal(npcId);
+    },
+
+    goKnownTargetLoc: function (x, y, z, label) {
+      this.closeModal();
+      this.navToCoord(x, y, z, label);
     },
 
     npcGiftItem: function (npcId, itemId) {
@@ -386,18 +481,20 @@
         LS.State.addLog("normal", "你与【" + n.name + "】拱手作别，各自赶路。");
       } else if (type === "sworn") {
         var trS = LS.State.getRel(n, p.id, p.name);
-        if (trS.favor >= 55) {
-          LS.State.adjustRel(p, n, { favor: 15, grace: 10 }, "义亲·结义");
-          LS.State.adjustRel(n, p, { favor: 15, grace: 10 }, "义亲·结义");
+        var mrS = LS.State.getRel(p, n.id, n.name);
+        var deepOk = ((mrS.grace || 0) + (trS.grace || 0) >= 8) || (Math.max(mrS.met || 0, trS.met || 0) >= 3);
+        if (trS.favor >= 55 && deepOk) {
+          LS.State.adjustRel(p, n, { favor: 15, grace: 10 }, "义亲·结义", { note: "撮土为香生死结义", heavyNote: true });
+          LS.State.adjustRel(n, p, { favor: 15, grace: 10 }, "义亲·结义", { note: "撮土为香生死结义", heavyNote: true });
           LS.State.recordLife(p, "与【" + n.name + "】撮土为香结为生死义亲", { kindness: 2, social: 3 }, true);
           LS.State.recordLife(n, "与【" + p.name + "】撮土为香结为生死义亲", { kindness: 2, social: 3 }, true);
           LS.State.addLog("important", "【义结金兰】你与【" + n.name + "】撮土为香义结金兰，今后情同手足！");
-        } else LS.State.addLog("normal", "【" + n.name + "】笑道：「交情尚浅（需好感 ≥ 55），且再多喝几顿酒罢。」");
+        } else LS.State.addLog("normal", "【" + n.name + "】笑道：「结拜乃生死大事（需对方好感 ≥ 55 且有恩义或 3 回以上深交），且再共历些风浪罢。」");
       } else if (type === "master") {
         var trM = LS.State.getRel(n, p.id, p.name);
         if (trM.favor >= 40 && LS.Combat.calcPower(n) > LS.Combat.calcPower(p)) {
-          LS.State.adjustRel(p, n, { favor: 12, grace: 15 }, "师徒");
-          LS.State.adjustRel(n, p, { favor: 12 }, "师徒");
+          LS.State.adjustRel(p, n, { favor: 12, grace: 15 }, "师徒", { note: "行大礼拜入师门", heavyNote: true });
+          LS.State.adjustRel(n, p, { favor: 12 }, "师徒", { note: "收录为门下弟子", heavyNote: true });
           LS.State.recordLife(p, "行大礼拜【" + n.name + "】为师", { discipline: 2 }, true);
           LS.State.recordLife(n, "收【" + p.name + "】为门下弟子", null, false);
           LS.State.addLog("important", "【磕头拜师】你行大礼拜【" + n.name + "】为师，从此获准请教其高阶功法！");
@@ -407,8 +504,8 @@
         if (!LS.State.canBeLovers(p, n)) {
           LS.State.addLog("normal", "【" + n.name + "】（" + n.gender + " · " + n.orientation + "）与你性向不合，含笑婉拒，愿与你做一世知己。");
         } else if (trL.favor >= 65) {
-          LS.State.adjustRel(p, n, { favor: 20 }, "伴侣");
-          LS.State.adjustRel(n, p, { favor: 20 }, "伴侣");
+          LS.State.adjustRel(p, n, { favor: 20 }, "伴侣", { note: "倾心相许白首伴侣", heavyNote: true });
+          LS.State.adjustRel(n, p, { favor: 20 }, "伴侣", { note: "倾心相许白首伴侣", heavyNote: true });
           LS.State.recordLife(p, "与【" + n.name + "】倾心相许，定下白首之约结为伴侣", { kindness: 3, sensitivity: -3, social: 2 }, true);
           LS.State.recordLife(n, "与【" + p.name + "】倾心相许，定下白首之约结为伴侣", { kindness: 3, sensitivity: -3, social: 2 }, true);
           LS.State.addLog("important", "【喜结连理】你向【" + n.name + "】倾诉衷肠，二人两情相悦正式结为伴侣！");
@@ -455,17 +552,22 @@
 
     openFoundModal: function (asEmperor) {
       var p = LS.State.current.player;
-      var title = asEmperor ? "据点宣称 · 改制建号" : "聚众立旗 · 自立门户";
+      var req = LS.World.checkFoundingRequirements ? LS.World.checkFoundingRequirements(p, !!asEmperor) : { ok: false, reasons: [], needWen: asEmperor ? 320000 : 130000 };
+      var title = asEmperor ? "筑坛称帝 · 改制建号 (需320两)" : "一代宗师 · 开山立派 (需130两)";
+      var reqHtml = req.ok
+        ? "<div class='green' style='font-size:12px;margin-bottom:8px'>✓ 宗师底蕴、选址、威名、追随班底与基业资粮均已齐备，随时可立旗开宗！</div>"
+        : ("<div class='namecard-inset' style='border-left-color:var(--red)'><div class='red' style='font-weight:700;margin-bottom:3px'>当前尚未满足之硬性条件：</div>" +
+           req.reasons.map(function (r) { return "<div>· " + esc(r) + "</div>"; }).join("") + "</div>");
       var html =
-        "<div class='muted' style='margin-bottom:8px'>" +
+        "<div class='muted' style='margin-bottom:8px;font-size:12px'>" +
         (asEmperor
-          ? "耗资 150 两于 (" + p.x + "," + p.y + "," + p.z + ") 筑坛改制、定立国号。名器与威望未足之时贸然建号，必招致诸方朝堂与强藩兴兵讨伐。"
-          : "耗资 50 两于当前坐标 (" + p.x + "," + p.y + "," + p.z + ") 聚拢人马创立门户。") +
+          ? "耗资 320 两于 (" + p.x + "," + p.y + "," + p.z + ") 筑坛称帝定立国号（须已为一派魁首、战力≥210、统御≥70、兵威≥450、威望≥260）。"
+          : "耗资 130 两（其中 65 两注入新派初始公库）于当前无驻地坐标 (" + p.x + "," + p.y + "," + p.z + ") 开山立柜（须战力≥175、最高武艺≥110、参悟四品以上绝学≥60%、威名≥100，且有成年同道/8名部曲/当地恒产之一）。") +
         "</div>" +
-        "<input id='inp-fac-name' class='btn' style='width:100%;margin-bottom:10px;padding:7px' placeholder='拟定名号（最多8字）' maxlength='8' />" +
+        reqHtml +
+        "<input id='inp-fac-name' class='btn' style='width:100%;margin-bottom:10px;padding:7px' placeholder='拟定名号（最多8字，留空则按地名武学自动拟号）' maxlength='8' />" +
         "<div class='btn-grid'>" +
-        "<button class='btn btn-gold' onclick='LS.UI.confirmFound(" + (asEmperor ? "true" : "false") + ")'>立旗宣称</button>" +
-        (!asEmperor && LS.State.getTotalWen(p) >= 150000 ? "<button class='btn btn-danger' onclick='LS.UI.confirmFound(true)'>直接建国改元 (150两)</button>" : "") +
+        "<button class='btn btn-gold' " + (!req.ok ? "disabled" : "") + " onclick='LS.UI.confirmFound(" + (asEmperor ? "true" : "false") + ")'>" + (asEmperor ? "筑坛称帝 (320两)" : "开山立柜 (130两)") + "</button>" +
         "</div>";
       this.openModal(title, html);
     },
@@ -480,17 +582,38 @@
 
     openUrgentModal: function () {
       var s = LS.State.current;
+      var p = s.player;
       if (!s.urgentBox.length) {
-        this.openModal("江湖急报箱", "<div class='muted'>当前急报箱空空如也。未开启急报自动暂停时，当面截杀与奇遇将结合你的大五心性、战力差与伤势当场直决并载入江湖日志；慢书信（招揽/结义/入狱）方暂存于此。</div>");
+        this.openModal("江湖急报箱", "<div class='muted'>当前急报箱空空如也。未开启急报自动暂停时，当面截杀与奇遇将结合你的大五心性、战力差与伤势当场直决并载入江湖日志；当面结义/招揽（同格有效）与亲友入狱求援书信暂存于此。</div>");
         return;
       }
       var html = s.urgentBox.map(function (u) {
         var leftDays = Math.max(1, u.expireTick - s.tick);
+        var cardInset = "";
+        if (u.npcId) {
+          var un = LS.State.findActor(u.npcId);
+          if (un) {
+            var uFac = LS.State.getFaction(un.factionId);
+            var uBest = LS.Combat.getBestCombatSkill(un);
+            var uRel = LS.State.getRel(p, un.id, un.name);
+            var tRel = LS.State.getRel(un, p.id, p.name);
+            var trStr = (un.traits && un.traits.length) ? un.traits.join("·") : "无明显奇癖";
+            cardInset =
+              "<div class='namecard-inset'>" +
+              "<div><strong>【" + esc(un.name) + "】</strong> " + esc(un.gender || "男") + "·" + un.age + "岁 ｜ 归属：" + esc(uFac ? (uFac.name + "·" + un.rank) : (un.roleTag || un.rank)) + " ｜ 立场：<span class='gold'>" + esc(un.stance) + "</span></div>" +
+              "<div>成名技：" + esc(uBest.name) + "(" + uBest.lv + ") · 预估战力 <span class='gold'>" + LS.Combat.calcPower(un) + "</span> ｜ 声望/恶名：" + (un.fame || 0) + "/" + (un.infamy || 0) + " ｜ 风评：" + esc(trStr) + "</div>" +
+              "<div class='muted'>过往渊源：" + esc(uRel.note || tRel.note || "江湖照面") + "（交集 " + Math.max(uRel.met || 0, tRel.met || 0) + " 回 · 你对其好感 " + (uRel.favor || 0) + " / 其对你 " + (tRel.favor || 0) + " · 恩情 " + Math.max(uRel.grace || 0, tRel.grace || 0) + "） " +
+              "<button class='btn btn-sm' style='padding:1px 6px;margin-left:4px' onclick='LS.UI.openNpcModal(\"" + un.id + "\")'>查看完整名刺</button></div></div>";
+          }
+        }
         var btns = u.options.map(function (optText, idx) {
           return "<button class='btn btn-gold' onclick='LS.UI.pickUrgent(\"" + u.id + "\"," + idx + ")'>" + esc(optText) + "</button>";
         }).join("");
+        var isFaceOffer = (u.type === "sworn_offer" || u.type === "faction_invite");
+        var timeHint = u.isT0 ? "当面对峙·推进即决" : (isFaceOffer ? "当面邀约·离格即散" : (leftDays + "日后按心性自决"));
         return "<div class='card' style='border-color:var(--gold)'>" +
-          "<div class='card-title'><span>" + esc(u.title) + "</span><span class='muted'>" + (u.isT0 ? "当面对峙·推进时间即决" : (leftDays + "日后按心性自决")) + "</span></div>" +
+          "<div class='card-title'><span>" + esc(u.title) + "</span><span class='muted'>" + timeHint + "</span></div>" +
+          cardInset +
           "<div style='margin-bottom:8px;font-size:12.5px'>" + esc(u.desc) + "</div>" +
           "<div class='btn-grid'>" + btns + "</div></div>";
       }).join("");
@@ -554,7 +677,7 @@
 
     openSaveModal: function () {
       var s = LS.State.current;
-      var verLabel = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.1.3_5";
+      var verLabel = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.1.4";
       var brief = LS.State.buildWorldBriefing();
       var autoChecked = (s && s.autoPauseUrgent) ? "checked" : "";
       var approxBytes = (LS.State.getApproxSaveBytes ? LS.State.getApproxSaveBytes() : 0);
@@ -592,7 +715,7 @@
 
     downloadSaveJson: function () {
       var s = LS.State.current;
-      var verSlug = String((LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "v2.1.3_5").replace(/^EA\s*/i, "").trim();
+      var verSlug = String((LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "v2.1.4").replace(/^EA\s*/i, "").trim();
       var json = LS.State.exportSaveJson();
       var blob = new Blob([json], { type: "application/json;charset=utf-8" });
       var url = URL.createObjectURL(blob);

@@ -7,8 +7,8 @@
   LS.Dev = {
     help: function () {
       var msg = [
-        "=== 《乱世》EA v2.1.3_5 洛州界开发者控制台命令 (window.dev) ===",
-        "dev.audit()                      -> ★ 一键打印五维生态与 v2.1.3_5 硬伤零容忍体检报表",
+        "=== 《乱世》EA v2.1.4 洛州界开发者控制台命令 (window.dev) ===",
+        "dev.audit()                      -> ★ 一键打印五维生态与 v2.1.4 16项硬伤零容忍体检报表",
         "dev.skip(360, true)              -> 后台极速推演 N 天（第2参传 true 则主角中途意外殒命时自动轮回接续长线跑档）",
         "dev.arrest(12, false)            -> 将主角锁入【洛州州狱】测试服刑/越狱/证物房（第2参传 true 则打入10日死牢候斩）",
         "dev.industry()                   -> 打印全图 23 处定额实体铺面产权、挂职与每日分红明细",
@@ -218,7 +218,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.1.3_5 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
+      lines.push("【乱世 EA v2.1.4 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -340,6 +340,7 @@
       var ghostRetainerCnt = 0;
       var jailedCargoCnt = 0;
       var shaolinSharpViolationCnt = 0;
+      var secularDharmaLeakCnt = 0;
       var adultWarriors = 0;
       var matchedWeaponWarriors = 0;
       var elderHighBookCnt = 0;
@@ -392,6 +393,9 @@
           var isBladeMaster = (wm && wm.skill === "daofa" && a.skills.daofa && a.skills.daofa.lv >= 45);
           if (wm && wm.style === "sharp" && !isBladeMaster) shaolinSharpViolationCnt++;
         }
+        if (a.factionId !== "sect_shaolin" && a.name && a.name.charAt(0) === "释") {
+          secularDharmaLeakCnt++;
+        }
 
         if ((a.starveDays || 0) >= 2 && (a.bankWen || 0) >= 300) {
           richStarveCnt++;
@@ -432,7 +436,17 @@
         return holders.length > 1;
       }).length;
 
-      lines.push("\n[四、九品兵甲、生理伤毒与 v2.1.3_5 硬伤零容忍监控]");
+      (s.factions || []).forEach(function (f) {
+        if (f && /^释氏/.test(f.name || "")) secularDharmaLeakCnt++;
+      });
+      var unmotAssCnt = ast.unmotivatedAssassins || 0;
+      var facPowLine = (s.factions || []).map(function (f) {
+        var cap = (LS.World && LS.World.calcFactionPowerCap) ? LS.World.calcFactionPowerCap(f) : 500;
+        return f.name.split("·")[0] + ":" + f.power + "/" + cap + "(" + f.wealth + "两)";
+      }).join(" | ");
+
+      lines.push("\n[四、九品兵甲、势力承载与 v2.1.4 16项硬伤零容忍监控]");
+      lines.push(" · 势力兵威/软上限(公库) -> " + facPowLine);
       lines.push(
         " · 兵甲与神兵 -> 武人对口持兵率: " + matchedWeaponWarriors + "/" + adultWarriors + "人 (" +
         (adultWarriors ? ((matchedWeaponWarriors / adultWarriors) * 100).toFixed(1) : "0.0") + "%) | 名匠神兵出世: " +
@@ -443,10 +457,11 @@
         " | 藏经阁请书: " + (ast.vaultRedeemed || 0) + "册 | 外门成长: " + outerTrained + "/" + outerSect.length + "人 | 长老持<=5品: " + elderHighBookCnt + "/" + elderTotalCnt + "人"
       );
       lines.push(
-        " · 硬伤零容忍(须全0) -> 狱枷残留:" + staleTagCnt + " | 亡者狱籍:" + deadInPrisonCnt + " | 在押携货担:" + jailedCargoCnt + " | 现役官差背海捕:" + courtWantedSelfCnt +
+        " · 硬伤零容忍(16项须全0) -> 狱枷残留:" + staleTagCnt + " | 亡者狱籍:" + deadInPrisonCnt + " | 在押携货担:" + jailedCargoCnt + " | 现役官差背海捕:" + courtWantedSelfCnt +
         " | 一门双魁首:" + dualLeaderCnt + " | 跨日焊死当差:" + frozenDutyTagCnt + " | 铺垫过期未清:" + expiredSchemeLockCnt +
         " | 入派兼私人挂职:" + sectPrivateStaffCnt + " | 入派留游侠头衔:" + staleWandererTagCnt + " | 等级超资质上限:" + skillOverCapCnt +
-        " | 短刃伪遗兵冢:" + badDaggerGraveCnt + " | 揣票断粮:" + richStarveCnt + " | 正道黥面:" + orthodoxTattooCnt + " | 随叛流亡门人:" + ghostRetainerCnt
+        " | 短刃伪遗兵冢:" + badDaggerGraveCnt + " | 揣票断粮:" + richStarveCnt + " | 正道黥面:" + orthodoxTattooCnt + " | 随叛流亡门人:" + ghostRetainerCnt +
+        " | 在俗法号残留:" + secularDharmaLeakCnt + " | 无仇乱买凶:" + unmotAssCnt
       );
       lines.push(
         " · 主角现状: 【" + p.name + "】" + p.age + "岁(" + p.stance + ") | 战力:" + LS.Combat.calcPower(p) +
@@ -495,21 +510,28 @@
       );
       lines.push(
         " · NPC自主重关系: 结义 " + (ast.npcSworn || 0) + "对 | 成亲 " + (ast.npcRomance || 0) + "对 | 组队 " + (ast.npcParty || 0) +
-        "次 (现存江湖小队 " + activeParties + "支) | 正道月度自清 " + (ast.sectPurged || 0) + "人"
+        "次 (现存江湖小队 " + activeParties + "支) | 同格助拳 " + (ast.allyAssists || 0) + "次 | 刑堂清退 " + (ast.sectPurged || 0) + "人 / 和平销籍 " + (ast.peacefulLeftSect || 0) + "人"
       );
       var totalRelEdges = Object.keys(p.relLedger || {}).length;
       var zeroRelEdges = 0;
+      var passerEdges = 0;
+      var friendEdges = 0;
+      var bondFeudEdges = 0;
       ([p].concat(s.npcs || [])).forEach(function (ac) {
         if (!ac || !ac.relLedger) return;
         if (!ac.isPlayer) totalRelEdges += Object.keys(ac.relLedger).length;
         Object.keys(ac.relLedger).forEach(function (rk) {
           var rv = ac.relLedger[rk];
-          if (rv && !rv.favor && !rv.hatred && !rv.fear && !rv.grace && !rv.title) zeroRelEdges++;
+          if (!rv) return;
+          if (!rv.favor && !rv.hatred && !rv.fear && !rv.grace && !rv.title) zeroRelEdges++;
+          else if (rv.title || (rv.grace || 0) >= 10 || (rv.favor || 0) >= 60 || (rv.hatred || 0) > 0) bondFeudEdges++;
+          else if ((rv.favor || 0) >= 15) friendEdges++;
+          else passerEdges++;
         });
       });
       var packedStrLen = LS.State.packWorldForSave ? JSON.stringify(LS.State.packWorldForSave(s)).length : JSON.stringify(s).length;
       lines.push(" · 最高死仇靶心监控: " + maxNemName + " (账本死仇数: " + maxNemCnt + ")");
-      lines.push(" · 存档体积与关系边监控: 脱水紧凑体积 " + (packedStrLen / 1024).toFixed(1) + " KB | 全图关系总边数 " + totalRelEdges + " 条 (全零幽灵空壳: " + zeroRelEdges + ")");
+      lines.push(" · 存档体积与关系代谢: 脱水紧凑 " + (packedStrLen / 1024).toFixed(1) + " KB | 关系总边数 " + totalRelEdges + " 条 (过客:" + passerEdges + " / 熟人:" + friendEdges + " / 羁绊恩仇:" + bondFeudEdges + " / 零空壳:" + zeroRelEdges + ")");
 
       var report = lines.join("\n");
       console.log(report);
@@ -521,7 +543,7 @@
   window.addEventListener("DOMContentLoaded", function () {
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.1.3_5 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
+      console.info("《乱世》EA v2.1.4 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

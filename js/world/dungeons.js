@@ -484,6 +484,28 @@
               : ["塞 260文 常例钱免吃苦头", "立缴赎银保释出狱", "硬骨头拒交，准备调息或越狱"]
           });
         }
+      } else if (s && s.player && s.player.alive && !s.player.prison && actor.partyLeaderId !== s.player.id &&
+                 LS.Events && LS.Events.pushUrgent) {
+        var relToP = LS.State.getRel(s.player, actor.id, actor.name);
+        var relFromA = LS.State.getRel(actor, s.player.id, s.player.name);
+        var isHeavyKinJail = /义亲|结义|伴侣|师徒|亲子|义子|义父/.test((relToP.title || "") + "|" + (relFromA.title || "")) ||
+          ((relToP.favor || 0) >= 68 && (relFromA.favor || 0) >= 65);
+        if (isHeavyKinJail && (relFromA.hatred || 0) < 25) {
+          actor.prison.notifiedPlayer = true;
+          LS.State.recordIntelLoc(s.player, actor, "州狱求援密信");
+          var bFee = this.calcBailCostWen(actor);
+          LS.Events.pushUrgent({
+            type: "kin_jailed",
+            npcId: actor.id,
+            isDeathRow: isDeathRow,
+            bailFee: bFee,
+            title: "【狱中密信】" + (relToP.title || "莫逆故交") + "【" + actor.name + "】身陷洛州州狱托人求援！",
+            desc: "【" + actor.name + "】因「" + actor.prison.crime + "」被锁入 (0,0,0)【洛州州狱】" +
+              (isDeathRow ? "死牢（十日后午时问斩，不准寻常保释，唯有强闯劫牢！）" : ("（判刑 " + totalDays + " 日，赎刑银约 " + LS.State.fmtWen(bFee) + "）")) +
+              "，托狱卒捎出血书望你念及情义施援。",
+            options: ["即刻动身赶赴洛州州狱搭救", "暂且按兵不动（恐伤情分）"]
+          });
+        }
       }
       return true;
     },
@@ -577,6 +599,7 @@
         actor.prison.seizedItems = [];
       }
 
+      var hadNotifiedPlayer = !!(actor.prison && actor.prison.notifiedPlayer);
       actor.prison = null;
       actor.activeOverrideTag = "";
       actor.x = 0;
@@ -585,11 +608,22 @@
       if (actor.z === -1) {
         var darkNd = this.getSparseNode(0, 0, -1, true);
         darkNd.unlockedZ = true;
+        if (actor.isPlayer && LS.State.recordMapNote) {
+          LS.State.recordMapNote(actor, 0, 0, -1, "洛州暗渠·鬼市/界青分堂", "secret_spot");
+        }
       }
 
-      // v2.1.3 出狱自动销毁残留的狱内急报
-      if (actor.isPlayer && s && Array.isArray(s.urgentBox)) {
-        s.urgentBox = s.urgentBox.filter(function (u) { return u && u.type !== "player_jailed"; });
+      // v2.1.4 出狱自动销毁残留的狱内/亲友求援急报；若亲友苦熬期满未蒙搭救则心生寒意
+      if (s && Array.isArray(s.urgentBox)) {
+        if (actor.isPlayer) {
+          s.urgentBox = s.urgentBox.filter(function (u) { return u && u.type !== "player_jailed"; });
+        } else {
+          s.urgentBox = s.urgentBox.filter(function (u) { return !(u && u.type === "kin_jailed" && u.npcId === actor.id); });
+          if (hadNotifiedPlayer && reasonStr === "熬满刑期开释" && s.player && s.player.alive) {
+            LS.State.adjustRel(actor, s.player, { favor: -14, grace: -8 }, null, { note: "身陷州狱未蒙施援", noTouch: true });
+            LS.State.addLog("normal", "【人情冷暖】【" + actor.name + "】独自在洛州州狱熬满刑期出狱，忆及狱中求援未果，对你颇感心灰。");
+          }
+        }
       }
 
       if (actor.partyMembers && actor.partyMembers.length > 0) {
@@ -716,7 +750,18 @@
 
     prisonAction: function (actor, mode, targetInmateId) {
       if (!actor || !actor.alive || !actor.prison) return false;
+      if (LS.State.current) actor._ranPrisonAiTick = LS.State.current.tick;
       var inmates = this.getJailedActors().filter(function (x) { return x.id !== actor.id; });
+      if (mode === "train") {
+        actor.stamina = Math.max(6, (actor.stamina || 40) - 12);
+        var cellSk = (actor.skills.quanzhang.lv >= actor.skills.tuijiao.lv) ? "quanzhang" : "tuijiao";
+        if (Math.random() < 0.4) cellSk = Math.random() < 0.5 ? "huti" : "neigong";
+        var lvUp = LS.State.gainSkill(actor, cellSk, 1);
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", "【号房苦练】你在方寸监舍中带着脚镣默运周天、磨砺「" + LS.Data.getSkillName(cellSk) + "」筋骨" + (lvUp > 0 ? "（造诣精进）！" : "。"));
+        }
+        return true;
+      }
       if (mode === "meditate" || !inmates.length) {
         LS.Combat.expelPoisonByQi(actor, !actor.isPlayer);
         return true;
@@ -726,10 +771,10 @@
       if (mode === "chat") {
         actor.stamina = Math.max(5, actor.stamina - 6);
         LS.State.gainSkill(actor, "koucai", 1);
-        LS.State.adjustRel(peer, actor, { favor: 10 });
-        LS.State.adjustRel(actor, peer, { favor: 8 });
+        LS.State.adjustRel(peer, actor, { favor: 9 }, null, { note: "洛州铁窗患难论交" });
+        LS.State.adjustRel(actor, peer, { favor: 9 }, null, { note: "洛州铁窗患难论交" });
         if (actor.isPlayer) {
-          LS.State.addLog("normal", "【铁窗结交】隔着木栅与同监囚徒【" + peer.name + "】（因「" + peer.prison.crime + "」入狱）吹牛纵论江湖黑道门路，颇为投缘（好感+10）。");
+          LS.State.addLog("normal", "【铁窗结交】隔着木栅与同监囚徒【" + peer.name + "】（因「" + peer.prison.crime + "」入狱）纵论江湖门路，颇为投缘（双方好感提升）。");
         }
         return true;
       }
@@ -1030,7 +1075,14 @@
       if (LS.State.totalPoisons(actor) >= 8 || LS.State.totalWounds(actor).sum >= 18 || (actor.stamina || 0) < 42) {
         this.prisonAction(actor, "meditate");
       } else {
-        this.prisonAction(actor, Math.random() < 0.5 ? "chat" : "spar");
+        var unwarmedInmates = this.getJailedActors().filter(function (x) {
+          return x.id !== actor.id && (LS.State.getRel(actor, x.id, x.name).favor || 0) < 62;
+        });
+        if (unwarmedInmates.length > 0 && Math.random() < 0.42) {
+          this.prisonAction(actor, "chat", LS.State.pick(unwarmedInmates).id);
+        } else {
+          this.prisonAction(actor, Math.random() < 0.70 ? "train" : (Math.random() < 0.5 ? "spar" : "meditate"));
+        }
       }
     },
 

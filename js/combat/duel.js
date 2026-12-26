@@ -308,25 +308,73 @@
       var baseB = this.calcPower(defender);
       var partyNoteA = "";
       var partyNoteB = "";
-      if (lethal && sGuard) {
-        var teamA = LS.State.getPartyMembers(attacker, true).filter(function (m) {
+      if ((lethal || isCapture) && sGuard) {
+        var usedHelperIds = {};
+        usedHelperIds[attacker.id] = true;
+        usedHelperIds[defender.id] = true;
+        var teamA = lethal ? LS.State.getPartyMembers(attacker, true).filter(function (m) {
           return m.id !== attacker.id && m.id !== defender.id && m.alive && !LS.State.isChild(m) && m.x === attacker.x && m.y === attacker.y;
-        });
+        }) : [];
+        var namesA = [];
         if (teamA.length > 0) {
           var addA = 0;
-          teamA.forEach(function (m) { addA += Math.round(LS.Combat.calcPower(m) * 0.42); });
+          teamA.forEach(function (m) {
+            usedHelperIds[m.id] = true;
+            addA += Math.round(LS.Combat.calcPower(m) * 0.42);
+            namesA.push(m.name);
+          });
           baseA += addA;
-          partyNoteA = "（同道" + teamA.map(function (m) { return m.name; }).join("、") + "并肩助战）";
         }
-        var teamB = LS.State.getPartyMembers(defender, true).filter(function (m) {
+        var teamB = lethal ? LS.State.getPartyMembers(defender, true).filter(function (m) {
           return m.id !== defender.id && m.id !== attacker.id && m.alive && !LS.State.isChild(m) && m.x === defender.x && m.y === defender.y;
-        });
+        }) : [];
+        var namesB = [];
         if (teamB.length > 0) {
           var addB = 0;
-          teamB.forEach(function (m) { addB += Math.round(LS.Combat.calcPower(m) * 0.42); });
+          teamB.forEach(function (m) {
+            usedHelperIds[m.id] = true;
+            addB += Math.round(LS.Combat.calcPower(m) * 0.42);
+            namesB.push(m.name);
+          });
           baseB += addB;
-          partyNoteB = "（同道" + teamB.map(function (m) { return m.name; }).join("、") + "挺身护阵）";
         }
+
+        // v2.1.4 同格非同队的重关系（义亲/伴侣/师徒/莫逆）狭路拔刀助拳
+        var cellPeers = ([sGuard.player].concat(sGuard.npcs || [])).filter(function (m) {
+          return m && m.alive && !m.prison && !m.cangue && (m.cangueDays || 0) <= 0 &&
+            !LS.State.isChild(m) && !usedHelperIds[m.id] &&
+            m.x === attacker.x && m.y === attacker.y && m.z === attacker.z;
+        });
+        var tryBondAssist = function (side, opp, nameArr) {
+          var addedPow = 0;
+          var helpedCnt = 0;
+          for (var bi = 0; bi < cellPeers.length && helpedCnt < 2; bi++) {
+            var ally = cellPeers[bi];
+            if (usedHelperIds[ally.id]) continue;
+            if (isCapture && opp.factionId === "gov_luozhou" && ally.factionId === "gov_luozhou") continue;
+            var rSide = LS.State.getRel(ally, side.id, side.name);
+            var rOpp = LS.State.getRel(ally, opp.id, opp.name);
+            if ((rSide.hatred || 0) >= 20) continue;
+            var hasHeavyTitle = /义亲|结义|伴侣|师徒|亲子|义子|义父|生父|生母/.test(rSide.title || "");
+            if (!hasHeavyTitle && (rSide.favor || 0) < 68) continue;
+            if (/义亲|结义|伴侣|师徒|亲子|义子|义父/.test(rOpp.title || "") || (rOpp.favor || 0) >= 65) continue;
+            var mProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(ally) : { goodBias: 1, socBias: 1, chaosBias: 1 };
+            var prob = LS.State.clamp(0.45 * (0.55 * mProf.goodBias + 0.45 * mProf.socBias) * (isCapture && opp.factionId === "gov_luozhou" ? (0.55 * mProf.chaosBias) : 1.15), 0.12, 0.88);
+            if (Math.random() < prob) {
+              usedHelperIds[ally.id] = true;
+              helpedCnt++;
+              addedPow += Math.round(LS.Combat.calcPower(ally) * 0.36);
+              nameArr.push(ally.name);
+              LS.State.adjustRel(side, ally, { favor: 10, grace: 12 }, null, { note: "危难之际拔刀助拳", heavyNote: true });
+              if (sGuard.auditStats) sGuard.auditStats.allyAssists = (sGuard.auditStats.allyAssists || 0) + 1;
+            }
+          }
+          return addedPow;
+        };
+        baseB += tryBondAssist(defender, attacker, namesB);
+        if (lethal) baseA += tryBondAssist(attacker, defender, namesA);
+        if (namesA.length > 0) partyNoteA = "（同道/故交" + namesA.join("、") + "并肩助拳）";
+        if (namesB.length > 0) partyNoteB = "（同道/故交" + namesB.join("、") + "挺身护阵）";
       } else if (sGuard) {
         if (attacker.isPlayer && attacker.bodyguardId && attacker.bodyguardId !== defender.id) {
           var bgA = LS.State.findActor(attacker.bodyguardId);
@@ -467,8 +515,8 @@
           favor: soreLoser ? -6 : (lProf.kindness >= 50 ? 6 : 4),
           fear: absDiff >= 30 ? 12 : 3,
           hatred: soreLoser ? (armHurt ? 10 : 6) : 0
-        });
-        LS.State.adjustRel(winner, loser, { favor: 4 });
+        }, null, { casual: !soreLoser, note: soreLoser ? "切磋落败心怀芥蒂" : "武道切磋折服其技" });
+        LS.State.adjustRel(winner, loser, { favor: 4 }, null, { casual: true, note: "点到为止拆招切磋" });
       }
 
       var stealNote = "";

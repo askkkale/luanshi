@@ -268,6 +268,9 @@
       actor.z = -1;
       actor.stamina = Math.max(8, actor.stamina - (8 + Math.round(legPen * 0.15)));
       LS.State.syncPartyPosition(actor);
+      if (actor.isPlayer && LS.State.recordMapNote) {
+        LS.State.recordMapNote(actor, 0, 0, -1, "洛州暗渠·鬼市/界青分堂", "secret_spot");
+      }
       if (actor.isPlayer) {
         LS.State.addLog(
           "normal",
@@ -570,6 +573,11 @@
       actor.z = nz;
       actor.stamina = Math.max(10, actor.stamina - (6 + Math.round(legPen * 0.15)));
       LS.State.syncPartyPosition(actor);
+      if (actor.isPlayer && LS.State.recordMapNote) {
+        if (nx === 0 && ny === 0 && nz === -1) LS.State.recordMapNote(actor, 0, 0, -1, "洛州暗渠·鬼市/界青分堂", "secret_spot");
+        else if (nx === -5 && ny === -4 && nz === -1) LS.State.recordMapNote(actor, -5, -4, -1, "血吼教·赤砂地下分坛", "secret_spot");
+        else if (nx === -3 && ny === 1 && nz === 1) LS.State.recordMapNote(actor, -3, 1, 1, "武当派·洛州云顶行宫", "secret_spot");
+      }
 
       if (actor.isPlayer && dz === 0) {
         var dis = this.getDisasterAt(nx, ny);
@@ -619,10 +627,16 @@
         };
         LS.State.recordLife(actor, "于 (" + actor.x + "," + actor.y + "," + actor.z + ") 勘测发现【" + pot.name + "】", { explore: 3 }, true);
         if (actor.isPlayer) {
-          LS.State.addLog("important", "【勘测破隐】你细致踏勘山川脉络，在当前坐标发现了隐蔽的【" + pot.name + "】（储量 " + node.resource.stock + "）！", chk.tag);
+          if (LS.State.recordMapNote) {
+            LS.State.recordMapNote(actor, actor.x, actor.y, actor.z, pot.name, "resource", { stock: node.resource.stock, depleted: false });
+          }
+          LS.State.addLog("important", "【勘测破隐】你细致踏勘山川脉络，在当前坐标发现了隐蔽的【" + pot.name + "】（储量 " + node.resource.stock + "，已记入舆图手札）！", chk.tag);
         }
       } else if (existingNode && existingNode.resource && existingNode.resource.stock > 0) {
         if (actor.isPlayer) {
+          if (LS.State.recordMapNote) {
+            LS.State.recordMapNote(actor, actor.x, actor.y, actor.z, existingNode.resource.name, "resource", { stock: existingNode.resource.stock, depleted: false });
+          }
           LS.State.addLog("normal", "此地【" + existingNode.resource.name + "】尚余储量 " + existingNode.resource.stock + "，可直接开采发掘。", chk.tag);
         }
       } else if (actor.z === 0 && chk.ok) {
@@ -637,7 +651,10 @@
           unT.unlockedZ = true;
           unT.tombDungeonId = buriedTomb.id;
           if (actor.isPlayer) {
-            LS.State.addLog("important", "【寻穴定墓】你在地表断碑荒草下探出通往地底 (Z=-1) 的隐秘墓道——正是【" + buriedTomb.name + "】之古墓入口（备好火折子与摸金铁锹即可下潜探索）！", chk.tag);
+            if (LS.State.recordMapNote) {
+              LS.State.recordMapNote(actor, actor.x, actor.y, -1, "【" + buriedTomb.name + "】古墓入口", "tomb", { stock: 1, depleted: false });
+            }
+            LS.State.addLog("important", "【寻穴定墓】你在地表断碑荒草下探出通往地底 (Z=-1) 的隐秘墓道——正是【" + buriedTomb.name + "】之古墓入口（已记入舆图手札，备好火折子与摸金铁锹即可下潜探索）！", chk.tag);
           }
         } else if (subPot && (!subNode || !subNode.unlockedZ)) {
           var un = this.getSparseNode(actor.x, actor.y, -1, true);
@@ -653,7 +670,10 @@
             };
           }
           if (actor.isPlayer) {
-            LS.State.addLog("important", "【发现秘道】你在地表杂草碎石间探出一条通往地底 (Z=-1) 的隐蔽入口，隐约透出【" + subPot.name + "】气息！", chk.tag);
+            if (LS.State.recordMapNote && un.resource) {
+              LS.State.recordMapNote(actor, actor.x, actor.y, -1, un.resource.name, "resource", { stock: un.resource.stock, depleted: un.resource.stock <= 0 });
+            }
+            LS.State.addLog("important", "【发现秘道】你在地表杂草碎石间探出一条通往地底 (Z=-1) 的隐蔽入口，隐约透出【" + subPot.name + "】气息（已记入舆图手札）！", chk.tag);
           }
         } else if (actor.isPlayer) {
           LS.State.addLog("normal", "四下勘测一番，未在当前层级察觉明显的矿脉或地窟入口。", chk.tag);
@@ -692,6 +712,9 @@
       }
 
       res.stock -= 1;
+      if (actor.isPlayer && LS.State.syncMapNoteStock) {
+        LS.State.syncMapNoteStock(actor, actor.x, actor.y, actor.z, res.stock);
+      }
       if (res.item === "manual_or_silver") {
         var wenGain = LS.State.randInt(800, 3500);
         LS.State.addWen(actor, wenGain);

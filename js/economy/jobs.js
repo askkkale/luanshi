@@ -91,7 +91,10 @@
         } else if (id === "mansion_guard" || id === "disaster_porridge") {
           w = 28 * prof.orderBias * (0.6 + 0.4 * prof.goodBias);
         } else if (id === "black_bouncer" || id === "black_pit") {
-          w = 30 * prof.chaosBias * prof.evilBias * ((actor.bounty || 0) >= 3 ? 2.2 : 1.0);
+          var capFit = id === "black_bouncer"
+            ? LS.State.clamp(((actor.skills.qiaogong.lv || 0) + (actor.attrs.agi || 30) * 0.5) / 48, 0.16, 1.55)
+            : LS.State.clamp(LS.Combat.calcPower(actor) / 62, 0.16, 1.55);
+          w = 28 * prof.chaosBias * prof.evilBias * capFit * ((actor.bounty || 0) >= 3 ? 2.1 : 1.0);
         } else if (id === "disaster_corpse" || id === "water_diver") {
           w = 24 * prof.expBias * (id === "disaster_corpse" ? (0.6 + 0.6 * prof.goodBias) : prof.chaosBias);
         } else if (id === "wild_hunt" || id === "wild_mine" || id === "water_ferry") {
@@ -314,8 +317,14 @@
           if (Math.random() < 0.25) actor.infamy += 2;
           if (actor.isPlayer) LS.State.addLog("normal", style + "你在暗渠鬼市替黑道坐馆看场分赃，分得黑钱 " + LS.State.fmtWen(bPay) + "。", bChk.tag);
         } else {
-          actor.bounty = Math.min(200, (actor.bounty || 0) + 2);
-          if (actor.isPlayer) LS.State.addLog("combat", style + "鬼市遭洛州捕快夜巡冲散，今日分文未得反添 2 两海捕风声！", bChk.tag);
+          actor.stamina = Math.max(0, actor.stamina - 6);
+          LS.Combat.inflictWound(actor, null, LS.State.randInt(5, 11), 0, null);
+          if (LS.World && LS.World.markHeatSpot) {
+            LS.World.markHeatSpot(actor, actor.x, actor.y, actor.z, 8, 1);
+          }
+          if (actor.isPlayer && actor.alive) {
+            LS.State.addLog("combat", style + "暗渠鬼市黑吃黑翻脸，坐馆恶徒将你推搡轰出黑摊，今日分文未得反受皮肉擦伤！", bChk.tag);
+          }
         }
         return;
       }
