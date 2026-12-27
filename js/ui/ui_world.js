@@ -639,10 +639,14 @@
       }
 
       if (mod === "report") {
+        var repPauseChk = s.autoPauseMonthlyReport ? "checked" : "";
         var silentChk = s.silentMonthlyReport ? "checked" : "";
         head.innerHTML =
-          "<div class='ch-left'><span class='mod-cat-tag'>编年模块</span><strong class='taiwu-serif'>《江湖月报》三十日反馈卷轴</strong></div>" +
-          "<label class='ch-right' style='cursor:pointer;font-size:12px'><input type='checkbox' " + silentChk + " onchange='LS.UI.toggleSilentMonthlyReport(this.checked)' /> 月末静默归档（不弹提示）</label>";
+          "<div class='ch-left'><span class='mod-cat-tag'>编年模块</span><strong class='taiwu-serif'>《江湖月报》三十日反馈卷轴</strong><span class='muted' style='font-size:11.5px'>（点开查看自动暂停）</span></div>" +
+          "<div class='ch-right' style='gap:12px'>" +
+          "<label style='cursor:pointer;font-size:12px;display:flex;align-items:center;gap:4px'><input type='checkbox' " + repPauseChk + " onchange='LS.UI.toggleAutoPauseMonthlyReport(this.checked)' /> 新月报送达自动暂停</label>" +
+          "<label style='cursor:pointer;font-size:12px;display:flex;align-items:center;gap:4px'><input type='checkbox' " + silentChk + " onchange='LS.UI.toggleSilentMonthlyReport(this.checked)' /> 静默归档（不弹横幅）</label>" +
+          "</div>";
         this.setHtmlKeepScroll("canvas-body", this.buildMonthlyReportModuleHtml(s, p));
         return;
       }

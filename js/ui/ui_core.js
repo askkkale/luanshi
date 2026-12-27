@@ -145,10 +145,18 @@
       if (this.setTaiwuTheme) this.setTaiwuTheme(next);
     },
 
+    pauseForReading: function () {
+      var s = LS.State.current;
+      if (s && s.speed > 0 && LS.World && LS.World.setSpeed) {
+        LS.World.setSpeed(0);
+      }
+    },
+
     setDeskModule: function (modId) {
       this.deskModule = modId || "map";
       if (this.deskModule === "report" && LS.State.current) {
         LS.State.current.unreadMonthlyReport = false;
+        this.pauseForReading();
       }
       document.body.setAttribute("data-desk-mod", this.deskModule);
       document.querySelectorAll("#mod-rail .rail-btn").forEach(function (b) {
@@ -159,6 +167,7 @@
 
     jumpToMonthlyReport: function () {
       if (LS.State.current) LS.State.current.unreadMonthlyReport = false;
+      this.pauseForReading();
       this.reportIdx = 0;
       if (this.isMobile()) {
         this.mobileScreen = "jianghu";
@@ -175,8 +184,29 @@
 
     onMonthlyReportGenerated: function () {
       var s = LS.State.current;
-      if (!s || s.silentMonthlyReport) return;
-      this.notify("新卷《江湖月报》已出炉，点击顶栏「📜 月报」可展读");
+      if (!s) return;
+      if (s.autoPauseMonthlyReport) {
+        this.notify("新卷《江湖月报》已送达并自动暂停，点击「📜 月报」可展读");
+      } else if (!s.silentMonthlyReport) {
+        this.notify("新卷《江湖月报》已出炉，点击顶栏「📜 月报」可展读（点开自动暂停）");
+      }
+    },
+
+    syncPauseCheckboxes: function () {
+      var s = LS.State.current;
+      if (!s) return;
+      var chkUrg = document.getElementById("chk-urgent-pause");
+      if (chkUrg) chkUrg.checked = !!s.autoPauseUrgent;
+      var chkRep = document.getElementById("chk-report-pause");
+      if (chkRep) chkRep.checked = !!s.autoPauseMonthlyReport;
+    },
+
+    toggleAutoPauseMonthlyReport: function (checked) {
+      if (!LS.State.current) return;
+      LS.State.current.autoPauseMonthlyReport = !!checked;
+      this.syncPauseCheckboxes();
+      LS.State.save();
+      this.renderAll(true);
     },
 
     toggleSilentMonthlyReport: function (checked) {
@@ -288,8 +318,7 @@
       LS.State.createNewWorld();
       this.selectedMapCell = null;
       this.reportIdx = 0;
-      var chkPause = document.getElementById("chk-urgent-pause");
-      if (chkPause) chkPause.checked = !!LS.State.current.autoPauseUrgent;
+      this.syncPauseCheckboxes();
       this.closeModal();
       this.renderIntentBar();
       this.updateSpeedButtons();
@@ -299,8 +328,7 @@
 
     toggleAutoPauseUrgent: function (checked) {
       LS.State.current.autoPauseUrgent = !!checked;
-      var chkPause = document.getElementById("chk-urgent-pause");
-      if (chkPause) chkPause.checked = !!checked;
+      this.syncPauseCheckboxes();
       LS.State.save();
     },
 
@@ -326,17 +354,24 @@
           self.logFilter = chip.getAttribute("data-filter");
           if (self.logFilter === "mreport" && LS.State.current) {
             LS.State.current.unreadMonthlyReport = false;
+            self.pauseForReading();
           }
           self.renderLogs();
           self.syncUnreadBadges();
         });
       });
 
+      this.syncPauseCheckboxes();
       var chkPause = document.getElementById("chk-urgent-pause");
       if (chkPause) {
-        chkPause.checked = !!LS.State.current.autoPauseUrgent;
         chkPause.addEventListener("change", function () {
           self.toggleAutoPauseUrgent(chkPause.checked);
+        });
+      }
+      var chkRepPause = document.getElementById("chk-report-pause");
+      if (chkRepPause) {
+        chkRepPause.addEventListener("change", function () {
+          self.toggleAutoPauseMonthlyReport(chkRepPause.checked);
         });
       }
 

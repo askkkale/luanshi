@@ -10,6 +10,7 @@
     selectReportIssue: function (idx) {
       this.reportIdx = Math.max(0, Number(idx) || 0);
       if (LS.State.current) LS.State.current.unreadMonthlyReport = false;
+      if (this.pauseForReading) this.pauseForReading();
       this.renderAll(true);
     },
 

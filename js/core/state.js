@@ -640,6 +640,7 @@
         day: 1,
         speed: 0,
         autoPauseUrgent: false,
+        autoPauseMonthlyReport: false,
         silentMonthlyReport: false,
         unreadMonthlyReport: false,
         player: player,
@@ -1163,6 +1164,7 @@
       }
       if (!Array.isArray(parsed.monthlyReports)) parsed.monthlyReports = [];
       if (!Array.isArray(parsed.dynastyChronicles)) parsed.dynastyChronicles = [];
+      parsed.autoPauseMonthlyReport = !!parsed.autoPauseMonthlyReport;
       parsed.silentMonthlyReport = !!parsed.silentMonthlyReport;
       parsed.unreadMonthlyReport = !!parsed.unreadMonthlyReport;
       if (Array.isArray(parsed.graves)) {
@@ -1612,6 +1614,7 @@
         speed: 0,
         autoPauseUrgent: !!s.autoPauseUrgent
       };
+      if (s.autoPauseMonthlyReport) packed.autoPauseMonthlyReport = true;
       if (s.silentMonthlyReport) packed.silentMonthlyReport = true;
       if (s.unreadMonthlyReport) packed.unreadMonthlyReport = true;
       if (s.nextDivineWeaponTick) packed.nextDivineWeaponTick = s.nextDivineWeaponTick;
@@ -2018,8 +2021,13 @@
         "world",
         "【江湖月报】" + rep.title + "已成卷：本月净资 " + netSign + "（战力 " + (wealthSec.powerDelta >= 0 ? "+" : "") + wealthSec.powerDelta + "），可在【月报】卷轴展读详情。"
       );
-      if (!batchSilent && !s.silentMonthlyReport && LS.UI && LS.UI.onMonthlyReportGenerated) {
-        LS.UI.onMonthlyReportGenerated(rep);
+      if (!batchSilent) {
+        if (s.autoPauseMonthlyReport && LS.World && LS.World.setSpeed && s.speed > 0) {
+          LS.World.setSpeed(0);
+        }
+        if (LS.UI && LS.UI.onMonthlyReportGenerated) {
+          LS.UI.onMonthlyReportGenerated(rep);
+        }
       }
       return rep;
     },

@@ -3,17 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>乱世 · 纯文字沙盒挂机模拟器 (EA v2.1.6_1 洛州界)</title>
-  <link rel="stylesheet" href="style.css?v=2.1.6_1" />
-  <link rel="stylesheet" href="ui_theme_taiwu.css?v=2.1.6_1" />
+  <title>乱世 · 纯文字沙盒挂机模拟器 (EA v2.1.6_2 洛州界)</title>
+  <link rel="stylesheet" href="style.css?v=2.1.6_2" />
+  <link rel="stylesheet" href="ui_theme_taiwu.css?v=2.1.6_2" />
 </head>
 <body data-mobile-screen="jianghu" data-desk-mod="map">
   <header class="topbar">
     <div class="brand">
       <span class="brand-seal">乱</span>
       <span class="brand-title">乱世</span>
-      <span class="brand-ver mobile-only">v2.1.6_1</span>
-      <span class="brand-sub">EA v2.1.6_1 · 洛州界 · 模块化沙盒 / 江湖月报 / 风云榜 / 跨世家史</span>
+      <span class="brand-ver mobile-only">v2.1.6_2</span>
+      <span class="brand-sub">EA v2.1.6_2 · 洛州界 · 模块化沙盒 / 江湖月报 / 风云榜 / 跨世家史</span>
     </div>
     <div id="world-banner" class="world-banner">加载乱世时间线...</div>
     <div class="top-actions">
@@ -94,9 +94,14 @@
           <button class="chip chip-way mobile-only" data-filter="mreport" id="chip-mobile-report">📜月报</button>
           <button class="chip chip-way" data-filter="waypoints" id="chip-center-waypoints">📍手札</button>
         </div>
-        <label class="autopause-wrap desktop-only">
-          <input type="checkbox" id="chk-urgent-pause" /> 急报暂停
-        </label>
+        <div class="autopause-group desktop-only">
+          <label class="autopause-wrap" title="收到当面危机或江湖急报时自动暂停时间">
+            <input type="checkbox" id="chk-urgent-pause" /> 急报暂停
+          </label>
+          <label class="autopause-wrap" title="每满30日新卷《江湖月报》送达时自动暂停时间（点开查看月报时亦会自动暂停）">
+            <input type="checkbox" id="chk-report-pause" /> 月报暂停
+          </label>
+        </div>
       </div>
       <div id="log-stream" class="log-stream"></div>
 
@@ -164,33 +169,33 @@
   </div>
 
   <!-- 严格按模块化依赖顺序引入脚本，零 ES6 import/export -->
-  <script src="js/data/world_data.js?v=2.1.6_1"></script>
-  <script src="js/data/martial_data.js?v=2.1.6_1"></script>
-  <script src="js/data/economy_data.js?v=2.1.6_1"></script>
-  <script src="js/core/state.js?v=2.1.6_1"></script>
-  <script src="js/core/actor.js?v=2.1.6_1"></script>
-  <script src="js/core/check.js?v=2.1.6_1"></script>
-  <script src="js/world/space.js?v=2.1.6_1"></script>
-  <script src="js/world/factions.js?v=2.1.6_1"></script>
-  <script src="js/world/dungeons.js?v=2.1.6_1"></script>
-  <script src="js/world/clock.js?v=2.1.6_1"></script>
-  <script src="js/economy/living.js?v=2.1.6_1"></script>
-  <script src="js/economy/jobs.js?v=2.1.6_1"></script>
-  <script src="js/economy/commerce.js?v=2.1.6_1"></script>
-  <script src="js/economy/services.js?v=2.1.6_1"></script>
-  <script src="js/economy/industry.js?v=2.1.6_1"></script>
-  <script src="js/combat/duel.js?v=2.1.6_1"></script>
-  <script src="js/combat/physiology.js?v=2.1.6_1"></script>
-  <script src="js/combat/actions.js?v=2.1.6_1"></script>
-  <script src="js/ai/brain.js?v=2.1.6_1"></script>
-  <script src="js/ai/deduction.js?v=2.1.6_1"></script>
-  <script src="js/ui/ui_core.js?v=2.1.6_1"></script>
-  <script src="js/ui/ui_char.js?v=2.1.6_1"></script>
-  <script src="js/ui/ui_world.js?v=2.1.6_1"></script>
-  <script src="js/ui/ui_work.js?v=2.1.6_1"></script>
-  <script src="js/ui/ui_chronicle.js?v=2.1.6_1"></script>
-  <script src="js/ui/ui_modals.js?v=2.1.6_1"></script>
-  <script src="js/ui/ui_taiwu_enhance.js?v=2.1.6_1"></script>
-  <script src="js/ui/dev.js?v=2.1.6_1"></script>
+  <script src="js/data/world_data.js?v=2.1.6_2"></script>
+  <script src="js/data/martial_data.js?v=2.1.6_2"></script>
+  <script src="js/data/economy_data.js?v=2.1.6_2"></script>
+  <script src="js/core/state.js?v=2.1.6_2"></script>
+  <script src="js/core/actor.js?v=2.1.6_2"></script>
+  <script src="js/core/check.js?v=2.1.6_2"></script>
+  <script src="js/world/space.js?v=2.1.6_2"></script>
+  <script src="js/world/factions.js?v=2.1.6_2"></script>
+  <script src="js/world/dungeons.js?v=2.1.6_2"></script>
+  <script src="js/world/clock.js?v=2.1.6_2"></script>
+  <script src="js/economy/living.js?v=2.1.6_2"></script>
+  <script src="js/economy/jobs.js?v=2.1.6_2"></script>
+  <script src="js/economy/commerce.js?v=2.1.6_2"></script>
+  <script src="js/economy/services.js?v=2.1.6_2"></script>
+  <script src="js/economy/industry.js?v=2.1.6_2"></script>
+  <script src="js/combat/duel.js?v=2.1.6_2"></script>
+  <script src="js/combat/physiology.js?v=2.1.6_2"></script>
+  <script src="js/combat/actions.js?v=2.1.6_2"></script>
+  <script src="js/ai/brain.js?v=2.1.6_2"></script>
+  <script src="js/ai/deduction.js?v=2.1.6_2"></script>
+  <script src="js/ui/ui_core.js?v=2.1.6_2"></script>
+  <script src="js/ui/ui_char.js?v=2.1.6_2"></script>
+  <script src="js/ui/ui_world.js?v=2.1.6_2"></script>
+  <script src="js/ui/ui_work.js?v=2.1.6_2"></script>
+  <script src="js/ui/ui_chronicle.js?v=2.1.6_2"></script>
+  <script src="js/ui/ui_modals.js?v=2.1.6_2"></script>
+  <script src="js/ui/ui_taiwu_enhance.js?v=2.1.6_2"></script>
+  <script src="js/ui/dev.js?v=2.1.6_2"></script>
 </body>
 </html>

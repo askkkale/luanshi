@@ -357,6 +357,14 @@ textarea {
   padding: 8px 12px !important;
 }
 
+.autopause-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
 .log-stream {
   padding: 12px 14px !important;
   gap: 7px !important;

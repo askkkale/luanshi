@@ -596,6 +596,7 @@
     openUrgentModal: function () {
       var s = LS.State.current;
       var p = s.player;
+      if (this.pauseForReading) this.pauseForReading();
       if (!s.urgentBox.length) {
         this.openModal("江湖急报箱", "<div class='muted'>当前急报箱空空如也。未开启急报自动暂停时，当面截杀与奇遇将结合你的大五心性、战力差与伤势当场直决并载入江湖日志；当面结义/招揽（同格有效）与亲友入狱求援书信暂存于此。</div>");
         return;
@@ -651,6 +652,7 @@
     showBiographyModal: function (grave, showReincarnate) {
       var s = LS.State.current;
       var p = s.player;
+      if (this.pauseForReading) this.pauseForReading();
       var paras = String(grave.bio || "").split("\n\n").map(function (pr) {
         return "<p style='margin-bottom:10px;text-indent:2em'>" + esc(pr) + "</p>";
       }).join("");
@@ -693,18 +695,22 @@
       var verLabel = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.1.4";
       var brief = LS.State.buildWorldBriefing();
       var autoChecked = (s && s.autoPauseUrgent) ? "checked" : "";
+      var repPauseChecked = (s && s.autoPauseMonthlyReport) ? "checked" : "";
       var silentRepChecked = (s && s.silentMonthlyReport) ? "checked" : "";
       var approxBytes = (LS.State.getApproxSaveBytes ? LS.State.getApproxSaveBytes() : 0);
       var sizeTag = approxBytes > 0 ? ("本地紧凑存档 ~" + Math.max(1, Math.round(approxBytes / 1024)) + " KB") : "无损脱水存储已启用";
       var html =
         "<div class='card'>" +
-        "<div class='card-title'><span>挂机与月报偏好设置</span><span class='tag tag-gold'>" + esc(verLabel) + "</span></div>" +
+        "<div class='card-title'><span>挂机与月报暂停偏好（点开查看月报/急报时默认自动停表）</span><span class='tag tag-gold'>" + esc(verLabel) + "</span></div>" +
         "<label style='display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;margin-bottom:6px'>" +
         "<input type='checkbox' " + autoChecked + " onchange='LS.UI.toggleAutoPauseUrgent(this.checked)' />" +
-        "<span>遇到当面危机/【江湖急报】时自动暂停让我拍板</span></label>" +
+        "<span>遇到当面危机 /【江湖急报】时自动暂停让我拍板</span></label>" +
+        "<label style='display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;margin-bottom:6px'>" +
+        "<input type='checkbox' " + repPauseChecked + " onchange='LS.UI.toggleAutoPauseMonthlyReport(this.checked)' />" +
+        "<span>每满30日《江湖月报》发来时自动暂停时间（与急报暂停同逻辑）</span></label>" +
         "<label style='display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px'>" +
         "<input type='checkbox' " + silentRepChecked + " onchange='LS.UI.toggleSilentMonthlyReport(this.checked)' />" +
-        "<span>《江湖月报》每满30日静默归档（不弹提示，随时在【月报】模块回翻近12期）</span></label>" +
+        "<span>月报成卷静默归档（不弹顶部横幅提示，随时在【月报】回翻近12期）</span></label>" +
         "</div>" +
         "<div class='card'>" +
         "<div class='card-title'><span>明文 .json 存档文件 (推荐联调复盘使用)</span><span class='tag'>" + esc(sizeTag) + "</span></div>" +
@@ -754,6 +760,7 @@
         try {
           if (LS.State.importSaveJson(String(ev.target.result || ""))) {
             LS.World.setSpeed(0);
+            if (self.syncPauseCheckboxes) self.syncPauseCheckboxes();
             self.closeModal();
             self.renderIntentBar();
             self.updateSpeedButtons();
@@ -808,6 +815,7 @@
         var ok = val.charAt(0) === "{" ? LS.State.importSaveJson(val) : LS.State.importSaveBase64(val);
         if (ok) {
           LS.World.setSpeed(0);
+          if (this.syncPauseCheckboxes) this.syncPauseCheckboxes();
           this.closeModal();
           this.renderIntentBar();
           this.updateSpeedButtons();
