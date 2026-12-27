@@ -443,7 +443,7 @@
           return "<button class='btn btn-gold' onclick='LS.State.reincarnatePlayer(\"" + hNpc.id + "\")'>接管传人【" + esc(hNpc.name) + "】(" + hNpc.age + "岁)</button>";
         }).join("");
         deadBanner =
-          "<div class='card' style='border-color:var(--red);background:#221214'>" +
+          "<div class='card dead-banner' style='border-color:var(--red)'>" +
           "<div class='card-title'><span class='red'>【命陨道消 · 已立孤冢】</span></div>" +
           "<div class='muted' style='margin-bottom:6px'>本世寿终，乱世时间线与前世遗冢仍将延续。</div>" +
           "<div class='btn-grid'>" +

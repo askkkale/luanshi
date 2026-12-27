@@ -578,7 +578,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v2_1_5_2",
+        version: "ea_v2_1_5_3",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -1127,7 +1127,7 @@
         parsed.player.autoDest = null;
       }
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_5_2";
+      parsed.version = "ea_v2_1_5_3";
     },
 
     // v2.1.4 无损脱水序列化（支持双名字 sn、关系积淀 l/m/k/c、玩家坐标手札 mapNotes 与探知 intelLocs）
@@ -1454,7 +1454,7 @@
       }).filter(Boolean);
 
       var packed = {
-        version: s.version || "ea_v2_1_5_2",
+        version: s.version || "ea_v2_1_5_3",
         _fmt: 1,
         _skIds: skIds,
         gen: s.gen || 1,
