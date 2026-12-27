@@ -928,12 +928,12 @@
 
       var allInds = s.industries || [];
       var allVacant = allInds.filter(function (ind) { return !ind.ownerId && !ind.inAuction; });
-      if (allVacant.length <= 5) return false;
+      if (allVacant.length <= 2) return false;
 
       var cityInds = this.getIndustriesAt(actor.x, actor.y);
       var cityVacant = cityInds.filter(function (ind) { return !ind.ownerId && !ind.inAuction; });
       if (!cityVacant.length) return false;
-      if (cityInds.length >= 4 && cityVacant.length <= 1) return false;
+      if (cityInds.length >= 5 && cityVacant.length <= 1) return false;
 
       var pool = [];
       cityVacant.forEach(function (ind) {
@@ -950,16 +950,9 @@
       return picked && picked.ind ? this.buyDeed(actor, picked.ind.id) : false;
     },
 
-    getPresentShopDefenders: function (x, y) {
-      return this.getActiveShopDefendersAt(x, y, 0);
-    },
     confiscateOrTransferEstates: function (actor, partyHeir, reason) {
       return this.transferEstatesOnDeath(actor, partyHeir, reason);
     },
-    getSlot: function (id) { return this.getIndustryById(id); },
-    getSlotsAt: function (x, y) { return this.getIndustriesAt(x, y); },
-    applyStaffJob: function (actor, id, asApp) { return this.applyStaff(actor, id, asApp); },
-    resignStaffJob: function (actor, silent) { return this.resignStaff(actor, silent); },
     getActiveStaffTrainMult: function (actor) {
       if (!this.isWorkingRetainerToday(actor)) return 1.0;
       var ind = this.getIndustryById(actor.jobSlotId);

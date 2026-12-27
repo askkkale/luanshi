@@ -150,8 +150,16 @@
             prod = (2.45 - LS.State.clamp((R - 1.22) * 3.8, 0, 1.85)) * seasonProdM;
             cons = (0.38 + 0.32 * popScale) * seasonConsM;
           } else {
-            var ruralSupply = LS.State.clamp((0.88 - R) * 1.45 + (R < 0.62 ? (0.62 - R) * 2.4 : 0), 0, 1.35);
-            prod = (0.32 + ruralSupply) * seasonProdM;
+            var isStapleGrain = (g.id === "g_grain");
+            var scaleBase = isStapleGrain ? (0.42 + 0.38 * popScale) : (0.32 + 0.16 * popScale);
+            var ruralCap = isStapleGrain ? (1.05 + 0.62 * popScale) : (1.15 + 0.45 * popScale);
+            var eqR = isStapleGrain ? 0.96 : 0.88;
+            var ruralSupply = LS.State.clamp(
+              (eqR - R) * (1.55 + 0.55 * popScale) + (R < 0.68 ? (0.68 - R) * (2.2 + 0.6 * popScale) : 0),
+              0,
+              ruralCap
+            );
+            prod = (scaleBase + ruralSupply) * seasonProdM;
             cons = (0.68 + 0.66 * popScale) * seasonConsM;
           }
 

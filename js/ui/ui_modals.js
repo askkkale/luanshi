@@ -7,6 +7,10 @@
     return LS.UI.esc ? LS.UI.esc(str) : String(str === undefined || str === null ? "" : str);
   }
 
+  function escJsArg(str) {
+    return LS.UI.escJsArg ? LS.UI.escJsArg(str) : esc(str);
+  }
+
   LS.extend(LS.UI, {
     // v2.1.3 九品铁匠铺货架（禁售三~一品神兵重铠，七~六品按当地匠师造诣解锁）+ 三路耗材检定开炉台
     openSmithyModal: function () {
@@ -379,7 +383,7 @@
             ? ("<button class='btn btn-gold' onclick='LS.UI.npcRemoteAction(\"" + n.id + "\",\"inquire\")'>向眼线打听下落 (" + LS.State.fmtWen(inqFee) + ")</button>")
             : "<button class='btn' disabled>打听下落 (需在商埠茶肆/官驿/鬼市)</button>") +
           (navTarget
-            ? ("<button class='btn' onclick='LS.UI.goKnownTargetLoc(" + navTarget.x + "," + navTarget.y + "," + (navTarget.z || 0) + ",\"" + esc(navTarget.label || n.name) + "\")'>动身前往 " + esc(navTarget.label || "常驻地") + " (" + navTarget.x + "," + navTarget.y + ") ▸</button>")
+            ? ("<button class='btn' onclick='LS.UI.goKnownTargetLoc(" + navTarget.x + "," + navTarget.y + "," + (navTarget.z || 0) + ",\"" + escJsArg(navTarget.label || n.name) + "\")'>动身前往 " + esc(navTarget.label || "常驻地") + " (" + navTarget.x + "," + navTarget.y + ") ▸</button>")
             : "") +
           "</div></div>" +
           (!isKid
@@ -750,45 +754,47 @@
             self.renderIntentBar();
             self.updateSpeedButtons();
             self.renderAll();
-            alert("JSON 存档导入成功！");
+            self.notify("JSON 存档导入成功！");
           } else {
-            alert("JSON 存档结构校验未通过。");
+            self.notify("JSON 存档结构校验未通过");
           }
         } catch (err) {
-          alert("JSON 文件解析失败：" + err.message);
+          self.notify("JSON 文件解析失败：" + err.message);
         }
       };
       reader.readAsText(file, "utf-8");
     },
 
     copyBriefing: function () {
+      var self = this;
       var text = LS.State.buildWorldBriefing();
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () { alert("世界数据简报已复制到剪贴板！"); });
+        navigator.clipboard.writeText(text).then(function () { self.notify("世界数据简报已复制到剪贴板"); });
       } else {
         var el = document.getElementById("txt-save-b64");
         el.value = text;
         el.select();
         document.execCommand("copy");
-        alert("世界数据简报已复制到剪贴板！");
+        this.notify("世界数据简报已复制到剪贴板");
       }
     },
 
     copySaveStr: function () {
+      var self = this;
       var el = document.getElementById("txt-save-b64");
       var b64 = LS.State.exportSaveBase64();
       if (el) el.value = b64;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(b64).then(function () {
-          alert("Base64 存档码已生成并复制到剪贴板！");
+          self.notify("Base64 存档码已生成并复制到剪贴板");
         }, function () {
           if (el) { el.select(); document.execCommand("copy"); }
-          alert("Base64 存档码已生成并复制到剪贴板！");
+          self.notify("Base64 存档码已生成并复制到剪贴板");
         });
       } else if (el) {
         el.select();
         document.execCommand("copy");
-        alert("Base64 存档码已生成并复制到剪贴板！");
+        this.notify("Base64 存档码已生成并复制到剪贴板");
       }
     },
 
@@ -802,12 +808,12 @@
           this.renderIntentBar();
           this.updateSpeedButtons();
           this.renderAll();
-          alert("存档导入成功！");
+          this.notify("存档导入成功！");
         } else {
-          alert("存档格式校验未通过。");
+          this.notify("存档格式校验未通过");
         }
       } catch (e) {
-        alert("存档解析失败，请确认粘贴完整。");
+        this.notify("存档解析失败，请确认粘贴完整");
       }
     }
   });

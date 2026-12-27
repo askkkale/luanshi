@@ -703,6 +703,20 @@
     // v2.1.3 两段式购置兵刃（900文先配对口九~八品入门粗器，宽裕后再换当地匠师解锁的七~六品良兵）
     tryWealthyUpgrade: function (actor) {
       if (!actor || !actor.alive || LS.State.isChild(actor) || actor.seekingLivelihood) return;
+      if (!actor.isPlayer && actor.x === 0 && actor.y === 0 && actor.z === -1 &&
+          (!actor.bag || !actor.bag.venom) && LS.State.getTotalWen(actor) >= 3600) {
+        var dkProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { evilBias: 0.5, chaosBias: 0.5 };
+        var buyVenomProb = LS.State.clamp(0.22 * dkProf.evilBias * dkProf.chaosBias, 0.005, 0.42);
+        if (Math.random() < buyVenomProb && LS.State.payWen(actor, 2200, true)) {
+          LS.State.addItem(actor, "venom", 1);
+          var jqShop = LS.State.getFaction("sect_jieqing");
+          if (jqShop) LS.State.addFactionWen(jqShop, 900);
+          if (actor.weaponId && actor.weaponId !== "w_dagger" && !actor.weaponPoison && Math.random() < 0.35) {
+            if (this.Economy && this.Economy.coatWeaponPoison) this.Economy.coatWeaponPoison(actor);
+          }
+          return;
+        }
+      }
       var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
       if (!t.hasMarket || actor.z !== 0) return;
       var totalW = LS.State.getTotalWen(actor);
@@ -1164,14 +1178,14 @@
 
       if ((!actor.isPlayer || !actor.autoDest) && !LS.State.isChild(actor) && !actor.jobSlotId && LS.Combat.canInitiateCombat(actor)) {
         var chaseProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { evilBias: 1, emoMult: 1, expBias: 1, calmBias: 1 };
-        var chaseChance = LS.State.clamp(0.08 * (0.55 * chaseProf.evilBias + 0.45 * chaseProf.expBias) * chaseProf.emoMult, 0.02, 0.26);
+        var chaseChance = LS.State.clamp(0.11 * (0.58 * chaseProf.evilBias + 0.42 * chaseProf.expBias) * chaseProf.emoMult, 0.025, 0.32);
         if (Math.random() < chaseChance) {
           var myChasePow = this.calcActorTeamPower ? this.calcActorTeamPower(actor) : LS.Combat.calcPower(actor);
-          var chasePool = [{ nem: null, w: 16 * (chaseProf.calmBias || 1) }];
+          var chasePool = [{ nem: null, w: 14 * (chaseProf.calmBias || 1) }];
           var relKeys = Object.keys(actor.relLedger || {});
           for (var rk = 0; rk < relKeys.length; rk++) {
             var relObj = actor.relLedger[relKeys[rk]];
-            if (relObj && relObj.hatred >= 68) {
+            if (relObj && relObj.hatred >= 58) {
               var nem = LS.State.findActor(relKeys[rk]);
               if (nem && nem.alive && !nem.prison && (nem.x !== actor.x || nem.y !== actor.y || nem.z !== actor.z)) {
                 var oppChasePow = this.calcActorTeamPower ? this.calcActorTeamPower(nem) : LS.Combat.calcPower(nem);
@@ -1181,7 +1195,7 @@
                 var heatM = nemHeat >= 2 ? 0.18 : (nemHeat === 1 ? 0.45 : 1.0);
                 var inGovTrap = (nem.x === 0 && nem.y === 0 && nem.z === 0 && (actor.bounty || 0) >= 3 && actor.factionId !== "gov_luozhou");
                 var trapM = inGovTrap ? 0.05 : 1.0;
-                var cw = (10 + (relObj.hatred - 65) * 0.22) * powM * heatM * trapM * chaseProf.emoMult;
+                var cw = (10 + (relObj.hatred - 55) * 0.28) * powM * heatM * trapM * chaseProf.emoMult;
                 if (cw > 0.15) chasePool.push({ nem: nem, w: cw });
               }
             }
@@ -1714,9 +1728,32 @@
       this.clearTransientStatusTag(p);
       this.refreshResultTraits(p);
 
-      var hereNpcs = s.npcs.filter(function (n) {
-        return n.alive && !n.prison && n.x === p.x && n.y === p.y && n.z === p.z;
-      });
+      var tileBuckets = Object.create(null);
+      var addBucketActor = function (ac) {
+        if (!ac || !ac.alive || ac.prison) return;
+        var bk = ac.x + "," + ac.y + "," + (ac.z || 0);
+        var arrB = tileBuckets[bk];
+        if (!arrB) {
+          tileBuckets[bk] = [ac];
+        } else if (arrB.indexOf(ac) === -1) {
+          arrB.push(ac);
+        }
+      };
+      for (var bi0 = 0; bi0 < s.npcs.length; bi0++) {
+        addBucketActor(s.npcs[bi0]);
+      }
+
+      var pKey0 = p.x + "," + p.y + "," + (p.z || 0);
+      var pBucket0 = tileBuckets[pKey0];
+      var hereNpcs = [];
+      if (pBucket0) {
+        for (var pbi = 0; pbi < pBucket0.length; pbi++) {
+          var candP = pBucket0[pbi];
+          if (candP.alive && !candP.prison && candP.x === p.x && candP.y === p.y && candP.z === p.z) {
+            hereNpcs.push(candP);
+          }
+        }
+      }
 
       var pPassive = (LS.Industry && LS.Industry.getExpectedDailyPassiveWen) ? LS.Industry.getExpectedDailyPassiveWen(p) : 0;
       var playerInSurvivalEmergency =
@@ -1744,7 +1781,15 @@
       if (!skipPlayerIntent && p.alive && !triggered) {
         this.runIntentBrain(p, hereNpcs);
       }
-      if (p.alive) this.refreshResultTraits(p);
+      if (p.alive) {
+        this.refreshResultTraits(p);
+        addBucketActor(p);
+        if (p.partyMembers && p.partyMembers.length) {
+          for (var pmi = 0; pmi < p.partyMembers.length; pmi++) {
+            addBucketActor(LS.State.findActor(p.partyMembers[pmi]));
+          }
+        }
+      }
 
       for (var i = 0; i < s.npcs.length; i++) {
         var npc = s.npcs[i];
@@ -1761,11 +1806,16 @@
           }
           this.refreshResultTraits(npc);
           this.updateNpcDynamicIntent(npc);
-          var peers = s.npcs.filter(function (o) {
-            return o.alive && !o.prison && o.id !== npc.id && o.x === npc.x && o.y === npc.y && o.z === npc.z;
-          });
-          if (p.alive && !p.prison && p.x === npc.x && p.y === npc.y && p.z === npc.z) {
-            peers.push(p);
+          var prevNX = npc.x, prevNY = npc.y, prevNZ = npc.z;
+          var bArr = tileBuckets[prevNX + "," + prevNY + "," + (prevNZ || 0)];
+          var peers = [];
+          if (bArr) {
+            for (var kbi = 0; kbi < bArr.length; kbi++) {
+              var o = bArr[kbi];
+              if (o !== npc && o.alive && !o.prison && o.x === prevNX && o.y === prevNY && o.z === prevNZ) {
+                peers.push(o);
+              }
+            }
           }
           var nPassive = (LS.Industry && LS.Industry.getExpectedDailyPassiveWen) ? LS.Industry.getExpectedDailyPassiveWen(npc) : 0;
           var npcUrgent = !!npc.prison || !!npc.cangue || (npc.cangueDays || 0) > 0 ||
@@ -1782,6 +1832,14 @@
           }
           if (!npcTriggered && npc.alive) {
             this.runIntentBrain(npc, peers, 4);
+          }
+          if (npc.alive && !npc.prison && (npc.x !== prevNX || npc.y !== prevNY || npc.z !== prevNZ)) {
+            addBucketActor(npc);
+            if (npc.partyMembers && npc.partyMembers.length) {
+              for (var nmi = 0; nmi < npc.partyMembers.length; nmi++) {
+                addBucketActor(LS.State.findActor(npc.partyMembers[nmi]));
+              }
+            }
           }
         }
       }

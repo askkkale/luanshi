@@ -259,7 +259,8 @@
             if (!rl) return;
             var permanentFeud = rl.title && /血仇|杀父|血辱|叛徒|贪墨死仇|监斩/.test(rl.title);
             if ((rl.hatred || 0) > 0 && !permanentFeud) {
-              rl.hatred = Math.max(0, rl.hatred - hatDecay);
+              var effHatDrop = (rl.hatred >= 45) ? Math.max(1, Math.floor(hatDecay * 0.45)) : hatDecay;
+              rl.hatred = Math.max(0, rl.hatred - effHatDrop);
               if (rl.title === "死仇" && rl.hatred < 30) rl.title = "";
             }
 

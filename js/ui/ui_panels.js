@@ -6,13 +6,32 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function escJsArg(str) {
+    var jsSafe = String(str === undefined || str === null ? "" : str)
+      .replace(/\\/g, "\\\\")
+      .replace(/\r|\n/g, " ")
+      .replace(/"/g, '\\"')
+      .replace(/'/g, "\\'");
+    return esc(jsSafe);
   }
 
   LS.UI = LS.UI || {};
 
   LS.extend(LS.UI, {
     esc: esc,
+    escJsArg: escJsArg,
+    notify: function (msg) {
+      if (this.toast) {
+        this.toast(msg);
+      } else {
+        LS.State.addLog("normal", String(msg || ""));
+        this.renderLogs();
+      }
+    },
     logFilter: "all",
     wealthTab: "jobs",
     wbCollapsed: false,
@@ -145,17 +164,27 @@
     },
 
     confirmHardReset: function () {
-      var self = this;
-      if (confirm("确定彻底毁灭当前世界、清空所有前世遗冢并重新生成新乱世吗？")) {
-        LS.World.setSpeed(0);
-        LS.State.createNewWorld();
-        var chkPause = document.getElementById("chk-urgent-pause");
-        if (chkPause) chkPause.checked = !!LS.State.current.autoPauseUrgent;
-        self.closeModal();
-        self.renderIntentBar();
-        self.updateSpeedButtons();
-        self.renderAll(true);
-      }
+      var html =
+        "<div class='card dead-banner' style='border-color:var(--red)'>" +
+        "<div class='card-title'><span class='red'>确认彻底毁灭并重开乱世？</span></div>" +
+        "<div style='font-size:12.5px;margin-bottom:10px'>此操作将彻底清空当前时间线、所有人物恩怨与前世遗冢，重新生成第 1 世全新洛州界（不可撤销）。</div>" +
+        "<div class='btn-grid'>" +
+        "<button class='btn btn-danger' onclick='LS.UI.executeHardReset()'>确认毁灭重开</button>" +
+        "<button class='btn' onclick='LS.UI.closeModal()'>取消返回</button>" +
+        "</div></div>";
+      this.openModal("重开新乱世确认", html);
+    },
+
+    executeHardReset: function () {
+      LS.World.setSpeed(0);
+      LS.State.createNewWorld();
+      var chkPause = document.getElementById("chk-urgent-pause");
+      if (chkPause) chkPause.checked = !!LS.State.current.autoPauseUrgent;
+      this.closeModal();
+      this.renderIntentBar();
+      this.updateSpeedButtons();
+      this.renderAll(true);
+      this.notify("已重开第 1 世全新乱世");
     },
 
     toggleAutoPauseUrgent: function (checked) {
@@ -799,7 +828,7 @@
           "<div style='display:flex;justify-content:space-between;align-items:center;margin-top:4px'>" +
           "<span class='muted' style='font-size:11px'>" + (here ? "已在当地" : ("距此 " + dist + " 格")) + "</span>" +
           "<button class='btn btn-sm " + (going ? "btn-gold" : "") + "' " + (here || !p.alive ? "disabled" : "") +
-          " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + "," + wz + ",\"" + esc(w.name) + "\")'>" +
+          " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + "," + wz + ",\"" + escJsArg(w.name) + "\")'>" +
           (here ? "当前所在" : (going ? "正在赶赴..." : "动身前往 ▸")) + "</button></div></div>";
       }).join("");
 
@@ -818,7 +847,7 @@
           (!here ? (" <span class='muted' style='font-size:11px'>[距" + nDist + "格]</span>") : "") + stockTag + "</div>" +
           "<div style='display:flex;gap:4px;flex-shrink:0'>" +
           "<button class='btn btn-sm " + (going ? "btn-gold" : "") + "' " + (here || !p.alive ? "disabled" : "") +
-          " onclick='LS.UI.navToCoord(" + mn.x + "," + mn.y + "," + mn.z + ",\"" + esc(mn.label) + "\")'>" + (here ? "在此" : (going ? "赶赴中" : "前往 ▸")) + "</button>" +
+          " onclick='LS.UI.navToCoord(" + mn.x + "," + mn.y + "," + mn.z + ",\"" + escJsArg(mn.label) + "\")'>" + (here ? "在此" : (going ? "赶赴中" : "前往 ▸")) + "</button>" +
           "<button class='btn btn-sm' onclick='LS.UI.delMapNote(" + idx + ")'>删除</button></div></div>";
       }).join("") : "<div class='muted' style='font-size:11.5px;padding:4px 0'>暂未记录个人坐标。凡你亲自「勘测此地」破隐的玄铁矿脉/灵药圃/古墓、购得老山客残图、亲身踏足的城底暗渠/秘坛，均会自动收录于此（绝不透视未知点）；亦可在上方随手记录坐标。</div>";
 
@@ -836,7 +865,7 @@
           (il.prison ? "<span class='red'>(0,0,0) 洛州州狱在押</span>" : ("<span class='gold'>(" + tx + ", " + ty + ", " + tz + ")</span>")) +
           (!here ? (" <span class='muted' style='font-size:11px'>[距" + iDist + "格]</span>") : "") + "</div>" +
           "<div style='display:flex;gap:4px;flex-shrink:0'>" +
-          "<button class='btn btn-sm' " + (here || !p.alive ? "disabled" : "") + " onclick='LS.UI.navToCoord(" + tx + "," + ty + "," + tz + ",\"" + esc(tn.name) + "\")'>" + (here ? "同处" : "追访 ▸") + "</button>" +
+          "<button class='btn btn-sm' " + (here || !p.alive ? "disabled" : "") + " onclick='LS.UI.navToCoord(" + tx + "," + ty + "," + tz + ",\"" + escJsArg(tn.name) + "\")'>" + (here ? "同处" : "追访 ▸") + "</button>" +
           "<button class='btn btn-sm btn-gold' onclick='LS.UI.openNpcModal(\"" + tn.id + "\")'>名刺</button></div></div>";
       }).join("") : "<div class='muted' style='font-size:11.5px;padding:4px 0'>暂无近期飞鸽回信或茶肆眼线查明的人物落脚点（可在【众生】名刺中对亲友飞鸽问讯，或在商埠茶肆/官驿向眼线打听）。</div>";
 
@@ -1250,7 +1279,7 @@
             var isHereW = (p.x === w.x && p.y === w.y && p.z === 0);
             var isDestW = (p.autoDest && p.autoDest.x === w.x && p.autoDest.y === w.y && p.autoDest.z === 0);
             return "<button class='btn btn-sm " + (isHereW || isDestW ? "btn-gold" : "") + "' " + (isHereW ? "disabled" : "") +
-              " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + ",0,\"" + esc(w.name) + "\")'>" +
+              " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + ",0,\"" + escJsArg(w.name) + "\")'>" +
               esc(w.name) + "(" + w.x + "," + w.y + ") · " + esc(w.spec.split("｜")[0].trim()) +
               (isHereW ? " [本城]" : (isDestW ? " [赶赴中]" : " ▸")) + "</button>";
           }).join("");
@@ -1747,7 +1776,7 @@
         return "<div class='way-row'><div><strong class='" + (w.isHub ? "gold" : "") + "'>" + esc(w.name) + "</strong> " +
           "<span class='muted'>(" + w.x + "," + w.y + (w.z ? ("," + w.z) : "") + ") · " + esc(w.spec) + "</span></div>" +
           "<button class='btn btn-sm " + (going ? "btn-gold" : "") + "' " + (here || !p.alive ? "disabled" : "") +
-          " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + "," + (w.z || 0) + ",\"" + esc(w.name) + "\")'>" +
+          " onclick='LS.UI.navToCoord(" + w.x + "," + w.y + "," + (w.z || 0) + ",\"" + escJsArg(w.name) + "\")'>" +
           (here ? "在此" : (going ? "赶赴中" : "前往")) + "</button></div>";
       }).join("");
 
@@ -1761,7 +1790,7 @@
           "<span class='muted'>(" + mn.x + "," + mn.y + "," + mn.z + ")</span>" + stockTag + "</div>" +
           "<div style='display:flex;gap:3px;flex-shrink:0'>" +
           "<button class='btn btn-sm' " + (here || !p.alive ? "disabled" : "") +
-          " onclick='LS.UI.navToCoord(" + mn.x + "," + mn.y + "," + mn.z + ",\"" + esc(mn.label) + "\")'>" + (here ? "在此" : "前往") + "</button>" +
+          " onclick='LS.UI.navToCoord(" + mn.x + "," + mn.y + "," + mn.z + ",\"" + escJsArg(mn.label) + "\")'>" + (here ? "在此" : "前往") + "</button>" +
           "<button class='btn btn-sm' onclick='LS.UI.delMapNote(" + idx + ")'>×</button></div></div>";
       }).join("") : "<div class='muted' style='font-size:11px;padding-top:3px'>（尚未亲手勘破矿墓或随手标点；亲历发现的矿脉古墓与暗渠秘坛将自动归档于此）</div>";
 
@@ -1808,12 +1837,35 @@
       var p = LS.State.current.player;
       if (!p || !p.alive) return;
       var defTitle = LS.World.getZoneTitle(p.x, p.y, p.z).slice(0, 10);
-      var note = window.prompt("为当前坐标 (" + p.x + "," + p.y + "," + p.z + ") 添加随身手札备注（最多16字）：", defTitle);
-      if (note === null) return;
+      var html =
+        "<div class='card'>" +
+        "<div class='card-title'><span>记录当前坐标 (" + p.x + ", " + p.y + ", " + p.z + ")</span></div>" +
+        "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>为当前地点填写随身手札备注（最多 16 字，随时可在舆图或坐标手札一键路引返回）：</div>" +
+        "<input id='inp-modal-mapnote' type='text' class='search-inp' style='width:100%;margin-bottom:10px' maxlength='16' value='" + esc(defTitle) + "' />" +
+        "<div class='btn-grid'>" +
+        "<button class='btn btn-gold' onclick='LS.UI.submitModalMapNote()'>记入手札</button>" +
+        "<button class='btn' onclick='LS.UI.closeModal()'>取消</button>" +
+        "</div></div>";
+      this.openModal("随身舆图手札 · 记坐标", html);
+      setTimeout(function () {
+        var inp = document.getElementById("inp-modal-mapnote");
+        if (inp && inp.focus) { inp.focus(); if (inp.select) inp.select(); }
+      }, 30);
+    },
+
+    submitModalMapNote: function () {
+      var p = LS.State.current.player;
+      if (!p || !p.alive) { this.closeModal(); return; }
+      var defTitle = LS.World.getZoneTitle(p.x, p.y, p.z).slice(0, 10);
+      var inp = document.getElementById("inp-modal-mapnote");
+      var note = inp ? inp.value : defTitle;
+      var clean = (note || defTitle).trim().slice(0, 16);
+      this.closeModal();
       this.act(function () {
-        LS.State.recordMapNote(p, p.x, p.y, p.z, (note || defTitle).trim().slice(0, 16), "custom");
-        LS.State.addLog("normal", "【手札记标】已将坐标 (" + p.x + "," + p.y + "," + p.z + ") 记入舆图路引手札。");
+        LS.State.recordMapNote(p, p.x, p.y, p.z, clean, "custom");
+        LS.State.addLog("normal", "【手札记标】已将坐标 (" + p.x + "," + p.y + "," + p.z + ")「" + clean + "」记入舆图路引手札。");
       });
+      this.notify("已记入坐标手札：" + clean);
     },
 
     delMapNote: function (idx) {
@@ -1892,7 +1944,6 @@
     expiate: function () { this.act(function () { LS.Events.Economy.expiateKarma(LS.State.current.player); }); },
     buyShopItem: function (id) { this.act(function () { LS.Events.Economy.buyItem(LS.State.current.player, id); }); },
     repairGear: function () { this.act(function () { LS.Events.Economy.repairGear(LS.State.current.player); }); },
-    forge: function (isArmor) { this.forgeMode(isArmor, "master"); },
     forgeMode: function (isArmor, mode) {
       this.act(function () {
         LS.Events.Economy.forgeGear(LS.State.current.player, isArmor, mode || "master");

@@ -1580,6 +1580,9 @@
       var totalLeaveWen = actor.wen + (actor.bankWen || 0);
 
       var partyAll = this.getPartyMembers(actor, true).filter(function (m) { return m.id !== actor.id && m.alive; });
+      var partyOnSite = partyAll.filter(function (m) {
+        return !m.prison && m.x === actor.x && m.y === actor.y && m.z === actor.z;
+      });
       if (actor.partyLeaderId) this.leaveParty(actor);
       if (actor.partyMembers && actor.partyMembers.length) {
         var selfRef = this;
@@ -1590,9 +1593,15 @@
         actor.partyMembers = [];
       }
 
+      if (killer && killer.alive && partyAll.length > 0) {
+        partyAll.forEach(function (pm) {
+          LS.State.adjustRel(pm, killer, { hatred: 75, favor: -60 }, "血仇");
+        });
+      }
+
       var inheritedBy = null;
-      if (partyAll.length > 0) {
-        inheritedBy = partyAll[0];
+      if (partyOnSite.length > 0) {
+        inheritedBy = partyOnSite[0];
         if (totalLeaveWen > 0) this.addWen(inheritedBy, totalLeaveWen);
         if (actor.manuals && actor.manuals.length) {
           actor.manuals.forEach(function (mName) {
@@ -1608,15 +1617,10 @@
             if (actor.bag[iid] > 0) LS.State.addItem(inheritedBy, iid, actor.bag[iid]);
           });
         }
-        if (killer && killer.alive) {
-          partyAll.forEach(function (pm) {
-            LS.State.adjustRel(pm, killer, { hatred: 75, favor: -60 }, "血仇");
-          });
-        }
         actor.wen = 0; actor.bankWen = 0; actor.silver = 0;
         this.recordLife(inheritedBy, "收敛同道【" + actor.name + "】遗骨与全部遗物", { kindness: 2 }, true);
         if (actor.isPlayer || inheritedBy.isPlayer) {
-          this.addLog("important", "【同道承遗】【" + actor.name + "】身陨，随身银钱、秘籍与兵甲尽由同道【" + inheritedBy.name + "】现场收敛承继！");
+          this.addLog("important", "【同道承遗】【" + actor.name + "】身陨，随身银钱、秘籍与兵甲尽由在场同道【" + inheritedBy.name + "】现场收敛承继！");
         }
       }
 
@@ -1633,17 +1637,18 @@
         }
       }
 
-      var actorPower = LS.Combat ? LS.Combat.calcPower(actor) : 30;
-      var worth = Math.floor(totalLeaveWen / 250) + (actor.manuals ? actor.manuals.length * 40 : 0) + (actor.fame || 0);
-      if ((!inheritedBy && (actor.isPlayer || actorPower >= 115 || worth >= 240)) || actor.isPlayer) {
-        var bestCombat = "quanzhang";
-        var bestVal = 0;
-        LS.Data.COMBAT_SKILLS.forEach(function (cid) {
-          if (actor.skills[cid].lv > bestVal) {
-            bestVal = actor.skills[cid].lv;
-            bestCombat = cid;
-          }
-        });
+      var bestCombat = "quanzhang";
+      var bestVal = 0;
+      LS.Data.COMBAT_SKILLS.forEach(function (cid) {
+        if (actor.skills[cid].lv > bestVal) {
+          bestVal = actor.skills[cid].lv;
+          bestCombat = cid;
+        }
+      });
+      var woundPenPre = (LS.Combat && LS.Combat.calcWoundPoisonPenalty) ? LS.Combat.calcWoundPoisonPenalty(actor) : 0;
+      var actorPower = (LS.Combat ? LS.Combat.calcPower(actor) : 30) + woundPenPre;
+      var worth = Math.floor(totalLeaveWen / 250) + (actor.manuals ? actor.manuals.length * 42 : 0) + (actor.fame || 0) + ((actor.weaponBonus || 0) >= 10 ? 60 : 0);
+      if ((!inheritedBy && !this.isChild(actor) && (actor.isPlayer || bestVal >= 32 || actorPower >= 88 || worth >= 115 || totalLeaveWen >= 450 || (actor.rankLv || 0) >= 1)) || actor.isPlayer) {
 
         var keepWeapon = !inheritedBy && actor.weaponId && actor.weaponId !== "w_dagger" && (actor.weaponBonus || 0) > 4;
         var resolvedWName = keepWeapon ? (actor.weaponName || LS.Data.getWeaponMeta(actor.weaponId).name) : "";
@@ -1715,19 +1720,22 @@
         var isCourtKiller = (killer.factionId === "gov_luozhou");
         var isOutlawVictim = (actor.factionId === "sect_xuehou" || actor.factionId === "sect_jieqing" ||
           (actor.infamy || 0) >= 24 || (actor.hidden && (actor.hidden.karma || 0) >= 45));
-        if ((myRelK.hatred || 0) < 50 && !(isCourtKiller && isOutlawVictim)) {
+        if (!(isCourtKiller && isOutlawVictim)) {
           var witnesses = s ? ([s.player].concat(s.npcs || [])).filter(function (w) {
             return w && w.alive && w.id !== killer.id && w.id !== actor.id &&
               w.partyLeaderId !== killer.id && killer.partyLeaderId !== w.id &&
               w.x === actor.x && w.y === actor.y && w.z === actor.z;
           }) : [];
-          var inGovTown = (actor.x === 0 && actor.y === 0 && actor.z === 0);
-          if (witnesses.length > 0 || inGovTown) {
-            if (isCourtKiller && LS.World && LS.World.enforceSectDiscipline) {
+          var kSurfT = (LS.World && LS.World.getTerrainAt) ? LS.World.getTerrainAt(actor.x, actor.y, actor.z) : null;
+          var inPublicTown = (actor.z === 0 && ((actor.x === 0 && actor.y === 0) || !!(kSurfT && kSurfT.hasMarket)));
+          if (witnesses.length > 0 || inPublicTown) {
+            var isVengeanceKill = (myRelK.hatred || 0) >= 50;
+            if (isCourtKiller && !isVengeanceKill && LS.World && LS.World.enforceSectDiscipline) {
               LS.World.enforceSectDiscipline(killer, "知法犯法无故滥杀【" + actor.name + "】", 3, true);
             }
             if (killer.factionId !== "gov_luozhou") {
-              var bountyAdd = actor.rankLv >= 3 ? randInt(15, 45) : (actor.factionId ? randInt(8, 22) : randInt(3, 10));
+              var rawBounty = actor.rankLv >= 3 ? randInt(16, 45) : (actor.factionId ? randInt(9, 22) : randInt(6, 14));
+              var bountyAdd = isVengeanceKill ? Math.max(6, Math.round(rawBounty * 0.65)) : rawBounty;
               killer.bounty = clamp((killer.bounty || 0) + bountyAdd, 0, 200);
             }
             if (LS.World && LS.World.markHeatSpot) {
@@ -1743,7 +1751,11 @@
               var kFac = this.getFaction(killer.factionId);
               var sameSectKill = (actor.factionId && actor.factionId === killer.factionId);
               if (kFac && kFac.righteous && LS.World && LS.World.enforceSectDiscipline) {
-                LS.World.enforceSectDiscipline(killer, (sameSectKill ? "同室操戈弑杀同门【" : "无故滥杀【") + actor.name + "】", sameSectKill ? 3 : 2);
+                LS.World.enforceSectDiscipline(
+                  killer,
+                  (sameSectKill ? "同室操戈弑杀同门【" : (isVengeanceKill ? "当众私斗手刃【" : "无故滥杀【")) + actor.name + "】",
+                  sameSectKill ? 3 : (isVengeanceKill ? 1 : 2)
+                );
               }
             }
           }

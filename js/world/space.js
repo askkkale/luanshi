@@ -25,16 +25,10 @@
       return LS.Data.TERRAINS[0];
     },
 
-    // v2.1.3 严格判定五大真实商埠与普通官道/边塞极简驿站
+    // v2.1.3 严格判定五大真实商埠
     isMarketHubAt: function (x, y) {
       var lm = LS.Data.LANDMARKS && LS.Data.LANDMARKS[x + "," + y];
       return !!(lm && lm.isMarketHub);
-    },
-
-    isPostStationAt: function (x, y) {
-      if (this.isMarketHubAt(x, y)) return false;
-      var t = this.getTerrainAt(x, y, 0);
-      return !!(t && t.hasPostStation);
     },
 
     getTerrainAt: function (x, y, z) {

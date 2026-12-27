@@ -175,8 +175,8 @@
     poisonNpc: function (actor, target) {
       if (!actor || !target || !actor.alive || !target.alive) return false;
       var hasBagVenom = LS.State.consumeItem(actor, "venom", 1);
-      if (!hasBagVenom && actor.skills.dushu.lv < 30) {
-        if (actor.isPlayer) LS.State.addLog("normal", "行囊中无【奇毒散包】且毒术造诣不足（需30），无法配毒暗算。");
+      if (!hasBagVenom && actor.skills.dushu.lv < 18) {
+        if (actor.isPlayer) LS.State.addLog("normal", "行囊中无【奇毒散包】且毒术造诣不足（需18），无法配毒暗算。");
         return false;
       }
 
@@ -984,7 +984,8 @@
           jqAss.monthlyFlowWen = (jqAss.monthlyFlowWen || 0) + cutAss;
           LS.State.addFactionWen(jqAss, cutAss);
         }
-        killerPower = 95 + LS.State.randInt(15, 65);
+        var baseAssPow = Math.max(118, Math.round(LS.Combat.calcPower(target) * (ch.mode === "canal" ? 0.96 : 0.88)));
+        killerPower = baseAssPow + LS.State.randInt(-12, 46);
       }
       actor.hidden.karma = LS.State.clamp((actor.hidden.karma || 0) + 14, 0, 200);
       var targetPower = LS.Combat.calcPower(target) + LS.State.randInt(1, 35);

@@ -601,23 +601,24 @@
       if (lethal && hitRes.fatalPending) {
         var directLoot = this.lootVictim(winner, loser, true);
         if (directLoot) aftermathNote = " 战后自尸身搜得" + directLoot + "。";
-      } else if (lethal && loser.alive && absDiff >= 34) {
+      } else if (lethal && loser.alive && absDiff >= 16) {
         var wProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(winner) : { kindness: 50, goodBias: 1, evilBias: 1, viciousBias: 0.5, orderBias: 1, chaosBias: 1, greedBias: 1, emoMult: 1 };
         var wFac = winner.factionId ? LS.State.getFaction(winner.factionId) : null;
         var wRighteous = !!(wFac && (wFac.righteous || wFac.line === "court"));
         var sameSectFight = !!(winner.factionId && winner.factionId === loser.factionId);
         var relWL = LS.State.getRel(winner, loser.id, loser.name);
         var hatredVal = relWL.hatred || 0;
-        var hasBloodHatred = hatredVal >= 70;
+        var hasBloodHatred = hatredVal >= 56;
         var ruthBias = hasBloodHatred ? wProf.evilBias : (wProf.viciousBias !== undefined ? wProf.viciousBias : wProf.evilBias);
-        var hatredMult = hatredVal < 25
-          ? (0.04 + (hatredVal / 25) * 0.20)
-          : (0.24 + Math.pow((hatredVal - 25) / 34, 1.35));
+        var hatredMult = hatredVal < 22
+          ? (0.05 + (hatredVal / 22) * 0.22)
+          : (0.27 + Math.pow((hatredVal - 22) / 26, 1.48));
         var karmaMult = 0.85 + Math.min(1.2, (winner.hidden.karma || 0) / 90);
         var madMult = (winner.poisons && winner.poisons.illusion >= 24) ? 2.4 : 1.0;
         var sectTabooMult = (wRighteous && sameSectFight) ? 0.12 : (wRighteous ? 0.36 : 1.0);
+        var marginKillScale = absDiff >= 34 ? 1.0 : (absDiff >= 24 ? 0.76 : 0.52);
 
-        // v2.1.5_2 战后处决接入现场目击耳目与属地算账：闹市无仇劫财以夺财留命为主，荒野暗渠无第三人目击时凶徒灭口率上升
+        // v2.1.5_4 战后处决接入现场目击耳目与属地算账：闹市无仇劫财以夺财留命为主，血仇当街撞见或荒野暗渠无目击灭口时杀心显著上升
         var sAft = LS.State.current;
         var wx = winner.x, wy = winner.y, wz = winner.z;
         var wt = (LS.World && LS.World.getTerrainAt) ? LS.World.getTerrainAt(wx, wy, wz) : null;
@@ -639,23 +640,31 @@
             }
           }
         }
+        var silencingDrive = (!isPublicScene && thirdWitnessCnt === 0 && wProf.kindness < 38)
+          ? LS.State.clamp((38 - wProf.kindness) * 0.022, 0, 0.62)
+          : 0;
+        var killMotiveMult = Math.max(hatredMult, silencingDrive);
         var witnessKillMult = (isPublicScene || thirdWitnessCnt > 0)
-          ? (hasBloodHatred ? 0.65 : 0.14)
-          : ((wProf.kindness < 36 || hasBloodHatred) ? 1.60 : 0.45);
+          ? (hasBloodHatred ? 0.92 : (hatredVal >= 40 ? 0.44 : 0.14))
+          : ((wProf.kindness < 38 || hasBloodHatred) ? 1.95 : 0.55);
 
         var aftPool = [
-          { act: "spare", w: 38 * wProf.goodBias * wProf.orderBias * (wRighteous && sameSectFight ? 3.2 : 1.0) }
+          { act: "spare", w: 33 * wProf.goodBias * wProf.orderBias * (wRighteous && sameSectFight ? 3.2 : 1.0) }
         ];
-        if (!loser.isPlayer || absDiff >= 48) {
+        if (!loser.isPlayer || absDiff >= 46) {
           aftPool.push({
             act: "execute",
-            w: 18 * ruthBias * wProf.chaosBias * wProf.emoMult * hatredMult * karmaMult * madMult * sectTabooMult * witnessKillMult
+            w: 21 * marginKillScale * ruthBias * wProf.chaosBias * wProf.emoMult * killMotiveMult * karmaMult * madMult * sectTabooMult * witnessKillMult
           });
         }
-        if (loser.manuals && loser.manuals.length > 0) {
+        var hasUnlearnedBook = (loser.manuals || []).some(function (mn) {
+          var bm = LS.Data.getManualMeta(mn.replace("·残篇", ""));
+          return bm && !(winner.bookProgress && winner.bookProgress[bm.id]);
+        });
+        if (hasUnlearnedBook) {
           aftPool.push({
             act: "torture",
-            w: 11 * ruthBias * wProf.greedBias * (isPublicScene ? 0.22 : 1.0) * (wRighteous && sameSectFight ? 0.08 : (wRighteous ? 0.28 : 1.0))
+            w: 6.5 * ruthBias * wProf.greedBias * (isPublicScene ? 0.18 : 0.85) * (wRighteous && sameSectFight ? 0.08 : (wRighteous ? 0.28 : 1.0))
           });
         }
         var aftPicked = LS.Events.weightedPick ? LS.Events.weightedPick(aftPool) : { act: "spare" };

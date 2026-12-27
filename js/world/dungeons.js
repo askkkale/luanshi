@@ -148,9 +148,6 @@
       var h = leader.hidden;
       return (h.discipline <= 44 && h.kindness <= 52) || (h.kindness <= 34 && h.discipline <= 56);
     },
-    isGreedyGovernor: function () {
-      return this.isCorruptGovernor();
-    },
 
     getJailedActors: function () {
       var s = LS.State.current;
@@ -159,9 +156,6 @@
       return all.filter(function (a) {
         return a && a.alive && !!a.prison;
       });
-    },
-    getPrisoners: function () {
-      return this.getJailedActors();
     },
 
     getPresentCourtOfficers: function (x, y, z) {
@@ -191,36 +185,6 @@
     },
     getGovOfficersAt: function (x, y, z) {
       return this.getPresentCourtOfficers(x, y, z);
-    },
-
-    // v2.1.3 暗中犯罪得手后的极低概率「第三者偶发瞥见」检定（无人目击则彻底完美脱身）
-    rollCovertThirdPartySpotted: function (offender, victim, baseRate) {
-      var s = LS.State.current;
-      if (!s || !offender || !offender.alive) return null;
-      var x = offender.x, y = offender.y, z = offender.z;
-      var bystanders = ([s.player].concat(s.npcs || [])).filter(function (w) {
-        if (!w || !w.alive || w.prison || w.cangue || (w.cangueDays || 0) > 0 || LS.State.isChild(w)) return false;
-        if (w.id === offender.id || (victim && w.id === victim.id)) return false;
-        if (w.partyLeaderId === offender.id || offender.partyLeaderId === w.id) return false;
-        return w.x === x && w.y === y && w.z === z;
-      });
-      if (!bystanders.length) return null;
-
-      var officers = this.getPresentCourtOfficers(x, y, z).filter(function (o) { return o.id !== offender.id; });
-      var hereFac = this.getFactionAt(x, y, z);
-      var sectGuards = (hereFac && hereFac.line === "jianghu") ? bystanders.filter(function (b) { return b.factionId === hereFac.id; }) : [];
-      var shopDefs = (z === 0 && LS.Industry && LS.Industry.getActiveShopDefendersAt) ? LS.Industry.getActiveShopDefendersAt(x, y, 0) : [];
-      var enforcerCnt = officers.length + sectGuards.length + shopDefs.length;
-
-      var nd = this.getSparseNode(x, y, 0, false);
-      var sec = (nd && nd.security !== undefined) ? nd.security : 65;
-      var stealthFactor = LS.State.clamp(0.75 + (offender.skills.qinggong.lv || 0) * 0.008 + (offender.attrs.agi || 35) * 0.006, 0.75, 2.25);
-      var crowdMult = (0.55 + sec / 160) * (1 + Math.min(3, enforcerCnt) * 0.30 + Math.min(4, bystanders.length) * 0.06);
-      var prob = LS.State.clamp((baseRate || 0.05) * crowdMult / stealthFactor, 0, 0.24);
-      if (Math.random() < prob) {
-        return officers[0] || sectGuards[0] || shopDefs[0] || LS.State.pick(bystanders);
-      }
-      return null;
     },
 
     flogActor: function (actor, blows, reason, allowBribe) {
@@ -743,9 +707,6 @@
         LS.State.addLog("normal", "【打点牢头】塞去 " + LS.State.fmtWen(fee) + " 孝敬钱，牢头满脸堆笑换上干净饭食与干草铺，免去了过堂皮肉私刑。");
       }
       return true;
-    },
-    bribeJailer: function (actor) {
-      return this.payJailerBribe(actor);
     },
 
     prisonAction: function (actor, mode, targetInmateId) {
@@ -1308,9 +1269,12 @@
 
           if (leadOfficer.rankLv <= 1 && offPow > patrolPow * 1.32 && !highRankSpotted) {
             if (offender.isPlayer || (victim && victim.isPlayer)) {
-              LS.State.addLog("normal", "【衙役怯战】街角巡街差役【" + leadOfficer.name + "】瞥见【" + offender.name + "】煞气惊人战力悬殊，竟按住刀柄低头装作未见！");
+              LS.State.addLog("normal", "【衙役怯战】街角巡街差役【" + leadOfficer.name + "】瞥见【" + offender.name + "】煞气惊人战力悬殊，竟按住刀柄低头装作未见（事后仍呈报捕房立档）！");
             }
-            this.markHeatSpot(offender, x, y, z, 8, 1);
+            if (isMurder || crimeType === "robbery" || crimeType === "poison" || crimeType === "scheme_spar") {
+              offender.bounty = Math.min(200, (offender.bounty || 0) + (isMurder ? 12 : 5));
+            }
+            this.markHeatSpot(offender, x, y, z, 10, 1);
           } else {
             var streetBribe = isMinorCrime ? 220 : 850;
             if (!isMurder && !highRankSpotted && (offender.bounty || 0) < 30 && LS.State.getWen(offender) >= streetBribe + 80) {
@@ -1335,9 +1299,9 @@
               if (isMinorCrime) {
                 var priorMult = 1 + Math.min(2.0, ((offender.infamy || 0) / 35) + ((offender.bounty || 0) / 10));
                 var punPool = [
-                  { act: "flog", w: 30 * copProf.orderBias * priorMult },
-                  { act: "cangue", w: (isFirstStreetBrawl ? 36 : 26) * (0.65 + 0.55 * copProf.orderBias) * priorMult },
-                  { act: "jail", w: (isFirstStreetBrawl ? 14 : 9) * priorMult * (highRankSpotted ? 2.0 : 1.0) * (LS.State.getWen(victim || offender) >= 4500 ? 1.6 : 0.80) }
+                  { act: "flog", w: 28 * copProf.orderBias * priorMult },
+                  { act: "cangue", w: (isFirstStreetBrawl ? 34 : 24) * (0.65 + 0.55 * copProf.orderBias) * priorMult },
+                  { act: "jail", w: (isFirstStreetBrawl ? 19 : 13) * priorMult * (highRankSpotted ? 2.0 : 1.0) * (LS.State.getWen(victim || offender) >= 4500 ? 1.6 : 0.90) }
                 ];
                 if (!isFirstStreetBrawl && victim && victim.alive && LS.State.getWen(offender) >= 150 && !highRankSpotted) {
                   punPool.push({ act: "fine", w: 20 * copProf.goodBias * (1 / Math.max(1, priorMult * 0.7)) });
@@ -1439,12 +1403,16 @@
         }
       }
 
-      // 场景 3：未惊动官府/门派，或身处外围商埠与荒野暗渠 —— 走「仅苦主/铺面护院私下解决或记仇」分支
+      // 场景 3：未惊动官府/门派，或身处外围商埠与荒野暗渠 —— 走「商埠里保申详州衙海捕 / 苦主与护院私下解决或记仇」分支
       if (!victim || !victim.alive) {
-        // 苦主已死且在商埠地面有旁人目击但官差漏网：仍给凶手挂躲风声
         var surfT = this.getTerrainAt(x, y, z);
         if (surfT && surfT.hasMarket && z === 0) {
-          this.markHeatSpot(offender, x, y, z, 18, 2);
+          offender.bounty = Math.min(200, (offender.bounty || 0) + 14);
+          offender.infamy = (offender.infamy || 0) + 10;
+          this.markHeatSpot(offender, x, y, z, 22, 2);
+          if (offender.isPlayer) {
+            LS.State.addLog("combat", "【坊市命案·海捕通牒】你在商埠闹市当众闹出人命，本地里保连夜飞马申详洛州镇守府，已签发 14 两海捕文书通缉！");
+          }
         }
         return false;
       }
@@ -1465,10 +1433,18 @@
         }
       }
 
+      var surfTNow = this.getTerrainAt(x, y, z);
+      var inMarketSurface = !!(surfTNow && surfTNow.hasMarket && z === 0);
+      var isPublicFelony = (crimeType === "robbery" || crimeType === "poison" || crimeType === "scheme_spar");
+
       if (LS.Combat.calcPower(defender) < LS.Combat.calcPower(offender) * 0.72) {
         LS.State.adjustRel(victim, offender, { hatred: 55, fear: 22, favor: -50 }, "欺门恶霸");
+        if (inMarketSurface && isPublicFelony && offender.factionId !== "gov_luozhou") {
+          offender.bounty = Math.min(200, (offender.bounty || 0) + 5);
+          this.markHeatSpot(offender, x, y, z, 14, 1);
+        }
         if (offender.isPlayer) {
-          LS.State.addLog("combat", "【仅苦主知觉·势弱隐忍】此事未惊动官差，【" + victim.name + "】虽察觉你所为却慑于你战力不敢当场动手，只死死攥拳将深仇记在心底！");
+          LS.State.addLog("combat", "【仅苦主知觉·势弱隐忍】此事现场无官差弹压，【" + victim.name + "】慑于你战力不敢当场动手，只死死攥拳将深仇记在心底" + (inMarketSurface && isPublicFelony ? "（商埠保甲已向州府递状悬赏 +5两）" : "") + "！");
         } else if (victim.isPlayer) {
           LS.State.addLog("combat", "【势弱认栽】四下无官差介入，【" + offender.name + "】战力强横有恃无恐，你权衡利害只得暂咽恶气记入仇账！");
         }
@@ -1495,6 +1471,10 @@
           );
         }
         return true;
+      }
+      if (offender.alive && inMarketSurface && isPublicFelony && offender.factionId !== "gov_luozhou") {
+        offender.bounty = Math.min(200, (offender.bounty || 0) + 6);
+        this.markHeatSpot(offender, x, y, z, 16, 2);
       }
       return false;
     }

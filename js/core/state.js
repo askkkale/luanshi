@@ -289,14 +289,46 @@
       return sum;
     },
 
+    _actorMap: null,
+    _actorMapRef: null,
+    _actorMapArr: null,
+    _actorMapLen: -1,
+    _actorMapPlayer: null,
+    _actorMapLastId: "",
+
+    rebuildActorIndex: function (s) {
+      if (!s) return null;
+      var map = Object.create(null);
+      if (s.player && s.player.id) map[s.player.id] = s.player;
+      var arr = s.npcs || [];
+      for (var i = 0; i < arr.length; i++) {
+        var n = arr[i];
+        if (n && n.id) map[n.id] = n;
+      }
+      this._actorMapRef = s;
+      this._actorMapArr = arr;
+      this._actorMapLen = arr.length;
+      this._actorMapPlayer = s.player || null;
+      this._actorMapLastId = arr.length > 0 && arr[arr.length - 1] ? (arr[arr.length - 1].id || "") : "";
+      this._actorMap = map;
+      return map;
+    },
+
     findActor: function (id) {
       var s = this.current;
-      if (!s) return null;
+      if (!s || !id) return null;
       if (s.player && s.player.id === id) return s.player;
-      for (var i = 0; i < s.npcs.length; i++) {
-        if (s.npcs[i].id === id) return s.npcs[i];
-      }
-      return null;
+      var arr = s.npcs || [];
+      var lastId = arr.length > 0 && arr[arr.length - 1] ? (arr[arr.length - 1].id || "") : "";
+      var map = (this._actorMap &&
+                 this._actorMapRef === s &&
+                 this._actorMapArr === arr &&
+                 this._actorMapLen === arr.length &&
+                 this._actorMapPlayer === (s.player || null) &&
+                 this._actorMapLastId === lastId)
+        ? this._actorMap
+        : this.rebuildActorIndex(s);
+      return (map && map[id]) || null;
     },
 
     getFaction: function (factionId) {
@@ -564,6 +596,27 @@
         }
       }
 
+      // 2C. 为开局少量邪道/凶悍散人与商贾/正道门人埋入初始江湖旧怨火种（不写死剧本，仅作关系初值促发首年自然摩擦）
+      var feudSeeded = 0;
+      for (var fi1 = 0; fi1 < npcs.length && feudSeeded < 7; fi1++) {
+        var aggN = npcs[fi1];
+        if (!aggN.alive || self.isChild(aggN)) continue;
+        var isEvilOrOutlaw = (aggN.factionId === "sect_xuehou" || aggN.factionId === "sect_jieqing" || (!aggN.factionId && aggN.hidden && aggN.hidden.kindness <= 28));
+        if (!isEvilOrOutlaw) continue;
+        for (var fi2 = npcs.length - 1; fi2 >= 0; fi2--) {
+          var foeN = npcs[fi2];
+          if (!foeN.alive || foeN.id === aggN.id || self.isChild(foeN) || foeN.factionId === aggN.factionId) continue;
+          if (foeN.partyLeaderId === aggN.id || aggN.partyLeaderId === foeN.id) continue;
+          if (foeN.roleTag === "四方行商" || (foeN.factionId && foeN.factionId !== "sect_xuehou" && foeN.factionId !== "sect_jieqing" && (foeN.rankLv || 0) <= 3)) {
+            var initHat = randInt(44, 62);
+            self.adjustRel(aggN, foeN, { hatred: initHat, favor: -36 }, null, { note: "早年江湖争利结下旧怨" });
+            self.adjustRel(foeN, aggN, { hatred: randInt(38, 56), favor: -34 }, null, { note: "曾遭其横行欺压结怨" });
+            feudSeeded++;
+            break;
+          }
+        }
+      }
+
       // 初始化各地标城池的基础编户民户数与治安度
       var nodes = {};
       Object.keys(D.LANDMARKS).forEach(function (xy) {
@@ -578,7 +631,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v2_1_5_3",
+        version: "ea_v2_1_5_4",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -732,6 +785,7 @@
       if (!a.socialCd || typeof a.socialCd !== "object") a.socialCd = {};
       if (a.goalUntilTick === undefined) a.goalUntilTick = 0;
       if (a.dyingElderCdTick === undefined) a.dyingElderCdTick = 0;
+      if (!a.vaultDenyCd || typeof a.vaultDenyCd !== "object") a.vaultDenyCd = {};
       if (!a.teachCd || typeof a.teachCd !== "object") a.teachCd = {};
       if (!a.breakAccum || typeof a.breakAccum !== "object") a.breakAccum = {};
       if (!a.breakCd || typeof a.breakCd !== "object") a.breakCd = {};
@@ -1127,7 +1181,7 @@
         parsed.player.autoDest = null;
       }
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_5_3";
+      parsed.version = "ea_v2_1_5_4";
     },
 
     // v2.1.4 无损脱水序列化（支持双名字 sn、关系积淀 l/m/k/c、玩家坐标手札 mapNotes 与探知 intelLocs）
@@ -1308,6 +1362,14 @@
         });
         if (hasBCd) out.breakCd = pBCd;
       }
+      if (a.fameDuelCd && typeof a.fameDuelCd === "object") {
+        var pFCd = {};
+        var hasFCd = false;
+        Object.keys(a.fameDuelCd).forEach(function (fk) {
+          if ((a.fameDuelCd[fk] || 0) > curTick) { pFCd[fk] = a.fameDuelCd[fk]; hasFCd = true; }
+        });
+        if (hasFCd) out.fameDuelCd = pFCd;
+      }
 
       var bpKeys = a.bookProgress ? Object.keys(a.bookProgress) : [];
       if (bpKeys.length > 0) {
@@ -1454,7 +1516,7 @@
       }).filter(Boolean);
 
       var packed = {
-        version: s.version || "ea_v2_1_5_3",
+        version: s.version || "ea_v2_1_5_4",
         _fmt: 1,
         _skIds: skIds,
         gen: s.gen || 1,
