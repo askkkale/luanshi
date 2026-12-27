@@ -386,9 +386,9 @@
         "<div class='bar-wrap'><div class='bar-fill " + healthCls + "' style='width:" + healthPct + "%'></div></div>" +
         "<div class='bar-wrap'><div class='bar-fill " + stamCls + "' style='width:" + p.stamina + "%'></div></div>" +
         "</div></div>" +
+        "<div class='card'><div class='card-title'><span>六维与容貌</span><span class='muted' style='font-size:10.5px'>决定武艺百工检定与气血</span></div><div class='kv-grid-3'>" + attrHtml + "</div></div>" +
         pinnedHtml +
         partyCardHtml +
-        "<div class='card'><div class='card-title'><span>六维与容貌</span></div><div class='kv-grid-3'>" + attrHtml + "</div></div>" +
         "<div class='card'><div class='card-title'><span>部位内外伤</span><span class='muted'>总伤 " + wTotals.sum + "</span></div>" +
         "<div class='kv-grid'>" + woundHtml + "</div>" + chronicHtml + "</div>" +
         "<div class='card'><div class='card-title'><span>体内毒象</span>" +
@@ -397,8 +397,11 @@
         "<div class='card'><div class='card-title'><span>风评词条</span></div><div>" + traitHtml + "</div></div>"
       );
 
-      if (includeMobileSubPanes) {
+      var curLeft = this.leftTab || "left-char";
+      if (includeMobileSubPanes || curLeft === "left-skills") {
         this.setHtmlKeepScroll("left-skills", this.buildSkillsMatrixHtml(s, p));
+      }
+      if (includeMobileSubPanes || curLeft === "left-bag") {
         this.setHtmlKeepScroll("left-bag", this.buildBagAndManualsHtml(s, p));
       }
     },

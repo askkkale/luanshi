@@ -40,6 +40,7 @@
     esc: esc,
     escJsArg: escJsArg,
     deskModule: "map",
+    leftTab: "left-char",
     charCollapsed: false,
     mobileScreen: "jianghu",
     mobileWorkTab: "duty",
@@ -241,9 +242,22 @@
       });
     },
 
+    setLeftTab: function (tabId) {
+      var target = tabId || "left-char";
+      this.leftTab = target;
+      document.querySelectorAll("#col-char .panel-tabs .tab").forEach(function (b) {
+        b.classList.toggle("active", b.getAttribute("data-tab") === target);
+      });
+      document.querySelectorAll("#col-char .tab-pane").forEach(function (p) {
+        p.classList.toggle("active", p.id === target);
+      });
+      this.renderAll(true);
+    },
+
     bindTabs: function () {
       var self = this;
       document.querySelectorAll(".panel-tabs .tab").forEach(function (btn) {
+        if (btn.getAttribute("onclick")) return;
         btn.addEventListener("click", function () {
           var parent = btn.closest(".panel");
           var tabId = btn.getAttribute("data-tab");
@@ -729,7 +743,7 @@
 
       if (!mobile) {
         if (!this.charCollapsed && this.renderCharSidebar) {
-          this.renderCharSidebar(s, p, false);
+          this.renderCharSidebar(s, p, true);
         }
         if (this.renderDesktopCanvas) {
           this.renderDesktopCanvas(s, p);

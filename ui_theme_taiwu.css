@@ -683,14 +683,11 @@ body.char-collapsed #col-char {
 }
 
 @media (min-width: 1081px) {
-  #col-char #left-char {
-    display: block !important;
-    flex: 1;
-    overflow-y: auto;
-    padding: 10px;
-  }
-  #col-char #left-skills,
-  #col-char #left-bag {
+  .mobile-only,
+  .mobile-status-bar,
+  .mobile-nav,
+  .mobile-thumb-dock,
+  .mobile-intent-sheet {
     display: none !important;
   }
 }
@@ -1196,6 +1193,9 @@ body.char-collapsed #col-char {
   }
 
   .mobile-nav {
+    display: grid !important;
+    grid-template-columns: repeat(5, 1fr);
+    width: 100%;
     background: var(--panel) !important;
     border-top: 1px solid var(--border) !important;
   }
