@@ -575,7 +575,7 @@
         "<div class='card'>" +
         "<div class='card-title'><span>" + esc(p.name) + (p.secularName && p.secularName !== p.name ? (" <span class='muted' style='font-weight:400'>(俗名:" + esc(p.secularName) + ")</span>") : "") + " (" + esc(p.gender || "男") + ") · " + p.age + "岁 (第" + s.gen + "世)" + overrideBadge + "</span><span class='tag tag-gold'>立场：" + esc(p.stance) + "</span></div>" +
         "<div class='kv-grid'>" +
-        "<div>出身：" + esc(p.origin) + " <span class='muted'>(" + esc(p.orientation || "异性恋") + ")</span></div>" +
+        "<div>出身：" + esc(p.origin) + "</div>" +
         "<div>综合战力：<span class='gold'>" + power + "</span></div>" +
         "<div>势力：" + esc(fac ? fac.name : "无门无派") + "</div>" +
         "<div>身份：" + esc(p.rank) + (p.factionId ? " <span class='muted'>(贡献" + (p.contrib || 0) + ")</span>" : "") + "</div>" +

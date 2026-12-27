@@ -1,5 +1,5 @@
 /* ============================================================================
- * 《乱世》EA v2.1.5_3 太吾风 UI 增强层 (js/ui/ui_taiwu_enhance.js)
+ * 《乱世》EA v2.1.5_5 太吾风 UI 增强层 (js/ui/ui_taiwu_enhance.js)
  * 无侵入式增强（严守半透明黑盒与非全知迷雾铁律）：
  * 1. 暖玄墨 / 古宣纸双主题实时切换（电脑顶栏一键切 + 手机/电脑【系统设置】卡片切换）
  * 2. 完整 13×13 (X,Y ∈ [-6,6]) × 五层 (Z ∈ [-2,+2]) 洛州界水墨迷雾舆图：
@@ -78,6 +78,13 @@
 
     var curPZ = p.z || 0;
     var landmarks = (LS.Data && LS.Data.LANDMARKS) ? LS.Data.LANDMARKS : {};
+    var pubWayByCoord = {};
+    var pubWays = (LS.Data && Array.isArray(LS.Data.PUBLIC_WAYPOINTS)) ? LS.Data.PUBLIC_WAYPOINTS : [];
+    for (var wi = 0; wi < pubWays.length; wi++) {
+      var pw = pubWays[wi];
+      if (!pw) continue;
+      pubWayByCoord[pw.x + "," + pw.y + "," + (pw.z || 0)] = pw;
+    }
 
     // 1. 整理玩家个人亲历坐标手札 (p.mapNotes)
     var notesMap = {};
@@ -169,6 +176,7 @@
         var tileT = (viewZ === 0) ? surfT : ((LS.World && LS.World.getTerrainAt) ? LS.World.getTerrainAt(gx, gy, viewZ) : surfT);
         var lm = (viewZ === 0) ? landmarks[key2] : null;
         var fac = facByCoord[key3] || null;
+        var pubWay = (!lm && !fac) ? (pubWayByCoord[key3] || null) : null;
         var note = notesMap[key3] || null;
         var intelNames = intelMap[key3] || null;
         var grave = graveByCoord[key3] || null;
@@ -183,14 +191,14 @@
           var lnd = LS.World.getSparseNode(gx, gy, viewZ, false);
           localUnlocked = !!(lnd && (lnd.unlockedZ || lnd.resource));
         }
-        var reachable = (viewZ === 0) || (viewZ >= surfMin && viewZ <= surfMax) || isP || isDest || !!fac || !!note || !!intelNames || !!grave || localUnlocked;
+        var reachable = (viewZ === 0) || (viewZ >= surfMin && viewZ <= surfMax) || isP || isDest || !!fac || !!pubWay || !!note || !!intelNames || !!grave || localUnlocked;
 
         var fill = "transparent";
         if (!reachable) {
           fill = "var(--map-fog)";
         } else if (lm && lm.isMarketHub) {
           fill = "var(--red-bg)";
-        } else if (fac) {
+        } else if (fac || pubWay) {
           fill = "var(--green-bg)";
         } else if (lm) {
           fill = "var(--gold-bg)";
@@ -212,6 +220,9 @@
         } else if (fac) {
           fullName = fac.name.split("·")[0];
           shortText = fullName.slice(0, 2);
+        } else if (pubWay) {
+          fullName = pubWay.name;
+          shortText = (pubWay.name === "武当山麓") ? "武麓" : pubWay.name.slice(0, 2);
         } else if (note) {
           fullName = note.label;
           shortText = note.label.slice(0, 2);
@@ -221,13 +232,14 @@
 
         var tipParts = [fullName + " (" + gx + "," + gy + "," + viewZ + ")"];
         if (!reachable) tipParts.push("此层地貌未通或尚未勘破");
+        if (pubWay && pubWay.spec) tipParts.push(pubWay.spec);
         if (dis) tipParts.push("灾情：" + dis.name);
         if (note) tipParts.push("手札：" + note.label + (note.depleted ? "(已枯竭)" : (note.stock ? "(余" + note.stock + ")" : "")));
         if (grave) tipParts.push((grave.isDungeon ? "古墓：" : "遗冢：") + grave.name + "之墓");
         if (intelNames) tipParts.push("行踪：" + intelNames.slice(0, 3).join("、"));
         if (isP) tipParts.push("你在此处 · 同格众生 " + herePeers + " 人");
 
-        var clickLabel = (lm ? lm.name : (fac ? fullName : (note ? note.label : fullName))).replace(/['"\\]/g, "");
+        var clickLabel = (lm ? lm.name : (fac ? fullName : (pubWay ? pubWay.name : (note ? note.label : fullName)))).replace(/['"\\]/g, "");
         var strokeCol = isP ? "var(--gold)" : (isDest ? "var(--gold)" : "var(--map-grid)");
         var strokeW = isP ? "1.8" : (isDest ? "1.4" : "0.8");
         var opAttr = reachable ? "" : ' opacity="0.34"';
@@ -244,11 +256,13 @@
         var midX = cx(gx);
         var midY = cy(gy);
 
-        // 地标 / 门派 / 手札 / 遗冢印记
+        // 地标 / 门派 / 山麓路引 / 手札 / 遗冢印记
         if (lm && lm.isMarketHub) {
           out.push('<rect x="' + (midX - 3.2).toFixed(1) + '" y="' + (midY - 7.8).toFixed(1) + '" width="6.4" height="6.4" rx="1.3" fill="var(--red)"/>');
         } else if (fac) {
           out.push('<rect x="' + (midX - 3.1).toFixed(1) + '" y="' + (midY - 7.8).toFixed(1) + '" width="6.2" height="6.2" rx="1.3" fill="var(--green)"/>');
+        } else if (pubWay) {
+          out.push('<rect x="' + (midX - 3.0).toFixed(1) + '" y="' + (midY - 7.7).toFixed(1) + '" width="6.0" height="6.0" rx="1.3" fill="none" stroke="var(--green)" stroke-width="1.35"/>');
         } else if (note) {
           out.push('<circle cx="' + midX.toFixed(1) + '" cy="' + (midY - 4.5).toFixed(1) + '" r="2.6" fill="' + (note.depleted ? "var(--muted)" : "var(--blue)") + '"/>');
         } else if (grave) {
@@ -270,7 +284,7 @@
         if (intelNames) {
           out.push('<circle cx="' + (px + 3.8).toFixed(1) + '" cy="' + (py + 3.8).toFixed(1) + '" r="2.0" fill="var(--gold)"/>');
         }
-        if ((lm || fac) && note && !note.depleted) {
+        if ((lm || fac || pubWay) && note && !note.depleted) {
           out.push('<circle cx="' + (px + 3.8).toFixed(1) + '" cy="' + (py + ch - 3.8).toFixed(1) + '" r="1.9" fill="var(--blue)"/>');
         }
 
@@ -304,7 +318,7 @@
           '<svg class="taiwu-map-svg" viewBox="0 0 ' + W + ' ' + H + '">' + out.join("") + '</svg>' +
         '</div>' +
         '<div class="taiwu-map-foot">' +
-          '<span>红印:商埠 · 青印:山门 · 蓝点:手札 · 紫碑:遗冢 · 金环:你</span>' +
+          '<span>红印:商埠 · 青印:山门/山麓 · 蓝点:手札 · 紫碑:遗冢 · 金环:你</span>' +
           '<span>点格自动路引(抵达即停)</span>' +
         '</div>' +
       '</div>'

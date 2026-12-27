@@ -631,7 +631,7 @@
       player.x = 0; player.y = 0; player.z = 0;
 
       this.current = {
-        version: "ea_v2_1_5_4",
+        version: "ea_v2_1_5_5",
         gen: 1,
         npcSeq: seq,
         tick: 1,
@@ -665,7 +665,7 @@
       this.recordLife(player, "十六岁以" + player.origin + "之身于洛州孤城踏入乱世", null, true);
       this.addLog(
         "important",
-        "【" + (D.VERSION || "EA v2.1.4") + "】中枢失鹿，河洛残破。16岁的" + player.origin + "【" + player.name + "】（" + player.gender + " · " + player.orientation + " · 立场:" + player.stance +
+        "【" + (D.VERSION || "EA v2.1.5") + "】中枢失鹿，河洛残破。16岁的" + player.origin + "【" + player.name + "】（" + player.gender + " · 立场:" + player.stance +
         "）怀揣 " + this.fmtWen(player.wen) + " 盘缠踏入洛州孤城。洛州境内五大商埠互通有无，少林嵩山总坛屹立，武当、铸剑、百花、界青、血吼五派各设分驻地，同台 " + npcs.length + " 名具名众生各有际遇。"
       );
       this.save();
@@ -703,8 +703,12 @@
       this.syncMoney(a);
       if (!a.gender) a.gender = Math.random() < 0.5 ? "男" : "女";
       if (!a.orientation) {
-        var r = Math.random();
-        a.orientation = r < 0.86 ? "异性恋" : (r < 0.95 ? "双性恋" : "同性恋");
+        if (a.isPlayer) {
+          a.orientation = "双性恋";
+        } else {
+          var r = Math.random();
+          a.orientation = r < 0.86 ? "异性恋" : (r < 0.95 ? "双性恋" : "同性恋");
+        }
       }
       if (!a.origin) a.origin = "乱世散人";
       if (a.roleTag === undefined) a.roleTag = "";
@@ -1181,7 +1185,7 @@
         parsed.player.autoDest = null;
       }
       this.current = prevCurrent;
-      parsed.version = "ea_v2_1_5_4";
+      parsed.version = "ea_v2_1_5_5";
     },
 
     // v2.1.4 无损脱水序列化（支持双名字 sn、关系积淀 l/m/k/c、玩家坐标手札 mapNotes 与探知 intelLocs）
@@ -1194,7 +1198,7 @@
       out.name = a.name;
       if (a.secularName && a.secularName !== a.name) out.sn = a.secularName;
       out.gender = a.gender || "男";
-      out.orientation = a.orientation || "异性恋";
+      out.orientation = a.orientation || (a.isPlayer ? "双性恋" : "异性恋");
       out.age = a.age;
       out.origin = a.origin;
       if (a.roleTag) out.roleTag = a.roleTag;
@@ -1516,7 +1520,7 @@
       }).filter(Boolean);
 
       var packed = {
-        version: s.version || "ea_v2_1_5_4",
+        version: s.version || "ea_v2_1_5_5",
         _fmt: 1,
         _skIds: skIds,
         gen: s.gen || 1,
@@ -1698,7 +1702,7 @@
       var lines = [
         "=== 《乱世》" + (LS.Data.VERSION || "EA v2.1.4") + " 洛州界世界与角色简报 ===",
         "时间：" + this.formatDate(s) + " (第" + s.gen + "世 / Tick " + s.tick + ")",
-        "主角：" + p.name + (p.secularName && p.secularName !== p.name ? ("（俗名:" + p.secularName + "）") : "") + "（" + (p.gender || "男") + " · " + (p.orientation || "异性恋") + " · " + p.age + "岁 · " + p.origin + " · 立场:" + p.stance + "）",
+        "主角：" + p.name + (p.secularName && p.secularName !== p.name ? ("（俗名:" + p.secularName + "）") : "") + "（" + (p.gender || "男") + " · " + p.age + "岁 · " + p.origin + " · 立场:" + p.stance + "）",
         "坐标：(" + p.x + "," + p.y + "," + p.z + ") | 随身现钱：" + this.fmtWen(p.wen) + " | 钱庄银票：" + this.fmtWen(p.bankWen || 0) +
           (p.estates && p.estates.length ? (" | 名下恒产：" + p.estates.length + "处") : "") +
           (p.jobSlotId ? " | 已受聘挂职" : ""),

@@ -704,7 +704,7 @@
 
       var gender = forcedGender || (Math.random() < 0.5 ? "男" : "女");
       var oRoll = Math.random();
-      var orientation = oRoll < 0.86 ? "异性恋" : (oRoll < 0.95 ? "双性恋" : "同性恋");
+      var orientation = isPlayer ? "双性恋" : (oRoll < 0.86 ? "异性恋" : (oRoll < 0.95 ? "双性恋" : "同性恋"));
       var useCommon = !rolePreset && (isMinor || Math.random() < 0.42);
       var name;
       var secularName = "";
