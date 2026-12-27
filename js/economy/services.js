@@ -76,6 +76,139 @@
       return true;
     },
 
+    // v2.1.6 医馆武道进补消金池：【培元固本汤】(3600文·15日经验×1.25) 与 【通玄破障散】(8800文·满槽待破阶+35%积淀)
+    buyClinicTonic: function (actor, tonicId, targetSkillId, silent) {
+      var s = LS.State.current;
+      if (!s || !actor || !actor.alive || actor.prison) return false;
+      var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
+      if (!t.hasMarket || actor.z !== 0) {
+        if (actor.isPlayer && !silent) LS.State.addLog("normal", "须在五大商埠医馆方可配制名贵药膳灵散。");
+        return false;
+      }
+      var baihua = LS.State.getFaction("sect_baihua");
+      if (tonicId === "peiyuan") {
+        if ((actor.tonicUntilTick || 0) >= s.tick + 4) {
+          if (actor.isPlayer && !silent) LS.State.addLog("normal", "你体内【培元固本汤】药力尚充盈（余 " + (actor.tonicUntilTick - s.tick) + " 日），无需重复进补。");
+          return false;
+        }
+        var pCost = 3600;
+        if (!LS.State.payWen(actor, pCost, true)) {
+          if (actor.isPlayer && !silent) LS.State.addLog("normal", "配制【培元固本汤】需银 " + LS.State.fmtWen(pCost) + "（支持银票），囊中不足。");
+          return false;
+        }
+        if (baihua) {
+          var bhCut1 = Math.round(pCost * 0.25);
+          baihua.monthlyFlowWen = (baihua.monthlyFlowWen || 0) + bhCut1;
+          LS.State.addFactionWen(baihua, bhCut1);
+        }
+        actor.tonicUntilTick = s.tick + 15;
+        actor.stamina = Math.min(100, (actor.stamina || 50) + 18);
+        actor.wounds.torso.int = Math.max(0, (actor.wounds.torso.int || 0) - 6);
+        if (actor.isPlayer && !silent) {
+          LS.State.addLog("martial", "【药膳进补】耗资 " + LS.State.fmtWen(pCost) + " 饮下名医熬制的【培元固本汤】，丹田暖流充盈（未来 15 日武学演武与内功修习经验 ×1.25）！");
+        }
+        return true;
+      }
+      if (tonicId === "poxuan") {
+        if (!actor.poxuanCd) actor.poxuanCd = {};
+        var gateCands = Object.keys(actor.skills || {}).filter(function (sid) {
+          return LS.State.isAtBreakGate(actor, sid) && (actor.poxuanCd[sid] || 0) <= s.tick;
+        });
+        var chosenSid = (targetSkillId && gateCands.indexOf(targetSkillId) !== -1) ? targetSkillId : (gateCands[0] || null);
+        if (!chosenSid) {
+          if (actor.isPlayer && !silent) {
+            LS.State.addLog("normal", "当前并无满槽待破阶（或已过15日散药期）的武艺/百工可借【通玄破障散】催动。");
+          }
+          return false;
+        }
+        var xCost = 8800;
+        if (!LS.State.payWen(actor, xCost, true)) {
+          if (actor.isPlayer && !silent) LS.State.addLog("normal", "求购【通玄破障散】需银 " + LS.State.fmtWen(xCost) + "（支持银票），囊中不足。");
+          return false;
+        }
+        if (baihua) {
+          var bhCut2 = Math.round(xCost * 0.25);
+          baihua.monthlyFlowWen = (baihua.monthlyFlowWen || 0) + bhCut2;
+          LS.State.addFactionWen(baihua, bhCut2);
+        }
+        actor.poxuanCd[chosenSid] = s.tick + 15;
+        var gateLv = actor.skills[chosenSid].lv;
+        var reqE = LS.State.getSkillExpReq(gateLv);
+        var addAcc = Math.max(25, Math.round(reqE * 0.35));
+        if (!actor.breakAccum) actor.breakAccum = {};
+        actor.breakAccum[chosenSid] = Math.min(reqE * 2, (actor.breakAccum[chosenSid] || 0) + addAcc);
+        if (actor.isPlayer && !silent) {
+          var bInfo = LS.State.calcBreakthroughProb(actor, chosenSid, "seclusion");
+          LS.State.addLog(
+            "important",
+            "【灵散助破】豪掷 " + LS.State.fmtWen(xCost) + " 服下【通玄破障散】冲击「" + LS.Data.getSkillName(chosenSid) +
+            "」" + gateLv + " 级玄关，破境积淀暴增 +" + addAcc + "（当前闭关破阶率升至 " + Math.max(1, Math.round(bInfo.prob * 100)) + "%）！"
+          );
+        }
+        return true;
+      }
+      return false;
+    },
+
+    // v2.1.6 高阶名匠溢价(1.35x)主动向商埠散人悬购闲置【玄铁矿石】，打通跨年神兵出炉实物供应链
+    trySmithAcquireLocalOre: function (smith) {
+      var s = LS.State.current;
+      if (!s || !smith || !smith.alive || smith.isPlayer || smith.prison) return false;
+      var dlv = (smith.skills && smith.skills.duanzao) ? smith.skills.duanzao.lv : 0;
+      if (dlv < 85 || ((smith.bag && smith.bag.ore) || 0) >= 2) return false;
+      var offerWen = Math.round(LS.Data.getItemMeta("ore").price * 1.35);
+      if (LS.State.getTotalWen(smith) < Math.max(18000, offerWen + 10000)) return false;
+
+      var sellers = (s.npcs || []).filter(function (n) {
+        if (!n || !n.alive || n.prison || n.id === smith.id || !n.bag || (n.bag.ore || 0) < 1) return false;
+        if (n.roleTag === "铸兵名匠" || (n.skills && n.skills.duanzao && n.skills.duanzao.lv >= 48)) return false;
+        var wm = LS.Data.getWeaponMeta(n.weaponId || "w_dagger");
+        if (wm && wm.tier === 3 && (n.weaponBonus || 0) < 36 && n.bag.ore <= 1) return false;
+        var nt = LS.World.getTerrainAt(n.x, n.y, n.z);
+        return (n.x === smith.x && n.y === smith.y && n.z === 0) || !!(nt && nt.hasMarket && n.z === 0);
+      });
+      if (!sellers.length) return false;
+      sellers.sort(function (a, b) {
+        var sa = (a.x === smith.x && a.y === smith.y) ? 1 : 0;
+        var sb = (b.x === smith.x && b.y === smith.y) ? 1 : 0;
+        return sb - sa;
+      });
+      var seller = sellers[0];
+      if (!LS.State.payWen(smith, offerWen, true)) return false;
+      if (!LS.State.consumeItem(seller, "ore", 1)) {
+        LS.State.addWen(smith, offerWen);
+        return false;
+      }
+      LS.State.addWen(seller, offerWen);
+      LS.State.addItem(smith, "ore", 1);
+      return true;
+    },
+
+    // v2.1.6 跨世留痕：生成茶肆路人议论前世名宿、自创山门或先人遗兵流转的江湖掌故
+    buildPastGenLoreText: function () {
+      var s = LS.State.current;
+      if (!s || (s.gen || 1) < 2) return "";
+      var pool = [];
+      var chrons = Array.isArray(s.dynastyChronicles) ? s.dynastyChronicles : [];
+      chrons.forEach(function (dc) {
+        if (!dc) return;
+        if ((dc.fame || 0) >= 50 || (dc.infamy || 0) >= 50 || (dc.power || 0) >= 150 || (dc.bestSkillLv || 0) >= 60) {
+          pool.push("白头茶客抚须感叹：「犹记第" + dc.gen + "世那位【" + dc.name + "】，一手" + dc.bestSkillName + "修至" + dc.bestSkillTier + "，当年在" + dc.factionName + "何等风流，惜哉" + dc.age + "岁殁于" + dc.cause + "！」");
+        }
+      });
+      var allAlive = ([s.player].concat(s.npcs || [])).filter(function (a) { return a && a.alive && a.weaponLegacyTag; });
+      allAlive.forEach(function (holder) {
+        pool.push("邻桌刀客压低嗓音：「听说" + holder.weaponLegacyTag + "【" + holder.weaponName + "(+" + (holder.weaponBonus || 0) + ")】如今落在【" + holder.name + "】腰间，锋芒依旧慑人！」");
+      });
+      (s.factions || []).forEach(function (fc) {
+        if (fc && /^custom_fac_|^player_fac_/.test(fc.id)) {
+          var ld = fc.leaderId ? LS.State.findActor(fc.leaderId) : null;
+          pool.push("说书先生拍醒惊堂木：「前人开山所立的【" + fc.name + "】历经岁月更迭，如今由" + (ld ? ("【" + ld.name + "】") : "后辈") + "执掌门户，兵威尚存 " + fc.power + "！」");
+        }
+      });
+      return pool.length ? LS.State.pick(pool) : "";
+    },
+
     buyItem: function (actor, itemId, silent) {
       var meta = LS.Data.getItemMeta(itemId);
       var dis = LS.World.getDisasterAt(actor.x, actor.y);
@@ -263,10 +396,13 @@
         return false;
       }
       actor.stamina = Math.max(0, actor.stamina - 6);
+      var pastLore = (s.gen >= 2 && Math.random() < 0.35 && this.buildPastGenLoreText) ? this.buildPastGenLoreText() : "";
       if (peers.length > 0) {
         var target = LS.State.pick(peers);
         this.npcBefriend(actor, target);
-        if (actor.isPlayer && s.rumors && s.rumors.length > 0 && Math.random() < 0.55) {
+        if (actor.isPlayer && pastLore) {
+          LS.State.addLog("world", "【茶肆掌故】" + pastLore);
+        } else if (actor.isPlayer && s.rumors && s.rumors.length > 0 && Math.random() < 0.55) {
           var rm = LS.State.pick(s.rumors.slice(0, 6));
           LS.State.addLog("world", "【邻座茶话】席间茶客低声议论：「" + rm.text + "」");
         }
@@ -274,10 +410,12 @@
       }
       LS.State.gainSkill(actor, "koucai", 1);
       if (actor.isPlayer) {
-        var rText = (s.rumors && s.rumors.length > 0)
-          ? ("掌柜添上一壶热茶，低声聊道：「" + LS.State.pick(s.rumors.slice(0, 6)).text + "」")
-          : "今日茶楼清静无人同席，你独饮一壶粗茶歇脚听风。";
-        LS.State.addLog("normal", "【茶肆听风】" + rText);
+        var rText = pastLore
+          ? pastLore
+          : ((s.rumors && s.rumors.length > 0)
+            ? ("掌柜添上一壶热茶，低声聊道：「" + LS.State.pick(s.rumors.slice(0, 6)).text + "」")
+            : "今日茶楼清静无人同席，你独饮一壶粗茶歇脚听风。");
+        LS.State.addLog(pastLore ? "world" : "normal", (pastLore ? "【茶肆掌故】" : "【茶肆听风】") + rText);
       }
       return true;
     },
@@ -1523,6 +1661,7 @@
       }
       var oldName = actor.weaponName;
       var oldBonus = actor.weaponBonus || wMeta.power;
+      var oldLegacy = actor.weaponLegacyTag || "";
       var estVal = Math.max(wMeta.price, oldBonus * 750);
       var startW = Math.round(estVal * 0.75);
 
@@ -1534,6 +1673,7 @@
         refId: wMeta.id,
         bonus: oldBonus,
         customName: oldName,
+        legacyTag: oldLegacy,
         name: "寄拍名兵【" + oldName + "(+" + oldBonus + ")】",
         originDesc: "【" + actor.name + "】解佩寄售之随身利器",
         startWen: startW,
@@ -1556,7 +1696,7 @@
       } else if (lot.kind === "weapon") {
         var wm = LS.Data.getWeaponMeta(lot.refId);
         if (wm) {
-          LS.State.tryAutoEquipWeapon(winner, wm, lot.customName || wm.name, lot.bonus || wm.power, { sellIfUnfit: true });
+          LS.State.tryAutoEquipWeapon(winner, wm, lot.customName || wm.name, lot.bonus || wm.power, { sellIfUnfit: true, legacyTag: lot.legacyTag || "" });
         }
       } else if (lot.kind === "armor") {
         var am = LS.Data.getArmorMeta(lot.refId);
@@ -1672,7 +1812,46 @@
     tickDaily: function () {
       var s = LS.State.current;
       if (!s) return;
+      if (s.gen >= 2 && s.tick % 24 === 12 && LS.Events.Economy && LS.Events.Economy.buildPastGenLoreText) {
+        var lore = LS.Events.Economy.buildPastGenLoreText();
+        if (lore) LS.State.pushRumor("0,0", lore, "legacy");
+      }
       if (!s.auction) {
+        // v2.1.6 重磅雅拍提前放风：距下期开槌约 6 日时，若待拍库已有神兵/孤本或征集到三四品绝学，提前在茶肆放风预告
+        if (s.tick % 15 === 10) {
+          var hasHeavy = (s.seizedMarketPool || []).some(function (lt) {
+            return (lt.kind === "weapon" && (lt.bonus || 0) >= 25) || lt.kind === "manual";
+          });
+          if (!hasHeavy && Math.random() < 0.38) {
+            var prePool = LS.Data.MANUALS.filter(function (m) { return !m.evil && (m.grade === 4 || m.grade === 3); });
+            if (prePool.length > 0) {
+              var preM = LS.State.pick(prePool);
+              var preStart = Math.round((preM.price || 22000) * 0.55);
+              if (!Array.isArray(s.seizedMarketPool)) s.seizedMarketPool = [];
+              s.seizedMarketPool.push({
+                id: "lot_pre_" + s.tick + "_" + LS.State.randInt(10, 99),
+                kind: "manual",
+                refId: preM.id,
+                isBlackOnly: false,
+                name: "《" + preM.name + "》全本真迹",
+                originDesc: "四方商行提前半月自世家征集压轴之孤本真传",
+                startWen: preStart,
+                bidWen: preStart,
+                stepWen: Math.max(500, Math.round(preStart * 0.15)),
+                bidderId: null,
+                bidderName: "暂无举牌",
+                sellerId: null,
+                sellerName: "商行征集"
+              });
+            }
+          }
+          var heavyLot = (s.seizedMarketPool || []).filter(function (lt) {
+            return !lt.isBlackOnly && ((lt.kind === "weapon" && (lt.bonus || 0) >= 25) || lt.kind === "manual");
+          })[0];
+          if (heavyLot) {
+            LS.State.pushRumor("4,3", "【大潮放风】四方商行放出风声：六日后开槌的新一期雅拍将有压轴奇珍" + heavyLot.name + "（起拍约 " + LS.State.fmtWen(heavyLot.startWen) + "）登台竞价！", "divine");
+          }
+        }
         if (s.tick % 15 === 1) {
           this.openNewSession(undefined, false);
         }

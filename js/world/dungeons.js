@@ -296,7 +296,8 @@
           name: actor.weaponName || LS.Data.getWeaponMeta(actor.weaponId).name,
           bonus: actor.weaponBonus || LS.Data.getWeaponMeta(actor.weaponId).power,
           dur: actor.weaponDur !== undefined ? actor.weaponDur : 100,
-          poison: actor.weaponPoison || null
+          poison: actor.weaponPoison || null,
+          legacyTag: actor.weaponLegacyTag || ""
         });
         LS.State.equipWeapon(actor, "w_dagger");
         actor.weaponPoison = null;
@@ -483,7 +484,7 @@
       var isSneakGrab = (sourceLabel === "二层暗摸" || sourceLabel === "劫狱夺回");
       items.forEach(function (it) {
         if (it.kind === "weapon") {
-          LS.State.equipWeapon(actor, it.id, it.name, it.bonus);
+          LS.State.equipWeapon(actor, it.id, it.name, it.bonus, it.legacyTag || "");
           actor.weaponDur = it.dur !== undefined ? it.dur : 100;
           if (it.poison) actor.weaponPoison = it.poison;
           restoredNames.push("【" + it.name + "】");
@@ -1115,6 +1116,7 @@
                 refId: stolen.id,
                 bonus: stolen.bonus,
                 customName: stolen.name,
+                legacyTag: stolen.legacyTag || "",
                 isBlackOnly: true,
                 name: "赃流出狱【" + stolen.name + (stolen.bonus ? ("(+" + stolen.bonus + ")") : "") + "】",
                 originDesc: "洛州州狱证物房恶牢头私吞在押囚徒【" + a.name + "】之扣押宝物",

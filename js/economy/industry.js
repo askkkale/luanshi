@@ -8,7 +8,7 @@
 
   LS.extend(LS.Industry, {
     deriveNpcOccupation: function (actor) {
-      if (!actor || actor.isPlayer) return "vagabond";
+      if (!actor) return "vagabond";
       if (LS.State.isChild(actor)) return "child";
 
       if (actor.factionId) {
@@ -75,7 +75,7 @@
 
       var base = occ.baseWen;
       if (Array.isArray(npc.estates) && npc.estates.length > 0 && occ.id === "master_artisan") {
-        base = Math.round(base * 0.38);
+        base = Math.round(base * 0.30);
       }
 
       var t = LS.World.getTerrainAt(npc.x, npc.y, npc.z);
@@ -300,9 +300,7 @@
         if (a.jobSlotId && validStaffSlot[a.id] !== a.jobSlotId) {
           a.jobSlotId = validStaffSlot[a.id] || null;
         }
-        if (!a.isPlayer) {
-          a.occupationId = LS.Industry.deriveNpcOccupation(a);
-        }
+        a.occupationId = LS.Industry.deriveNpcOccupation(a);
       });
     },
 
@@ -773,11 +771,26 @@
       ind.ownerName = actor.name;
       if (!Array.isArray(actor.estates)) actor.estates = [];
       if (actor.estates.indexOf(ind.id) === -1) actor.estates.push(ind.id);
+      actor.occupationId = this.deriveNpcOccupation(actor);
 
       var estNet = this.calcEstateDailyNetWen(ind).netWen;
       LS.State.recordLife(actor, "斥资" + LS.State.fmtWen(costWen) + "盘下" + ind.cityName + "【" + ind.name + "】红契，自立为东家", { social: 4 }, true);
       if (LS.State.pushRumor) {
         LS.State.pushRumor(ind.cityKey, "传闻【" + actor.name + "】在" + ind.cityName + "豪掷 " + (ind.deedPriceTaels || 30) + " 两纹银盘下【" + ind.name + "】，正式立号当起了东家。", "industry");
+      }
+      var sCurD = LS.State.current;
+      var plD = sCurD && sCurD.player;
+      if (!actor.isPlayer && plD && plD.alive) {
+        var peerSameCity = (Array.isArray(plD.estates) && plD.estates.some(function (eid) {
+          var pInd = LS.Industry.getIndustryById(eid);
+          return pInd && pInd.x === ind.x && pInd.y === ind.y && pInd.type === ind.type;
+        })) || (plD.jobSlotId && (function () {
+          var jInd = LS.Industry.getIndustryById(plD.jobSlotId);
+          return jInd && jInd.x === ind.x && jInd.y === ind.y && jInd.type === ind.type;
+        })());
+        if (peerSameCity) {
+          LS.State.addLog("wealth", "【同业风声】【" + actor.name + "】盘下了同城同行字号" + ind.cityName + "【" + ind.name + "】，日后客源与匠师招揽免不得一番同业较量！");
+        }
       }
       if (actor.isPlayer) {
         LS.State.addLog(
@@ -959,4 +972,9 @@
       return this.getActorStaffTier(actor, ind) === "apprentice" ? 0.75 : 0.78;
     }
   });
+  if (LS.State && !LS.State.deriveOccupationId) {
+    LS.State.deriveOccupationId = function (actor) {
+      return LS.Industry.deriveNpcOccupation(actor);
+    };
+  }
 })(window.LS = window.LS || {});

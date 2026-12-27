@@ -29,7 +29,9 @@
 
       if (captor.factionId && LS.World && LS.World.enforceSectDiscipline) {
         var sameSectTort = !!(victim.factionId && victim.factionId === captor.factionId);
-        if (sameSectTort) {
+        var cFacT = LS.State.getFaction(captor.factionId);
+        var relCT = LS.State.getRel(captor, victim.id, victim.name);
+        if (sameSectTort && ((cFacT && (cFacT.righteous || cFacT.line === "court")) || (relCT.hatred || 0) < 45)) {
           LS.World.enforceSectDiscipline(captor, "酷刑逼供同门【" + victim.name + "】", 3);
         } else if (victim.alive) {
           LS.World.enforceSectDiscipline(captor, "以酷刑折磨逼供【" + victim.name + "】", 2);
@@ -286,7 +288,8 @@
       }
 
       var gateLv = student.skills[sid].lv || 30;
-      var fee = (isClose || (sameSect && (master.rankLv || 0) >= 2)) ? 0 : Math.max(120, gateLv * 7);
+      var feeTable = { 30: 350, 60: 1200, 95: 3200, 130: 6800, 170: 12000 };
+      var fee = (isClose || (sameSect && (master.rankLv || 0) >= 2)) ? 0 : (feeTable[gateLv] || Math.max(350, gateLv * 22));
       if (fee > 0 && !LS.State.payWen(student, fee, true)) {
         if (student.isPlayer) LS.State.addLog("normal", "备礼求教【" + master.name + "】拆解 " + gateLv + " 级玄关需束脩茶礼 " + LS.State.fmtWen(fee) + "。");
         return false;

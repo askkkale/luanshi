@@ -116,18 +116,32 @@
     enforceSectDiscipline: function (actor, reason, severity, forceExpel) {
       if (!actor || !actor.factionId) return;
       var fac = LS.State.getFaction(actor.factionId);
-      if (!fac || (!fac.righteous && fac.line !== "court")) return;
+      if (!fac) return;
+      var isOrthodoxFac = !!(fac.righteous || fac.line === "court");
+      var isSameSectAtrocity = /同室操戈|酷刑逼供同门/.test(String(reason || ""));
+      if (!isOrthodoxFac && !isSameSectAtrocity) return;
+
       var sev = severity || 1;
       var dropContrib = sev >= 3 ? 300 : (sev >= 2 ? 120 : 45);
       actor.contrib = Math.max(0, (actor.contrib || 0) - dropContrib);
       actor.merit = Math.max(0, (actor.merit || 0) - dropContrib);
-      actor.fame = Math.max(0, (actor.fame || 0) - sev * 15);
+      if (isOrthodoxFac) {
+        actor.fame = Math.max(0, (actor.fame || 0) - sev * 15);
+      }
       actor.infamy = (actor.infamy || 0) + sev * 10;
+      if (isSameSectAtrocity) {
+        actor.sameSectAbuseCnt = (actor.sameSectAbuseCnt || 0) + 1;
+      }
 
-      var hasTattoo = Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1;
-      var expel = !!forceExpel || (sev >= 3) || hasTattoo || (sev >= 2 && (actor.hidden.karma >= 40 || (actor.infamy || 0) >= 36)) || (actor.hidden.karma >= 85);
+      var hasTattoo = isOrthodoxFac && Array.isArray(actor.tattoos) && actor.tattoos.indexOf("黥面罪徒") !== -1;
+      var expel = isOrthodoxFac
+        ? (!!forceExpel || (sev >= 3) || hasTattoo || (sev >= 2 && (actor.hidden.karma >= 40 || (actor.infamy || 0) >= 36)) || (actor.hidden.karma >= 85))
+        : (!!forceExpel || (actor.sameSectAbuseCnt >= 2) || (sev >= 3 && Math.random() < 0.72));
       if (fac.leaderId === actor.id) {
-        if (sev >= 3 || hasTattoo || actor.hidden.karma >= 100) {
+        var deposeLeader = isOrthodoxFac
+          ? (sev >= 3 || hasTattoo || actor.hidden.karma >= 100)
+          : (actor.sameSectAbuseCnt >= 3);
+        if (deposeLeader) {
           fac.leaderId = null;
           if (!Array.isArray(actor.expelledFactions)) actor.expelledFactions = [];
           if (actor.expelledFactions.indexOf(fac.id) === -1) actor.expelledFactions.push(fac.id);
@@ -1059,15 +1073,8 @@
       var s = LS.State.current;
       var slot = this.getRankSlotInfo(fac, nextLv);
       if (slot.holders.length >= slot.cap) {
-        if (!actor.isPlayer) {
-          var pProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(actor) : { evilBias: 0.5, expBias: 0.5, chaosBias: 0.5 };
-          var isOrthodox = !!(fac.righteous || fac.line === "court");
-          if (isOrthodox && s.month !== 12) return false;
-          var grabProb = isOrthodox
-            ? LS.State.clamp(0.03 * pProf.evilBias * pProf.expBias * pProf.chaosBias, 0.002, 0.14)
-            : LS.State.clamp(0.05 * pProf.evilBias * pProf.expBias, 0.005, 0.18);
-          if (Math.random() >= grabProb) return false;
-        }
+        var isOrthodox = !!(fac.righteous || fac.line === "court");
+        if (!actor.isPlayer && isOrthodox && s.month !== 6 && s.month !== 12) return false;
         if ((actor.promoteCdTick || 0) > s.tick) {
           if (actor.isPlayer) {
             LS.State.addLog("normal", "【考校冷却】距上次同门夺席考校未满三十日（尚余 " + (actor.promoteCdTick - s.tick) + " 日），暂不可再行挑战。");
@@ -1087,15 +1094,26 @@
         });
         var wPicked = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(weakPool) : weakPool[0];
         var weakest = wPicked ? wPicked.holder : eligibleHolders[0];
-        var reqBeatPow = Math.ceil(LS.Combat.calcPower(weakest) * 1.12);
+        var weakestPow = Math.max(15, LS.Combat.calcPower(weakest));
+        var reqBeatPow = Math.ceil(weakestPow * 1.12);
         if (curPow < reqBeatPow) {
           if (actor.isPlayer) {
             LS.State.addLog("normal", "【资望未足】「" + LS.Data.getRankTitle(fac, nextLv) + "」定员已满，满编夺席须战力明显强于守位者【" + weakest.name + "】（需战力 ≥ " + reqBeatPow + "，当前 " + curPow + "）。");
           }
           return false;
         }
+        if (!actor.isPlayer) {
+          var pProf = (LS.Events && LS.Events.getPersonalityProfile) ? LS.Events.getPersonalityProfile(actor) : { evilBias: 0.5, expBias: 1.0, orderBias: 1.0 };
+          var powAdv = LS.State.clamp(curPow / weakestPow, 0.85, 1.55);
+          var grabProb = isOrthodox
+            ? LS.State.clamp(0.18 * pProf.expBias * (0.55 + 0.50 * (pProf.orderBias || 1.0)) * powAdv, 0.035, 0.52)
+            : LS.State.clamp(0.12 * pProf.expBias * (0.50 + 0.55 * pProf.evilBias) * powAdv, 0.02, 0.42);
+          if (Math.random() >= grabProb) return false;
+        }
         actor.promoteCdTick = s.tick + 60;
+        fac._inSlotTrial = true;
         var res = LS.Combat.resolveDuel(actor, weakest, false, !actor.isPlayer && !weakest.isPlayer, { skipDefenderCheck: true });
+        delete fac._inSlotTrial;
         if (!res.win) {
           if (actor.isPlayer) LS.State.addLog("normal", "【夺席未果】【" + fac.name + "】「" + LS.Data.getRankTitle(fac, nextLv) + "」定员已满（" + slot.cap + "席），你较艺挑战【" + weakest.name + "】失利，六十日后再议。");
           return false;

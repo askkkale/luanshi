@@ -436,6 +436,48 @@
       return true;
     },
 
+    // v2.1.6 逐担边际最优批量寻优 q* ∈ [1, freeCap]：在边际进价+单担路税 >= 边际售价前自动截断，根治大骡车/重车巨贾满仓滑点停摆
+    calcOptimalMarginalBatch: function (sx, sy, dx, dy, gMeta, freeCap, spendable, chargeUnitToll) {
+      if (!gMeta || freeCap <= 0 || spendable < 30) return null;
+      var srcNd = LS.World.ensureMarketNode(sx, sy);
+      var dstNd = LS.World.ensureMarketNode(dx, dy);
+      var srcTarget = LS.World.getTargetStock(sx, sy, gMeta.id);
+      var dstTarget = LS.World.getTargetStock(dx, dy, gMeta.id);
+      var simSrc = Number(srcNd.marketStock[gMeta.id]) || 0;
+      var simDst = Number(dstNd.marketStock[gMeta.id]) || 0;
+      var maxQty = Math.min(Math.round(freeCap), Math.floor(simSrc));
+      if (maxQty <= 0) return null;
+
+      var unitToll = chargeUnitToll ? 8 : 0;
+      var cumCost = 0;
+      var cumRev = 0;
+      var bestQty = 0;
+      var bestCost = 0;
+      var bestRev = 0;
+      var bestGross = -999999;
+
+      for (var k = 1; k <= maxQty; k++) {
+        var uBuy = LS.World.calcUnitBuyWen(gMeta, simSrc, srcTarget);
+        if (cumCost + uBuy > spendable) break;
+        var uSell = LS.World.calcUnitSellWen(gMeta, simDst, dstTarget);
+        var marg = uSell - uBuy - unitToll;
+        if (marg <= 2) break;
+        cumCost += uBuy;
+        cumRev += uSell;
+        simSrc = Math.max(0, simSrc - 1);
+        simDst = Math.min(dstTarget * 2.2, simDst + 1);
+        var gross = cumRev - cumCost - k * unitToll;
+        if (gross > bestGross) {
+          bestGross = gross;
+          bestQty = k;
+          bestCost = cumCost;
+          bestRev = cumRev;
+        }
+      }
+      if (bestQty <= 0) return null;
+      return { qty: bestQty, totalCost: bestCost, totalRev: bestRev, grossSpread: bestGross };
+    },
+
     evaluateBestBuyPlan: function (actor) {
       var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
       if (!t.hasMarket || actor.z !== 0) return null;
@@ -457,27 +499,26 @@
       var bestPlan = null;
 
       LS.Data.GOODS.forEach(function (g) {
-        var buySim = self.simulateBuy(actor.x, actor.y, g.id, freeCap, spendable);
-        if (buySim.qty <= 0) return;
-
         for (var hi = 0; hi < hubs.length; hi++) {
           var cx = hubs[hi].x;
           var cy = hubs[hi].y;
           if (cx === actor.x && cy === actor.y) continue;
+          var payLzToll = (cx === 0 && cy === 0 && actor.factionId !== "gov_luozhou");
+          var batch = self.calcOptimalMarginalBatch(actor.x, actor.y, cx, cy, g, freeCap, spendable, payLzToll);
+          if (!batch) continue;
           var dist = Math.max(Math.abs(cx - actor.x), Math.abs(cy - actor.y));
-          var sellSim = self.simulateSell(cx, cy, g.id, buySim.qty);
-          var tollEst = (cx === 0 && cy === 0 && actor.factionId !== "gov_luozhou") ? (15 + buySim.qty * 8) : 0;
+          var baseToll = payLzToll ? 15 : 0;
           var wantedRisk = (cx === 0 && cy === 0 && LS.World.shouldAvoidLuozhouSurface && LS.World.shouldAvoidLuozhouSurface(actor))
             ? (1500 + (actor.bounty || 0) * 350)
             : 0;
-          var tripExpense = Math.ceil(dist * 1.15) * dailyTravelCost + tollEst + wantedRisk;
-          var netProfit = sellSim.totalRev - buySim.totalCost - tripExpense;
-          var minWorth = Math.max(22, buySim.qty * 5);
+          var fixedExpense = Math.ceil(dist * 1.15) * dailyTravelCost + baseToll + wantedRisk;
+          var netProfit = batch.grossSpread - fixedExpense;
+          var minWorth = Math.max(22, batch.qty * 4);
 
           if (netProfit >= minWorth && (!bestPlan || netProfit > bestPlan.netProfit)) {
             bestPlan = {
               goodId: g.id,
-              qty: buySim.qty,
+              qty: batch.qty,
               destX: cx,
               destY: cy,
               netProfit: netProfit
@@ -514,24 +555,24 @@
           ? (1500 + (actor.bounty || 0) * 350)
           : 0;
         LS.Data.GOODS.forEach(function (g) {
-          var buySim = self.simulateBuy(sx, sy, g.id, freeCap, spendable);
-          if (buySim.qty <= 0) return;
           for (var di = 0; di < hubs.length; di++) {
             var dx = hubs[di].x;
             var dy = hubs[di].y;
             if (dx === sx && dy === sy) continue;
+            var payLzToll = (dx === 0 && dy === 0 && actor.factionId !== "gov_luozhou");
+            var batch = self.calcOptimalMarginalBatch(sx, sy, dx, dy, g, freeCap, spendable, payLzToll);
+            if (!batch) continue;
             var distSell = Math.max(Math.abs(dx - sx), Math.abs(dy - sy));
-            var sellSim = self.simulateSell(dx, dy, g.id, buySim.qty);
-            var tollEst = (dx === 0 && dy === 0 && actor.factionId !== "gov_luozhou") ? (15 + buySim.qty * 8) : 0;
+            var baseToll = payLzToll ? 15 : 0;
             var dstWantedRisk = (dx === 0 && dy === 0 && LS.World.shouldAvoidLuozhouSurface && LS.World.shouldAvoidLuozhouSurface(actor))
               ? (1500 + (actor.bounty || 0) * 350)
               : 0;
-            var totalTripCost = Math.ceil((distToSrc + distSell) * 1.12) * dailyTravelCost + tollEst + srcWantedRisk + dstWantedRisk;
-            var netProfit = sellSim.totalRev - buySim.totalCost - totalTripCost;
+            var fixedTripCost = Math.ceil((distToSrc + distSell) * 1.12) * dailyTravelCost + baseToll + srcWantedRisk + dstWantedRisk;
+            var netProfit = batch.grossSpread - fixedTripCost;
             var grainBonus = (g.id === "g_grain" && LS.World.getLocalGrainMult(dx, dy) >= 1.32) ? 65 : 0;
             var score = netProfit + grainBonus;
-            if (netProfit >= Math.max(20, buySim.qty * 5) && (!bestSrc || score > bestSrc.score)) {
-              bestSrc = { sx: sx, sy: sy, goodId: g.id, destX: dx, destY: dy, netProfit: netProfit, score: score };
+            if (netProfit >= Math.max(20, batch.qty * 4) && (!bestSrc || score > bestSrc.score)) {
+              bestSrc = { sx: sx, sy: sy, goodId: g.id, qty: batch.qty, destX: dx, destY: dy, netProfit: netProfit, score: score };
             }
           }
         });

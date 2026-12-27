@@ -139,12 +139,30 @@
         if (LS.Events && LS.Events.Auction && LS.Events.Auction.tickDaily) {
           LS.Events.Auction.tickDaily();
         }
+        // v2.1.6 周期性天下大潮提前半月放风预告（年中/岁末校考 & 外州总坛巡察下州）
+        if (s.day === 15) {
+          var upcomingM = (s.month % 12) + 1;
+          if (upcomingM === 6 || upcomingM === 12) {
+            var examName = upcomingM === 12 ? "腊月岁末大比" : "仲夏年中校考";
+            LS.State.pushRumor("0,0", "【大潮放风】半月后逢各派与洛州镇守府「" + examName + "」，功勋与武艺充足的外门及基层子弟可登台较艺夺席晋升！", "sect");
+          }
+          (s.factions || []).forEach(function (fc) {
+            if (fc && !fc.isHQ && fc.inspectMonth === upcomingM) {
+              var cityK = (fc.z >= 0) ? (fc.x + "," + fc.y) : "0,0";
+              LS.State.pushRumor(cityK, "【大潮放风】传闻外州总坛巡察长老将于下月初驾临【" + fc.name + "】视察半月，届时携二三品镇派真传考校门人！", "sect");
+            }
+          });
+        }
       }
 
       if (p.alive && isNewMonth) {
         this.runMonthlyEconomy();
         if (p.alive) {
           this.evolveFactionsMonthly();
+        }
+        if (p.alive && LS.State.generateMonthlyReport) {
+          LS.State.generateMonthlyReport(s, !!batchSilent);
+          s.monthStartSnap = LS.State.captureMonthStartSnap(s);
         }
       }
 

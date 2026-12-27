@@ -615,15 +615,18 @@
           : (0.27 + Math.pow((hatredVal - 22) / 26, 1.48));
         var karmaMult = 0.85 + Math.min(1.2, (winner.hidden.karma || 0) / 90);
         var madMult = (winner.poisons && winner.poisons.illusion >= 24) ? 2.4 : 1.0;
-        var sectTabooMult = (wRighteous && sameSectFight) ? 0.12 : (wRighteous ? 0.36 : 1.0);
+        var sectTabooMult = (wRighteous && sameSectFight)
+          ? 0.12
+          : (wRighteous ? 0.36 : ((sameSectFight && !hasBloodHatred) ? 0.20 : 1.0));
         var marginKillScale = absDiff >= 34 ? 1.0 : (absDiff >= 24 ? 0.76 : 0.52);
 
-        // v2.1.5_4 战后处决接入现场目击耳目与属地算账：闹市无仇劫财以夺财留命为主，血仇当街撞见或荒野暗渠无目击灭口时杀心显著上升
+        // v2.1.5_4 战后处决接入现场目击耳目与属地算账；v2.1.6 邪派驻地内无血仇同门相争不触发荒野灭口 silencingDrive
         var sAft = LS.State.current;
         var wx = winner.x, wy = winner.y, wz = winner.z;
         var wt = (LS.World && LS.World.getTerrainAt) ? LS.World.getTerrainAt(wx, wy, wz) : null;
         var wTurf = (LS.World && LS.World.getFactionAt) ? LS.World.getFactionAt(wx, wy, wz) : null;
         var isPublicScene = !!(wt && wt.hasMarket && wz === 0) || !!(wTurf && (wTurf.line === "court" || wTurf.righteous));
+        var isOwnSectHQFight = !!(sameSectFight && wTurf && wTurf.id === winner.factionId);
         var wLead = LS.State.getPartyLeader ? LS.State.getPartyLeader(winner) : winner;
         var thirdWitnessCnt = 0;
         if (sAft) {
@@ -640,16 +643,19 @@
             }
           }
         }
-        var silencingDrive = (!isPublicScene && thirdWitnessCnt === 0 && wProf.kindness < 38)
+        var silencingDrive = (!isPublicScene && !isOwnSectHQFight && thirdWitnessCnt === 0 && wProf.kindness < 38)
           ? LS.State.clamp((38 - wProf.kindness) * 0.022, 0, 0.62)
           : 0;
         var killMotiveMult = Math.max(hatredMult, silencingDrive);
-        var witnessKillMult = (isPublicScene || thirdWitnessCnt > 0)
+        var witnessKillMult = (isPublicScene || isOwnSectHQFight || thirdWitnessCnt > 0)
           ? (hasBloodHatred ? 0.92 : (hatredVal >= 40 ? 0.44 : 0.14))
           : ((wProf.kindness < 38 || hasBloodHatred) ? 1.95 : 0.55);
 
         var aftPool = [
-          { act: "spare", w: 33 * wProf.goodBias * wProf.orderBias * (wRighteous && sameSectFight ? 3.2 : 1.0) }
+          {
+            act: "spare",
+            w: 33 * wProf.goodBias * wProf.orderBias * (wRighteous && sameSectFight ? 3.2 : ((sameSectFight && !hasBloodHatred) ? 2.1 : 1.0))
+          }
         ];
         if (!loser.isPlayer || absDiff >= 46) {
           aftPool.push({
@@ -662,9 +668,10 @@
           return bm && !(winner.bookProgress && winner.bookProgress[bm.id]);
         });
         if (hasUnlearnedBook) {
+          var tortTaboo = (wRighteous && sameSectFight) ? 0.08 : (wRighteous ? 0.28 : ((sameSectFight && !hasBloodHatred) ? 0.16 : 1.0));
           aftPool.push({
             act: "torture",
-            w: 6.5 * ruthBias * wProf.greedBias * (isPublicScene ? 0.18 : 0.85) * (wRighteous && sameSectFight ? 0.08 : (wRighteous ? 0.28 : 1.0))
+            w: 6.5 * ruthBias * wProf.greedBias * (isPublicScene ? 0.18 : 0.85) * tortTaboo
           });
         }
         var aftPicked = LS.Events.weightedPick ? LS.Events.weightedPick(aftPool) : { act: "spare" };
@@ -800,7 +807,7 @@
         }
       }
       if (victim.weaponId && victim.weaponId !== "w_dagger" && Math.random() < 0.55) {
-        var wRes = LS.State.tryAutoEquipWeapon(looter, victim.weaponId, victim.weaponName, victim.weaponBonus, { sellIfUnfit: true });
+        var wRes = LS.State.tryAutoEquipWeapon(looter, victim.weaponId, victim.weaponName, victim.weaponBonus, { sellIfUnfit: true, legacyTag: victim.weaponLegacyTag || "" });
         if (wRes.equipped || wRes.soldWen > 0) {
           LS.State.equipWeapon(victim, "w_dagger");
           if (wRes.label) loots.push(wRes.label);

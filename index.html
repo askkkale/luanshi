@@ -3,22 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>乱世 · 纯文字沙盒挂机模拟器 (EA v2.1.5_5 洛州界)</title>
-  <link rel="stylesheet" href="style.css?v=2.1.5_5" />
-  <link rel="stylesheet" href="ui_theme_taiwu.css?v=2.1.5_5" />
+  <title>乱世 · 纯文字沙盒挂机模拟器 (EA v2.1.6 洛州界)</title>
+  <link rel="stylesheet" href="style.css?v=2.1.6" />
+  <link rel="stylesheet" href="ui_theme_taiwu.css?v=2.1.6" />
 </head>
-<body data-mobile-screen="jianghu">
+<body data-mobile-screen="jianghu" data-desk-mod="map">
   <header class="topbar">
     <div class="brand">
+      <span class="brand-seal">乱</span>
       <span class="brand-title">乱世</span>
-      <span class="brand-ver mobile-only">v2.1.5_5</span>
-      <span class="brand-sub">EA v2.1.5_5 · 洛州界·六阶破境武道 / 水墨迷雾舆图 / 粮价与乱世烈度校准</span>
+      <span class="brand-ver mobile-only">v2.1.6</span>
+      <span class="brand-sub">EA v2.1.6 · 洛州界 · 模块化沙盒 / 江湖月报 / 风云榜 / 跨世家史</span>
     </div>
     <div id="world-banner" class="world-banner">加载乱世时间线...</div>
     <div class="top-actions">
+      <button id="btn-toggle-char" class="btn desktop-only" onclick="LS.UI.toggleCharSidebar()">« 收起命盘</button>
+      <button id="btn-taiwu-theme" class="btn btn-gold desktop-only" onclick="LS.UI.toggleThemeQuick()" title="切换暖玄墨 / 古宣纸主题">宣纸</button>
+      <button id="btn-top-report" class="btn" onclick="LS.UI.jumpToMonthlyReport()" title="展读近12期《江湖月报》">📜 月报 <em id="top-report-dot" class="mnav-dot hidden"></em></button>
       <button id="btn-urgent-box" class="btn btn-gold">急报 <span id="urgent-badge" class="badge">0</span></button>
-      <button id="btn-save-modal" class="btn desktop-only">存档/备份</button>
-      <button id="btn-hard-reset" class="btn btn-danger desktop-only">重开新乱世</button>
+      <button id="btn-save-modal" class="btn desktop-only">存档/设置</button>
+      <button id="btn-hard-reset" class="btn btn-danger desktop-only">重开乱世</button>
       <button id="btn-mobile-sys" class="btn mobile-only" title="存档、设置与重开">⚙ 系统</button>
     </div>
   </header>
@@ -26,97 +30,125 @@
   <!-- 移动端专属常驻迷你生存条（电脑端隐藏，点击可直达【命盘】） -->
   <div id="mobile-status-bar" class="mobile-status-bar" onclick="LS.UI.setMobileScreen('char')"></div>
 
-  <main class="layout">
-    <!-- 左栏：角色明数大表、生理伤毒、结果词条、行囊功法 -->
-    <section class="panel col-left">
-      <div class="panel-tabs" data-group="left">
-        <button class="tab active" data-tab="left-char">命盘/同道</button>
-        <button class="tab" data-tab="left-skills">武艺/识字</button>
-        <button class="tab" data-tab="left-bag">秘籍/行囊</button>
+  <main class="layout mod-layout">
+    <!-- 分区 1（电脑端专属）：最左 58px 可插拔模块印章轨 -->
+    <aside id="mod-rail" class="mod-rail desktop-only">
+      <div class="rail-group-label">天地</div>
+      <button class="rail-btn active" data-mod="map" onclick="LS.UI.setDeskModule('map')" title="水墨舆图 · 众生名帖 · 同格孤冢">
+        <span class="rail-seal">舆</span>
+        <small>舆图</small>
+      </button>
+      <button class="rail-btn" data-mod="work" onclick="LS.UI.setDeskModule('work')" title="多样职业工作台 · 本地坊市 · 商行雅拍 · 红契">
+        <span class="rail-seal">业</span>
+        <small>百业</small>
+      </button>
+      <div class="rail-group-label">自身</div>
+      <button class="rail-btn" data-mod="martial" onclick="LS.UI.setDeskModule('martial')" title="26项武艺百工六阶破阶 · 九品兵甲 · 秘籍行囊">
+        <span class="rail-seal">武</span>
+        <small>武道</small>
+      </button>
+      <div class="rail-group-label">世局</div>
+      <button class="rail-btn" data-mod="board" onclick="LS.UI.setDeskModule('board')" title="洛州风云榜（百兵奇珍 · 河洛巨贾 · 名宿海捕）">
+        <span class="rail-seal">榜</span>
+        <small>风云</small>
+      </button>
+      <button class="rail-btn" data-mod="report" onclick="LS.UI.setDeskModule('report')" title="每30日《江湖月报》归档卷轴">
+        <span class="rail-seal">报<em id="rail-report-dot" class="rail-dot hidden"></em></span>
+        <small>月报</small>
+      </button>
+      <button class="rail-btn" data-mod="dynasty" onclick="LS.UI.setDeskModule('dynasty')" title="历世家史本纪 · 跨世遗兵回响 · 恩仇账本">
+        <span class="rail-seal">史</span>
+        <small>家史</small>
+      </button>
+    </aside>
+
+    <!-- 分区 2：次左可收折角色与钉选监控栏（手机端独立为第5主屏【命盘】） -->
+    <section id="col-char" class="panel col-char">
+      <div class="panel-tabs mobile-only" data-group="left">
+        <button class="tab active" data-tab="left-char">命盘·钉选</button>
+        <button class="tab" data-tab="left-skills">武艺破阶</button>
+        <button class="tab" data-tab="left-bag">秘籍行囊</button>
       </div>
       <div id="left-char" class="tab-pane active"></div>
       <div id="left-skills" class="tab-pane"></div>
       <div id="left-bag" class="tab-pane"></div>
     </section>
 
-    <!-- 中栏：半透明日志流 + 联动工作台 -->
-    <section class="panel col-center">
+    <!-- 分区 3：中央 12 列积木模块画布（手机端承载【舆图 / 百业 / 世局】三大主屏） -->
+    <section id="col-canvas" class="panel col-canvas">
+      <div id="canvas-head" class="canvas-head"></div>
+      <div id="canvas-body" class="canvas-body mod-grid"></div>
+    </section>
+
+    <!-- 分区 4：最右常驻七维编年日志与时钟意图舱（手机端承载第1主屏【江湖】） -->
+    <section id="col-log" class="panel col-log">
       <div class="log-header">
         <div class="log-filters">
           <button class="chip active" data-filter="all">全部</button>
-          <button class="chip" data-filter="important" title="仅收纳当面危机、大境界破阶、拜师结义婚育、入派晋职与生死大劫">命途</button>
+          <button class="chip" data-filter="important" title="当面危机、大境界破阶、拜师结义婚育、入派晋职与生死大劫">命途</button>
           <button class="chip" data-filter="martial" title="演武修习、等级精进、识字读书、秘籍参悟与破阶积淀">武道</button>
           <button class="chip" data-filter="combat" title="比武切磋、生死搏杀、缉捕拿人与内外伤毒">交锋</button>
           <button class="chip" data-filter="wealth" title="兵甲购锻、商行跑货、奇珍拍卖、挂职置产与勘测行旅">营生</button>
-          <button class="chip" data-filter="social" title="茶肆交游、恩义馈赠、同道师徒、宗门职司与暗中伎俩">人际</button>
-          <button class="chip" data-filter="world" title="茶肆风声、神兵出世、拍场公报与天下大势">风雷</button>
-          <button class="chip chip-way" data-filter="waypoints" id="chip-center-waypoints">坐标手札</button>
+          <button class="chip" data-filter="social" title="茶肆交游、恩义馈赠、同道师徒、前兆风声与暗中伎俩">人际</button>
+          <button class="chip" data-filter="world" title="茶肆风声、神兵出世、大潮放风与天下大势">风雷</button>
+          <button class="chip chip-way mobile-only" data-filter="mreport" id="chip-mobile-report">📜月报</button>
+          <button class="chip chip-way" data-filter="waypoints" id="chip-center-waypoints">📍手札</button>
         </div>
-        <label class="autopause-wrap">
-          <input type="checkbox" id="chk-urgent-pause" /> 急报自动暂停
+        <label class="autopause-wrap desktop-only">
+          <input type="checkbox" id="chk-urgent-pause" /> 急报暂停
         </label>
       </div>
       <div id="log-stream" class="log-stream"></div>
 
-      <!-- 中栏下半区（蓝线以下，手机端独立为【行事】全屏主屏）：随挂机意图联动的日常营生/商行/拍卖/修炼工作台 -->
-      <div id="workbench-wrap" class="workbench-wrap">
-        <div id="mobile-intent-bar" class="mobile-intent-bar"></div>
-        <div id="workbench-head" class="workbench-head"></div>
-        <div id="workbench-body" class="workbench-body"></div>
-      </div>
-    </section>
-
-    <!-- 全局时钟与挂机意图栏（电脑端位于中栏底部，手机端四主屏底部全局常驻） -->
-    <footer id="global-control-bar" class="control-bar">
-      <div class="clock-controls">
-        <button class="btn speed-btn" data-speed="0" id="sp-0">暂停</button>
-        <button class="btn" id="btn-step">+1日</button>
-        <button class="btn speed-btn active" data-speed="1" id="sp-1">1x</button>
-        <button class="btn speed-btn" data-speed="3" id="sp-3">3x</button>
-        <button class="btn speed-btn" data-speed="9" id="sp-9">极速</button>
-      </div>
-      <div class="intent-controls">
-        <span class="ctrl-label">挂机意图：</span>
-        <div id="intent-bar" class="intent-group"></div>
-      </div>
-    </footer>
-
-    <!-- 右栏：XYZ立体空间、同格交互与消费出口、乱世势力、双账本与遗冢 -->
-    <section class="panel col-right">
-      <div class="panel-tabs" data-group="right">
-        <button class="tab active" data-tab="right-map">立体空间/市井</button>
-        <button class="tab" data-tab="right-npcs">同格众生</button>
-        <button class="tab" data-tab="right-factions">天下势力</button>
-        <button class="tab" data-tab="right-ledgers">双账本/遗冢</button>
-      </div>
-      <div id="right-map" class="tab-pane active"></div>
-      <div id="right-npcs" class="tab-pane"></div>
-      <div id="right-factions" class="tab-pane"></div>
-      <div id="right-ledgers" class="tab-pane"></div>
+      <!-- 电脑端常驻底部时钟与挂机志向舱 -->
+      <footer id="global-control-bar" class="control-bar desktop-only">
+        <div class="clock-controls">
+          <button class="btn speed-btn" data-speed="0" id="sp-0">暂停</button>
+          <button class="btn" id="btn-step">+1日</button>
+          <button class="btn speed-btn active" data-speed="1" id="sp-1">1x</button>
+          <button class="btn speed-btn" data-speed="3" id="sp-3">3x</button>
+          <button class="btn speed-btn" data-speed="9" id="sp-9">极速</button>
+        </div>
+        <div class="intent-controls">
+          <span class="ctrl-label">志向：</span>
+          <div id="intent-bar" class="intent-group"></div>
+        </div>
+      </footer>
     </section>
   </main>
 
+  <!-- 移动端上滑志向抽屉 + 紧贴底栏上方的 36px 拇指控制坞（绝不遮挡右侧列表按钮） -->
+  <div id="mobile-intent-sheet" class="mobile-intent-sheet hidden"></div>
+  <div id="mobile-thumb-dock" class="mobile-thumb-dock mobile-only">
+    <div class="mdock-left">
+      <button id="mdock-play" class="mdock-btn mdock-play" onclick="LS.UI.mobileTogglePlay()">▶ 启程</button>
+      <button id="mdock-step" class="mdock-btn" onclick="LS.UI.mobileStepDay()">+1日</button>
+      <button id="mdock-speed" class="mdock-btn" onclick="LS.UI.mobileCycleSpeed()">1x ▸</button>
+    </div>
+    <button id="mdock-intent" class="mdock-btn mdock-intent" onclick="LS.UI.toggleMobileIntentSheet()">志向：敛财 ▴</button>
+  </div>
+
   <!-- 移动端底部 App 式五主屏导航栏（电脑端隐藏） -->
-  <nav id="mobile-nav" class="mobile-nav">
+  <nav id="mobile-nav" class="mobile-nav mobile-only">
     <button class="mnav-btn active" data-screen="jianghu" onclick="LS.UI.setMobileScreen('jianghu')">
       <span class="mnav-title">江湖</span>
-      <small id="mnav-sub-jianghu" class="mnav-sub">日志风闻</small>
+      <small id="mnav-sub-jianghu" class="mnav-sub">见闻·月报</small>
     </button>
     <button class="mnav-btn" data-screen="work" onclick="LS.UI.setMobileScreen('work')">
-      <span class="mnav-title">行事</span>
-      <small id="mnav-sub-work" class="mnav-sub">意图·营生</small>
+      <span class="mnav-title">百业</span>
+      <small id="mnav-sub-work" class="mnav-sub">职业·坊市</small>
     </button>
     <button class="mnav-btn" data-screen="map" onclick="LS.UI.setMobileScreen('map')">
       <span class="mnav-title">舆图</span>
-      <small id="mnav-sub-map" class="mnav-sub">移动·坊市</small>
+      <small id="mnav-sub-map" class="mnav-sub">(0,0,0)</small>
     </button>
     <button class="mnav-btn" data-screen="world" onclick="LS.UI.setMobileScreen('world')">
-      <span class="mnav-title">众生 <em id="mnav-npc-badge" class="mnav-badge">0</em></span>
-      <small class="mnav-sub">同格·势力</small>
+      <span class="mnav-title">世局 <em id="mnav-npc-badge" class="mnav-badge">0</em></span>
+      <small class="mnav-sub">众生·风云</small>
     </button>
     <button class="mnav-btn" data-screen="char" onclick="LS.UI.setMobileScreen('char')">
       <span class="mnav-title">命盘 <em id="mnav-char-dot" class="mnav-dot hidden"></em></span>
-      <small class="mnav-sub">属性·行囊</small>
+      <small class="mnav-sub">属性·武艺</small>
     </button>
   </nav>
 
@@ -132,29 +164,33 @@
   </div>
 
   <!-- 严格按模块化依赖顺序引入脚本，零 ES6 import/export -->
-  <script src="js/data/world_data.js?v=2.1.5_5"></script>
-  <script src="js/data/martial_data.js?v=2.1.5_5"></script>
-  <script src="js/data/economy_data.js?v=2.1.5_5"></script>
-  <script src="js/core/state.js?v=2.1.5_5"></script>
-  <script src="js/core/actor.js?v=2.1.5_5"></script>
-  <script src="js/core/check.js?v=2.1.5_5"></script>
-  <script src="js/world/space.js?v=2.1.5_5"></script>
-  <script src="js/world/factions.js?v=2.1.5_5"></script>
-  <script src="js/world/dungeons.js?v=2.1.5_5"></script>
-  <script src="js/world/clock.js?v=2.1.5_5"></script>
-  <script src="js/economy/living.js?v=2.1.5_5"></script>
-  <script src="js/economy/jobs.js?v=2.1.5_5"></script>
-  <script src="js/economy/commerce.js?v=2.1.5_5"></script>
-  <script src="js/economy/services.js?v=2.1.5_5"></script>
-  <script src="js/economy/industry.js?v=2.1.5_5"></script>
-  <script src="js/combat/duel.js?v=2.1.5_5"></script>
-  <script src="js/combat/physiology.js?v=2.1.5_5"></script>
-  <script src="js/combat/actions.js?v=2.1.5_5"></script>
-  <script src="js/ai/brain.js?v=2.1.5_5"></script>
-  <script src="js/ai/deduction.js?v=2.1.5_5"></script>
-  <script src="js/ui/ui_panels.js?v=2.1.5_5"></script>
-  <script src="js/ui/ui_modals.js?v=2.1.5_5"></script>
-  <script src="js/ui/ui_taiwu_enhance.js?v=2.1.5_5"></script>
-  <script src="js/ui/dev.js?v=2.1.5_5"></script>
+  <script src="js/data/world_data.js?v=2.1.6"></script>
+  <script src="js/data/martial_data.js?v=2.1.6"></script>
+  <script src="js/data/economy_data.js?v=2.1.6"></script>
+  <script src="js/core/state.js?v=2.1.6"></script>
+  <script src="js/core/actor.js?v=2.1.6"></script>
+  <script src="js/core/check.js?v=2.1.6"></script>
+  <script src="js/world/space.js?v=2.1.6"></script>
+  <script src="js/world/factions.js?v=2.1.6"></script>
+  <script src="js/world/dungeons.js?v=2.1.6"></script>
+  <script src="js/world/clock.js?v=2.1.6"></script>
+  <script src="js/economy/living.js?v=2.1.6"></script>
+  <script src="js/economy/jobs.js?v=2.1.6"></script>
+  <script src="js/economy/commerce.js?v=2.1.6"></script>
+  <script src="js/economy/services.js?v=2.1.6"></script>
+  <script src="js/economy/industry.js?v=2.1.6"></script>
+  <script src="js/combat/duel.js?v=2.1.6"></script>
+  <script src="js/combat/physiology.js?v=2.1.6"></script>
+  <script src="js/combat/actions.js?v=2.1.6"></script>
+  <script src="js/ai/brain.js?v=2.1.6"></script>
+  <script src="js/ai/deduction.js?v=2.1.6"></script>
+  <script src="js/ui/ui_core.js?v=2.1.6"></script>
+  <script src="js/ui/ui_char.js?v=2.1.6"></script>
+  <script src="js/ui/ui_world.js?v=2.1.6"></script>
+  <script src="js/ui/ui_work.js?v=2.1.6"></script>
+  <script src="js/ui/ui_chronicle.js?v=2.1.6"></script>
+  <script src="js/ui/ui_modals.js?v=2.1.6"></script>
+  <script src="js/ui/ui_taiwu_enhance.js?v=2.1.6"></script>
+  <script src="js/ui/dev.js?v=2.1.6"></script>
 </body>
 </html>

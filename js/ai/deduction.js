@@ -152,7 +152,7 @@
           { opt: 0, w: 18 * prof.chaosBias * prof.emoMult },
           { opt: 1, w: 18 * prof.orderBias }
         ];
-      } else if (urg.type === "kin_jailed") {
+      } else if (urg.type === "kin_jailed" || urg.type === "kin_injured") {
         pool = [
           { opt: 0, w: 24 * prof.goodBias * prof.socBias },
           { opt: 1, w: 14 * (1.8 - prof.goodBias * 0.6) * (severeHurt ? 1.8 : 1.0) }
@@ -520,6 +520,24 @@
         } else {
           LS.State.addLog("normal", prefix + "你权衡自身处境险恶，暂未贸然前往洛州州狱涉险。");
         }
+      } else if (urg.type === "kin_injured") {
+        if (optIdx === 0 && target && target.alive) {
+          var aidWen = Math.min(1800, Math.max(0, LS.State.getTotalWen(p) - 400));
+          if (aidWen >= 600 && LS.State.payWen(p, aidWen, true)) {
+            LS.State.addWen(target, aidWen);
+            LS.Data.BODY_PARTS.forEach(function (bp) {
+              target.wounds[bp.id].ext = Math.max(0, target.wounds[bp.id].ext - 18);
+              target.wounds[bp.id].int = Math.max(0, target.wounds[bp.id].int - 14);
+            });
+            LS.State.adjustRel(target, p, { favor: 18, grace: 22 }, null, { note: "重伤困顿蒙其汇银施药" });
+            LS.State.addLog("important", prefix + "你托驿使加急汇去药资 " + LS.State.fmtWen(aidWen) + " 接济【" + target.name + "】延医抓药，对方伤势大缓、铭记厚恩！");
+          } else {
+            p.autoDest = { x: target.x, y: target.y, z: target.z, label: target.name };
+            LS.State.addLog("important", prefix + "你囊中余钱暂紧，遂亲自启程赶赴 (" + target.x + "," + target.y + "," + target.z + ") 接应重伤的【" + target.name + "】！");
+          }
+        } else {
+          LS.State.addLog("normal", prefix + "你修书一封嘱【" + (target ? target.name : "故人") + "】安心静养，暂未汇银远赴。");
+        }
       } else if (urg.type === "scheme_detected" && target && target.alive) {
         target.schemingTargetId = null;
         target.schemingUntilTick = 0;
@@ -547,6 +565,13 @@
         if (u.type === "kin_jailed" && u.npcId) {
           var kn = LS.State.findActor(u.npcId);
           if (!kn || !kn.alive || !kn.prison) {
+            s.urgentBox.splice(i, 1);
+            continue;
+          }
+        }
+        if (u.type === "kin_injured" && u.npcId) {
+          var inNpc = LS.State.findActor(u.npcId);
+          if (!inNpc || !inNpc.alive || LS.State.totalWounds(inNpc).sum < 35) {
             s.urgentBox.splice(i, 1);
             continue;
           }
@@ -951,7 +976,11 @@
         var cops0 = LS.World.getGovOfficersAt ? LS.World.getGovOfficersAt(0, 0, 0).length : 0;
         turfDet = LS.State.clamp(Math.round(sec0 * 0.48) + Math.min(5, cops0) * 10, 0, 92);
       } else if (turfFac && turfFac.line === "jianghu") {
-        turfDet = (actor.factionId === turfFac.id) ? 58 : (turfFac.righteous ? 48 : 30);
+        var turfLead = turfFac.leaderId ? LS.State.findActor(turfFac.leaderId) : null;
+        var hasChiefOnDuty = !!(turfLead && turfLead.alive);
+        turfDet = (actor.factionId === turfFac.id)
+          ? (turfFac.righteous ? 58 : (hasChiefOnDuty ? 52 : 34))
+          : (turfFac.righteous ? 48 : (hasChiefOnDuty ? 38 : 28));
       } else if (t.hasMarket && z === 0) {
         turfDet = 26;
       }
@@ -1170,7 +1199,9 @@
           : (prof.viciousBias !== undefined ? prof.viciousBias : prof.evilBias)) * madnessMult;
         var ruleUseBias = inDesperation ? Math.max(lawUseBiasBase, 0.52) : (lawUseBiasBase * focusRestraint);
 
-        var moralResist = (isRighteousMember ? 0.26 : 1.0) * (sameSect ? 0.30 : 1.0);
+        var moralResist = isRighteousMember
+          ? (0.26 * (sameSect ? 0.30 : 1.0))
+          : ((sameSect && hatred < 35 && !sectRival) ? 0.22 : 1.0);
         if (hatred >= 65) moralResist = Math.max(moralResist, 0.65);
         var relTitlesBoth = (myRel.title || "") + "|" + (theirRel.title || "");
         var isHeavyBond = /伴侣|义亲|结义|师徒|师父|徒弟|亲子|义子|义父|生父|生母|救命恩人/.test(relTitlesBoth);
@@ -1184,7 +1215,7 @@
           localDet = LS.State.clamp(20 + Math.min(4, shopDefs) * 10, 0, 62);
         }
         var crowdWitnesses = Math.min(8, Math.max(0, validPeers.length - 1));
-        var wildBoldness = (z < 0 && (!turfFac || !turfFac.righteous))
+        var wildBoldness = (z < 0 && !turfFac)
           ? 1.75
           : (localDet === 0 ? (crowdWitnesses <= 1 ? 1.70 : 1.32) : 1.0);
         var openDetEff = Math.min(96, (localDet + crowdWitnesses * 3.0) * prudenceScale * 0.80);

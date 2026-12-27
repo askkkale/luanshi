@@ -140,11 +140,12 @@
       sk.lv = this.clamp(targetLv, 0, cap);
     },
 
-    // v2.1.5 分段陡增升级经验曲线（60级以后叠加二次方增长，拉开十年武道阶梯）
+    // v2.1.6 平滑 60~120 级中生代升级经验坡度，同时保持 120+ 宗师化境长线高度
     getSkillExpReq: function (lv) {
       var L = Math.max(0, Math.floor(lv || 0));
-      var highExtra = L > 60 ? Math.floor(((L - 60) * (L - 60)) / 5) : 0;
-      return 32 + Math.floor(2.6 * L) + Math.floor((L * L) / 9) + highExtra;
+      var highExtra = L > 60 ? Math.floor(((L - 60) * (L - 60)) / 7.5) : 0;
+      var grandExtra = L > 120 ? Math.floor(((L - 120) * (L - 120)) / 10) : 0;
+      return 32 + Math.floor(2.6 * L) + Math.floor((L * L) / 9) + highExtra + grandExtra;
     },
 
     getSkillTierIndex: function (lv) {
@@ -250,8 +251,10 @@
         ? o.focusMult
         : ((LS.Industry && LS.Industry.getActiveStaffTrainMult) ? LS.Industry.getActiveStaffTrainMult(actor) : 1.0);
       var mState = o.stateMult !== undefined ? o.stateMult : 1.0;
+      var sNow = this.current;
+      var mTonic = (isMartial && sNow && (actor.tonicUntilTick || 0) >= (sNow.tick || 0)) ? 1.25 : 1.0;
       var mult = Math.max(1, Number(o.stepMult) || 1);
-      var raw = (Number(baseExp) || 10) * mApt * mAttr * mGuide * mQi * mFocus * mState * mult;
+      var raw = (Number(baseExp) || 10) * mApt * mAttr * mGuide * mQi * mFocus * mState * mTonic * mult;
       return Math.max(1, Math.round(raw));
     },
 
@@ -313,7 +316,7 @@
     // =========================================================================
     // 3. 统一兵甲原子替换接口、去自锁兵刃适配评分与佛门钝器偏好
     // =========================================================================
-    equipWeapon: function (actor, weaponMetaOrId, customName, customBonus) {
+    equipWeapon: function (actor, weaponMetaOrId, customName, customBonus, legacyTag) {
       if (!actor) return;
       var meta = typeof weaponMetaOrId === "string" ? LS.Data.getWeaponMeta(weaponMetaOrId) : weaponMetaOrId;
       if (!meta) meta = LS.Data.WEAPONS[0];
@@ -322,6 +325,7 @@
       actor.weaponName = customName || meta.name;
       actor.weaponBonus = Math.min(maxB, customBonus !== undefined ? customBonus : meta.power);
       actor.weaponDur = 100;
+      actor.weaponLegacyTag = (meta.id === "w_dagger") ? "" : (legacyTag || "");
     },
 
     // 计算角色不依赖当前手持武器的「裸武学主修/副修方向」，根除换武器时的自锁循环
@@ -443,8 +447,9 @@
       var monkForbidden = (!actor.isPlayer || (opts && opts.sellIfUnfit)) && this.isShaolinWeaponForbidden(actor, meta);
       var curScore = this.calcWeaponFitScore(actor, actor.weaponId || "w_dagger", actor.weaponBonus || 0);
       var newScore = this.calcWeaponFitScore(actor, meta, bonus);
+      var incomingLegacy = (opts && opts.legacyTag) ? opts.legacyTag : "";
       if (!monkForbidden && newScore > curScore + 1) {
-        this.equipWeapon(actor, meta, labelName, bonus);
+        this.equipWeapon(actor, meta, labelName, bonus, incomingLegacy);
         return { equipped: true, soldWen: 0, label: "兵刃【" + labelName + "(+" + bonus + ")】" };
       }
       if (opts && opts.sellIfUnfit) {
@@ -855,6 +860,11 @@
         weaponName: initW.name,
         weaponBonus: initW.power,
         weaponDur: 100,
+        weaponLegacyTag: "",
+        tonicUntilTick: 0,
+        poxuanCd: {},
+        omenCd: {},
+        sameSectAbuseCnt: 0,
         armorId: initA.id,
         armorName: initA.name,
         armorBonus: initA.def,
@@ -1529,6 +1539,11 @@
       actor.schemingUntilTick = 0;
       actor.cargo = {};
 
+      if (s && actor.isPlayer && actor.weaponId && actor.weaponId !== "w_dagger" && (actor.weaponBonus || 0) >= 18 && !actor.weaponLegacyTag) {
+        actor.weaponLegacyTag = "第" + (s.gen || 1) + "世【" + actor.name + "】遗兵";
+      }
+      var dyingLegacyTag = (actor.weaponId && actor.weaponId !== "w_dagger") ? (actor.weaponLegacyTag || "") : "";
+
       if (actor.prison) {
         var deadSeized = actor.prison.seizedItems || [];
         if (s && deadSeized.length > 0) {
@@ -1545,11 +1560,12 @@
                 : (lKind === "armor" ? Math.max(LS.Data.getArmorMeta(sit.id).price, (sit.bonus || 9) * 600) : (sit.price || 14000));
               var stW = Math.max(1000, Math.round(bPrice * 0.55));
               s.seizedMarketPool.push({
-                id: "lot_dead_" + s.tick + "_" + randInt(10, 99),
+                id: "lot_dead_" + s.tick + "_" + randInt(100, 999),
                 kind: lKind,
                 refId: sit.id,
                 bonus: sit.bonus,
                 customName: sit.name,
+                legacyTag: sit.legacyTag || "",
                 isBlackOnly: false,
                 name: "充公遗物【" + sit.name + (sit.bonus ? ("(+" + sit.bonus + ")") : "") + "】",
                 originDesc: "洛州州狱亡故囚徒【" + actor.name + "】留于证物房之无主遗物",
@@ -1610,7 +1626,7 @@
           });
         }
         if (actor.weaponId && actor.weaponId !== "w_dagger") {
-          this.tryAutoEquipWeapon(inheritedBy, actor.weaponId, actor.weaponName, actor.weaponBonus, { sellIfUnfit: true });
+          this.tryAutoEquipWeapon(inheritedBy, actor.weaponId, actor.weaponName, actor.weaponBonus, { sellIfUnfit: true, legacyTag: dyingLegacyTag });
         }
         if (actor.bag) {
           Object.keys(actor.bag).forEach(function (iid) {
@@ -1655,6 +1671,7 @@
 
         grave = {
           id: "grave_" + s.tick + "_" + randInt(100, 999),
+          tick: s.tick,
           ownerId: actor.id,
           name: actor.name,
           origin: actor.origin,
@@ -1676,6 +1693,7 @@
           weaponId: keepWeapon ? actor.weaponId : "w_dagger",
           weaponName: resolvedWName,
           weaponBonus: keepWeapon ? (actor.weaponBonus || 0) : 0,
+          weaponLegacyTag: keepWeapon ? dyingLegacyTag : "",
           echoSkill: bestCombat,
           echoGain: Math.max(2, Math.round(bestVal * 0.15)),
           bio: bio,
@@ -1760,6 +1778,16 @@
             }
           }
         }
+        // v2.1.6 邪派帮规底线：对外劫掠不问，但在非正式夺位/夺席下无血仇(hatred<45)残杀同门教众，同样受本教帮规惩治
+        if (killer.factionId && actor.factionId === killer.factionId) {
+          var eFacSame = this.getFaction(killer.factionId);
+          if (eFacSame && !eFacSame.righteous && eFacSame.line !== "court" && !eFacSame._inCoupDuel && !eFacSame._inSlotTrial) {
+            var relSameEvil = this.getRel(killer, actor.id, actor.name);
+            if ((relSameEvil.hatred || 0) < 45 && LS.World && LS.World.enforceSectDiscipline) {
+              LS.World.enforceSectDiscipline(killer, "同室操戈无故虐杀本教同门【" + actor.name + "】", 3);
+            }
+          }
+        }
       }
 
       if (actor.factionId) {
@@ -1773,6 +1801,37 @@
       }
 
       if (actor.isPlayer) {
+        if (s) {
+          if (!Array.isArray(s.dynastyChronicles)) s.dynastyChronicles = [];
+          var pChronFac = actor.factionId ? this.getFaction(actor.factionId) : null;
+          s.dynastyChronicles.unshift({
+            gen: s.gen || 1,
+            tick: s.tick || 1,
+            name: actor.name,
+            secularName: actor.secularName || "",
+            gender: actor.gender || "男",
+            origin: actor.origin || "散人",
+            age: actor.age || 16,
+            stance: actor.stance || "中庸",
+            deathDate: this.formatDate(s),
+            cause: fullCause,
+            factionName: pChronFac ? pChronFac.name : "布衣散人",
+            rank: actor.rank || "散人",
+            bestSkillName: LS.Data.getSkillName(bestCombat),
+            bestSkillLv: bestVal,
+            bestSkillTier: this.getSkillTierLabel(bestCombat, bestVal),
+            power: actorPower,
+            fame: actor.fame || 0,
+            infamy: actor.infamy || 0,
+            weaponName: (actor.weaponId && actor.weaponId !== "w_dagger") ? (actor.weaponName || "") : "",
+            weaponBonus: (actor.weaponId && actor.weaponId !== "w_dagger") ? (actor.weaponBonus || 0) : 0,
+            legacyTag: dyingLegacyTag || "",
+            graveId: grave ? grave.id : "",
+            x: actor.x, y: actor.y, z: actor.z,
+            bio: bio
+          });
+          if (s.dynastyChronicles.length > 24) s.dynastyChronicles.length = 24;
+        }
         if (LS.World && LS.World.setSpeed) LS.World.setSpeed(0);
         this.addLog(
           "important",
@@ -1841,7 +1900,8 @@
         });
       }
       if (g.weaponBonus > 4 && g.weaponId && g.weaponId !== "w_dagger" && g.weaponName) {
-        var gWRes = this.tryAutoEquipWeapon(actor, g.weaponId || "w_iron_sword", g.weaponName, g.weaponBonus, { sellIfUnfit: true });
+        var gLegacy = g.weaponLegacyTag || (g.isPlayerGen && g.weaponBonus >= 18 ? ("第" + g.isPlayerGen + "世【" + g.name + "】遗兵") : "");
+        var gWRes = this.tryAutoEquipWeapon(actor, g.weaponId || "w_iron_sword", g.weaponName, g.weaponBonus, { sellIfUnfit: true, legacyTag: gLegacy });
         if (gWRes.label) gains.push(gWRes.label);
       }
       if (g.bag) {
@@ -1861,7 +1921,9 @@
         actor.hidden.karma = this.clamp(actor.hidden.karma + 6, 0, 200);
       }
 
-      var summary = "掘开【" + g.name + "】之无主遗冢，获：" + gains.join("、");
+      var summary = (g.isPlayerGen && actor.isPlayer)
+        ? ("启开前世（第" + g.isPlayerGen + "世【" + g.name + "】）遗冢承接宿命遗泽，获：" + gains.join("、"))
+        : ("掘开【" + g.name + "】之无主遗冢，获：" + gains.join("、"));
       this.recordLife(actor, summary, { explore: 4, kindness: g.isPlayerGen ? 0 : -3 }, true);
       if (actor.isPlayer) {
         this.addLog("important", "【掘冢承遗】你在 (" + g.x + "," + g.y + "," + g.z + ") " + summary + "！");
@@ -1881,18 +1943,59 @@
         var idx = s.npcs.indexOf(heir);
         if (idx !== -1) s.npcs.splice(idx, 1);
         heir.isPlayer = true;
+        heir.orientation = "双性恋";
+        if (!Array.isArray(heir.mapNotes)) heir.mapNotes = (oldPlayer && Array.isArray(oldPlayer.mapNotes)) ? oldPlayer.mapNotes.slice(0, 20) : [];
+        if (!heir.intelLocs || typeof heir.intelLocs !== "object") heir.intelLocs = {};
+        if (!heir.omenCd || typeof heir.omenCd !== "object") heir.omenCd = {};
         if (heir.age < 16) {
           heir.age = 16;
-          if (heir.rank === "少年" || heir.rank === "流民孤童" || heir.rank === "市井小童") {
-            heir.rank = heir.factionId ? LS.Data.RANKS[this.getFaction(heir.factionId).line][0].title : "散人";
+          if (heir.rank === "少年" || heir.rank === "流民孤童" || heir.rank === "市井小童" || heir.rank === "亲生幼童") {
+            heir.rank = heir.factionId ? LS.Data.getRankTitle(this.getFaction(heir.factionId), 0) : "散人";
           }
           heir.roleTag = "";
         }
+        // v2.1.6 传人薪火恩怨延续：按 65% 承继先人未泯血仇(hatred>=60)与大恩(grace>=25)
+        var selfRefH = this;
+        var inheritedFeuds = 0;
+        var inheritedGraces = 0;
+        if (oldPlayer && oldPlayer.relLedger) {
+          Object.keys(oldPlayer.relLedger).forEach(function (rid) {
+            if (rid === heir.id) return;
+            var targetN = selfRefH.findActor(rid);
+            if (!targetN || !targetN.alive) return;
+            var oldR = oldPlayer.relLedger[rid];
+            if (!oldR) return;
+            if ((oldR.hatred || 0) >= 60) {
+              var inhHat = Math.round(oldR.hatred * 0.65);
+              var curHR = selfRefH.ensureRel(heir, targetN.id, targetN.name);
+              if ((curHR.hatred || 0) < inhHat) {
+                curHR.hatred = inhHat;
+                if (!curHR.title) curHR.title = "先人血仇";
+                curHR.note = "承先人【" + oldPlayer.name + "】未泯血仇";
+                inheritedFeuds++;
+              }
+            } else if ((oldR.grace || 0) >= 25) {
+              var inhGrc = Math.round(oldR.grace * 0.65);
+              var curGR = selfRefH.ensureRel(heir, targetN.id, targetN.name);
+              if ((curGR.grace || 0) < inhGrc) {
+                curGR.grace = inhGrc;
+                curGR.favor = Math.max(curGR.favor || 0, 28);
+                if (!curGR.title) curGR.title = "先人旧恩";
+                curGR.note = "感念其对先人【" + oldPlayer.name + "】大恩";
+                inheritedGraces++;
+              }
+            }
+          });
+        }
         s.player = heir;
-        this.recordLife(heir, "承继先人【" + (oldPlayer ? oldPlayer.name : "故人") + "】遗志，执掌第 " + s.gen + " 世命途", null, true);
+        if (this.deriveOccupationId) heir.occupationId = this.deriveOccupationId(heir);
+        var legacySuffix = (inheritedFeuds || inheritedGraces)
+          ? ("（承继先人血仇 " + inheritedFeuds + " 桩、旧恩 " + inheritedGraces + " 桩）")
+          : "";
+        this.recordLife(heir, "承继先人【" + (oldPlayer ? oldPlayer.name : "故人") + "】遗志，执掌第 " + s.gen + " 世命途" + legacySuffix, null, true);
         this.addLog(
           "important",
-          "【薪火相传 · 第 " + s.gen + " 世】先人已矣，你正式接管【" + heir.name + "】（" + heir.age + "岁·" + heir.rank + "）于 (" + heir.x + "," + heir.y + "," + heir.z + ") 续写乱世！"
+          "【薪火相传 · 第 " + s.gen + " 世】先人已矣，你正式接管【" + heir.name + "】（" + heir.age + "岁·" + heir.rank + "）于 (" + heir.x + "," + heir.y + "," + heir.z + ") 续写乱世" + legacySuffix + "！"
         );
       } else {
         var nextPlayer = this.createActor("player_" + s.gen + "_" + s.tick, 16, true);
@@ -1911,6 +2014,9 @@
         );
       }
 
+      if (this.captureMonthStartSnap) {
+        s.monthStartSnap = this.captureMonthStartSnap(s);
+      }
       this.save();
       if (LS.UI && LS.UI.renderIntentBar) {
         LS.UI.renderIntentBar();

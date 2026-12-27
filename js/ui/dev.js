@@ -7,8 +7,8 @@
   LS.Dev = {
     help: function () {
       var msg = [
-        "=== 《乱世》EA v2.1.5_5 洛州界开发者控制台命令 (window.dev) ===",
-        "dev.audit()                      -> ★ 一键打印五维生态与 v2.1.5 18项硬伤零容忍体检报表",
+        "=== 《乱世》EA v2.1.6 洛州界开发者控制台命令 (window.dev) ===",
+        "dev.audit()                      -> ★ 一键打印五维生态、长线指标与 18项硬伤零容忍体检报表",
         "dev.skip(360, true)              -> 后台极速推演 N 天（第2参传 true 则主角中途意外殒命时自动轮回接续长线跑档）",
         "dev.arrest(12, false)            -> 将主角锁入【洛州州狱】测试服刑/越狱/证物房（第2参传 true 则打入10日死牢候斩）",
         "dev.industry()                   -> 打印全图 23 处定额实体铺面产权、挂职与每日分红明细",
@@ -219,7 +219,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.1.5_5 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
+      lines.push("【乱世 EA v2.1.6 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -468,9 +468,11 @@
         if (f && /^释氏/.test(f.name || "")) secularDharmaLeakCnt++;
       });
       var unmotAssCnt = ast.unmotivatedAssassins || 0;
+      var allAliveWithP = alive.concat(p && p.alive ? [p] : []);
       var facPowLine = (s.factions || []).map(function (f) {
         var cap = (LS.World && LS.World.calcFactionPowerCap) ? LS.World.calcFactionPowerCap(f) : 500;
-        return f.name.split("·")[0] + ":" + f.power + "/" + cap + "(" + f.wealth + "两)";
+        var memCnt = allAliveWithP.filter(function (a) { return a && a.factionId === f.id && !a.isInspector; }).length;
+        return f.name.split("·")[0] + ":" + f.power + "/" + cap + "(" + memCnt + "人·" + f.wealth + "两)";
       }).join(" | ");
 
       adultPowers.sort(function (a, b) { return b - a; });
@@ -570,7 +572,11 @@
         });
       });
       var packedStrLen = LS.State.packWorldForSave ? JSON.stringify(LS.State.packWorldForSave(s)).length : JSON.stringify(s).length;
+      var repCnt = Array.isArray(s.monthlyReports) ? s.monthlyReports.length : 0;
+      var chronCnt = Array.isArray(s.dynastyChronicles) ? s.dynastyChronicles.length : 0;
+      var legacyWepCnt = allAliveWithP.filter(function (a) { return !!(a && a.weaponLegacyTag); }).length;
       lines.push(" · 最高死仇靶心监控: " + maxNemName + " (账本死仇数: " + maxNemCnt + ")");
+      lines.push(" · 月报与跨世家史: 月报归档 " + repCnt + "/12 期 | 历世《本纪》 " + chronCnt + " 卷 | 现世佩带先人遗兵 " + legacyWepCnt + " 柄 | 主角常业ID: " + (p ? p.occupationId : "无"));
       lines.push(" · 存档体积与关系代谢: 脱水紧凑 " + (packedStrLen / 1024).toFixed(1) + " KB | 关系总边数 " + totalRelEdges + " 条 (过客:" + passerEdges + " / 熟人:" + friendEdges + " / 羁绊恩仇:" + bondFeudEdges + " / 零空壳:" + zeroRelEdges + ")");
 
       var report = lines.join("\n");
@@ -583,7 +589,7 @@
   window.addEventListener("DOMContentLoaded", function () {
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.1.5_5 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
+      console.info("《乱世》EA v2.1.6 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

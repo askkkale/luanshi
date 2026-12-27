@@ -28,14 +28,16 @@
         var inInertia = (npc.goalUntilTick || 0) > tick;
         var inertiaM = function (id) { return (inInertia && curIntent === id) ? 3.0 : 1.0; };
         var isCraft = (npc.roleTag === "坐堂名医" || npc.roleTag === "铸兵名匠" || npc.roleTag === "隐世术士" || (npc.skills && npc.skills.shangjia && npc.skills.shangjia.lv >= 40));
-        var isPoor = LS.State.getTotalWen(npc) < 1200;
+        var npcTotalW = LS.State.getTotalWen(npc);
+        var isPoor = npcTotalW < 1200;
+        var isAffluentWarrior = !isCraft && ((Array.isArray(npc.estates) && npc.estates.length > 0) || npcTotalW >= 25000);
         var hasIndepIdentity = !npc.factionId && (!!npc.outsideSect || npc.roleTag === "坐堂名医" || npc.roleTag === "铸兵名匠" || npc.roleTag === "隐世术士");
         var powerJoinDamp = hasIndepIdentity ? (isPoor ? 0.12 : 0.025) : 1.0;
         var staffWanderDamp = npc.jobSlotId ? 0.20 : 1.0;
 
         var pool = [
-          { id: "martial", w: 22 * prof.orderBias * (0.75 + 0.30 * prof.loneBias) * (pwr < 75 ? 1.45 : 0.85) * (npc.factionId ? 1.2 : 1.0) * inertiaM("martial") },
-          { id: "wealth",  w: 18 * prof.greedBias * (0.75 + 0.30 * prof.calmBias) * (isCraft ? 1.95 : 1.0) * (isPoor ? 1.65 : 0.85) * inertiaM("wealth") },
+          { id: "martial", w: 22 * prof.orderBias * (0.75 + 0.30 * prof.loneBias) * (pwr < 75 ? 1.45 : (isAffluentWarrior ? 1.35 : 0.88)) * (npc.factionId ? 1.2 : 1.0) * inertiaM("martial") },
+          { id: "wealth",  w: 18 * prof.greedBias * (0.75 + 0.30 * prof.calmBias) * (isCraft ? 1.85 : 1.0) * (isPoor ? 1.65 : (isAffluentWarrior ? 0.45 : 0.85)) * inertiaM("wealth") },
           { id: "power",   w: 13 * (0.45 + 0.45 * prof.expBias + 0.35 * prof.socBias + 0.20 * prof.sensBias) * (npc.factionId ? 1.75 : (pwr >= 80 ? 0.65 : 0.25)) * powerJoinDamp * inertiaM("power") },
           { id: "wander",  w: 15 * prof.expBias * (0.55 + 0.45 * prof.chaosBias) * (0.70 + 0.35 * prof.loneBias) * (!npc.factionId ? 1.35 : 0.60) * staffWanderDamp * inertiaM("wander") },
           { id: "social",  w: 16 * prof.socBias * (0.60 + 0.40 * prof.goodBias) * (0.75 + 0.30 * prof.sensBias) * inertiaM("social") }
@@ -881,6 +883,30 @@
       } else if (LS.State.getLiteracyPct(actor) < 20 && (actor.bag.primer || 0) < 1 && totalW >= 1500) {
         this.Economy.buyItem(actor, "primer", !actor.isPlayer);
       }
+
+      // v2.1.6 散人闲置玄铁变现 & 富裕武人购服医馆【培元固本汤 / 通玄破障散】消金池
+      if (!actor.isPlayer && !isCaravan && this.Economy) {
+        var myDlv = (actor.skills && actor.skills.duanzao) ? actor.skills.duanzao.lv : 0;
+        if (actor.roleTag !== "铸兵名匠" && myDlv < 45 && actor.bag && (actor.bag.ore || 0) >= 1) {
+          var myWM = LS.Data.getWeaponMeta(actor.weaponId || "w_dagger");
+          var needSelfOre = (myWM && myWM.tier === 3 && (actor.weaponBonus || 0) < 36);
+          if (!needSelfOre || actor.bag.ore >= 2) {
+            this.Economy.sellItem(actor, "ore", true);
+          }
+        }
+        if (this.Economy.buyClinicTonic) {
+          var sUp = LS.State.current;
+          var curT = sUp ? sUp.tick : 1;
+          var hasGateNow = pool.all.some(function (sid) {
+            return LS.State.isAtBreakGate(actor, sid) && (!actor.poxuanCd || (actor.poxuanCd[sid] || 0) <= curT);
+          });
+          if (hasGateNow && totalW >= 32000 && Math.random() < 0.45) {
+            this.Economy.buyClinicTonic(actor, "poxuan", null, true);
+          } else if (totalW >= 28000 && (actor.tonicUntilTick || 0) < curT && (actor.intent === "martial" || actor.factionId) && Math.random() < 0.38) {
+            this.Economy.buyClinicTonic(actor, "peiyuan", null, true);
+          }
+        }
+      }
     },
 
     runRestRecoveryStep: function (actor, t, stepMult) {
@@ -991,22 +1017,38 @@
         }
       }
 
-      // 名医与名匠常驻五大商埠坐镇；四阶名匠（duanzao>=100）携真玄铁时周期性触发「神兵出世」
+      // 名医与名匠常驻五大商埠坐镇；v2.1.6 补齐 4 日步长百工主业经验、识字补修与名匠玄铁悬购链条
       if (!actor.isPlayer && (actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠")) {
         if (!t.hasMarket || actor.z !== 0) {
           var nearM = LS.World.findNearestMarket(actor.x, actor.y);
           LS.World.moveToward(actor, nearM.x, nearM.y, 0);
           return;
         }
-        if (actor.roleTag === "铸兵名匠" && this.Economy && this.Economy.tryMasterForgeDivineWeapon) {
-          if (this.Economy.tryMasterForgeDivineWeapon(actor)) return;
+        if (actor.roleTag === "铸兵名匠" && this.Economy) {
+          if (this.Economy.trySmithAcquireLocalOre) this.Economy.trySmithAcquireLocalOre(actor);
+          if (this.Economy.tryMasterForgeDivineWeapon && this.Economy.tryMasterForgeDivineWeapon(actor)) return;
         }
-        if (Math.random() < 0.34) {
-          LS.State.gainSkill(actor, actor.roleTag === "坐堂名医" ? "yishu" : "duanzao", 0.75);
-          intent = Math.random() < 0.6 ? "martial" : "social";
+        var craftSid = actor.roleTag === "坐堂名医" ? "yishu" : "duanzao";
+        var curCraftLv = (actor.skills && actor.skills[craftSid]) ? actor.skills[craftSid].lv : 0;
+        var reqCraftLit = curCraftLv >= 120 ? 58 : (curCraftLv >= 85 ? 40 : (curCraftLv >= 52 ? 24 : 10));
+        if (LS.State.getLiteracyPct(actor) < reqCraftLit && LS.State.getTotalWen(actor) >= 1200) {
+          this.studyLiteracy(actor, mult);
         }
-      } else if (!actor.isPlayer && actor.skills && actor.skills.duanzao && actor.skills.duanzao.lv >= 100 &&
+        var craftRawExp = LS.State.calcMultipliedSkillExp(actor, craftSid, 8.5, { stepMult: mult });
+        LS.State.gainSkillExp(actor, craftSid, craftRawExp, { breakContext: "craft_masterwork" });
+        var curTickC = sCur ? sCur.tick : 1;
+        if (LS.State.isAtBreakGate(actor, craftSid) && (!actor.breakCd || (actor.breakCd[craftSid] || 0) <= curTickC)) {
+          if (LS.State.getTotalWen(actor) >= 28000 && this.Economy && this.Economy.buyClinicTonic) {
+            this.Economy.buyClinicTonic(actor, "poxuan", craftSid, true);
+          }
+          LS.State.trySkillBreakthrough(actor, craftSid, "craft_masterwork", { silentFail: true });
+        }
+        if (Math.random() < 0.36) {
+          intent = Math.random() < 0.55 ? "martial" : "social";
+        }
+      } else if (!actor.isPlayer && actor.skills && actor.skills.duanzao && actor.skills.duanzao.lv >= 96 &&
                  ((t.hasMarket && actor.z === 0) || (actor.x === -4 && actor.y === 4 && actor.z === 0))) {
+        if (this.Economy && this.Economy.trySmithAcquireLocalOre) this.Economy.trySmithAcquireLocalOre(actor);
         if (this.Economy && this.Economy.tryMasterForgeDivineWeapon && this.Economy.tryMasterForgeDivineWeapon(actor)) {
           return;
         }
@@ -1206,6 +1248,8 @@
               var targetNem = pickedChase.nem;
               if (actor.isPlayer) {
                 LS.State.addLog("combat", "【寻仇追索】探得血仇宿敌【" + targetNem.name + "】在 (" + targetNem.x + "," + targetNem.y + "," + targetNem.z + ") 一带出没，你衡量实力后按刃动身追索！");
+              } else if (targetNem.isPlayer && this.tryEmitPlayerOmenWarning) {
+                this.tryEmitPlayerOmenWarning(actor, targetNem, "hunt");
               }
               LS.World.moveToward(actor, targetNem.x, targetNem.y, targetNem.z);
               return;
@@ -1615,10 +1659,20 @@
         LS.World.promoteInFaction(actor);
 
         if (!actor.isPlayer && actor.rankLv >= 4 && myFac.leaderId !== actor.id && LS.Combat.canInitiateCombat(actor)) {
-          var coupProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { evilBias: 0.5, expBias: 0.5 };
-          var coupChance = LS.State.clamp(0.04 * coupProf.evilBias * coupProf.expBias, 0.005, 0.22);
-          if (Math.random() < coupChance) {
-            LS.World.challengeFactionLeader(actor, myFac.id);
+          var facLead = LS.State.findActor(myFac.leaderId);
+          if (facLead && facLead.alive) {
+            var coupProf = LS.Events.getPersonalityProfile ? LS.Events.getPersonalityProfile(actor) : { evilBias: 0.5, expBias: 0.5 };
+            var myCoupPow = this.calcActorTeamPower ? this.calcActorTeamPower(actor) : LS.Combat.calcPower(actor);
+            var leadCoupPow = Math.max(30, this.calcActorTeamPower ? this.calcActorTeamPower(facLead) : LS.Combat.calcPower(facLead));
+            var winConfM = LS.State.clamp(Math.pow(myCoupPow / leadCoupPow, 4.5), 0.0003, 1.65);
+            var relToLead = LS.State.getRel(actor, facLead.id, facLead.name);
+            var leadFav = relToLead.favor || 0;
+            var loyaltyM = leadFav >= 45 ? 0.16 : (leadFav >= 20 ? 0.45 : 1.0);
+            if ((relToLead.hatred || 0) >= 50) loyaltyM = 1.35;
+            var coupChance = LS.State.clamp(0.055 * coupProf.evilBias * coupProf.expBias * winConfM * loyaltyM, 0.00004, 0.18);
+            if (Math.random() < coupChance) {
+              LS.World.challengeFactionLeader(actor, myFac.id);
+            }
           }
         }
         return;
@@ -1700,6 +1754,76 @@
           actor.schemingUntilTick = 0;
         }
       }
+    },
+
+    // v2.1.6 仇家寻仇与暗算铺垫前兆风声（全连续概率感知，同源 18 日冷却，零天眼硬开关）
+    tryEmitPlayerOmenWarning: function (npc, player, mode) {
+      var s = LS.State.current;
+      if (!s || !npc || !player || !npc.alive || !player.alive || player.prison || npc.prison) return false;
+      if (!player.omenCd || typeof player.omenCd !== "object") player.omenCd = {};
+      var cdKey = mode + "_" + npc.id;
+      if ((player.omenCd[cdKey] || 0) > s.tick) return false;
+
+      var pt = LS.World.getTerrainAt(player.x, player.y, player.z);
+      var inHub = !!(pt && pt.hasMarket && player.z === 0);
+      var localFriends = 0;
+      for (var i = 0; i < (s.npcs || []).length; i++) {
+        var fn = s.npcs[i];
+        if (!fn || !fn.alive || fn.prison || fn.x !== player.x || fn.y !== player.y) continue;
+        var rl = player.relLedger && player.relLedger[fn.id];
+        if (rl && ((rl.favor || 0) >= 22 || !!rl.title)) localFriends++;
+      }
+      var wil = (player.attrs && player.attrs.wil) || 40;
+      var koucai = (player.skills && player.skills.koucai) ? player.skills.koucai.lv : 0;
+      var prob = LS.State.clamp(0.12 + wil * 0.0035 + koucai * 0.0025 + (inHub ? 0.20 : 0) + Math.min(0.18, localFriends * 0.045), 0.06, 0.78);
+      if (Math.random() >= prob) return false;
+
+      player.omenCd[cdKey] = s.tick + 18;
+      var nearMkt = LS.World.findNearestMarket(npc.x, npc.y);
+      var nearName = (LS.Data.LANDMARKS && LS.Data.LANDMARKS[nearMkt.x + "," + nearMkt.y])
+        ? LS.Data.LANDMARKS[nearMkt.x + "," + nearMkt.y].name
+        : "荒驿";
+      var warnMsg = mode === "scheme"
+        ? ("【风雨欲来】茶肆熟识酒保低声示警：近日曾与你周旋的【" + npc.name + "】暗中打探奇毒与僻巷退路，恐对你心怀阴谋算计！")
+        : ("【风雨欲来】江湖眼线暗中传话：仇家【" + npc.name + "】（" + npc.rank + "）近日现身" + nearName + "一带打听你的落脚处，似欲提刃寻仇！");
+      player._activeOmen = {
+        tick: s.tick,
+        untilTick: s.tick + 12,
+        npcId: npc.id,
+        npcName: npc.name,
+        mode: mode,
+        text: warnMsg
+      };
+      LS.State.addLog("social", warnMsg);
+      return true;
+    },
+
+    tryEmitKinDistressLetter: function (npc, player) {
+      var s = LS.State.current;
+      if (!s || !npc || !player || !npc.alive || !player.alive || npc.prison || player.prison) return false;
+      if (npc.partyLeaderId === player.id || player.partyLeaderId === npc.id) return false;
+      if (LS.State.totalWounds(npc).sum < 78 || LS.State.getTotalWen(npc) >= 550) return false;
+      var rP = player.relLedger && player.relLedger[npc.id];
+      var rN = npc.relLedger && npc.relLedger[player.id];
+      var isClose = /义亲|结义|伴侣|师徒|亲子|义子|义父|生父|生母/.test(((rP && rP.title) || "") + "|" + ((rN && rN.title) || "")) ||
+        ((rP && (rP.favor || 0) >= 58) && (!rN || (rN.hatred || 0) < 20));
+      if (!isClose) return false;
+      if (!player.omenCd || typeof player.omenCd !== "object") player.omenCd = {};
+      var dKey = "kin_hurt_" + npc.id;
+      if ((player.omenCd[dKey] || 0) > s.tick) return false;
+      if ((s.urgentBox || []).some(function (u) { return u.type === "kin_injured" && u.npcId === npc.id; })) return false;
+
+      player.omenCd[dKey] = s.tick + 45;
+      LS.State.recordIntelLoc(player, npc, "重伤飞鸽求援");
+      var relTitle = (rP && rP.title) || (rN && rN.title) || "莫逆挚友";
+      this.pushUrgent({
+        type: "kin_injured",
+        npcId: npc.id,
+        title: "【故交急信】" + relTitle + "【" + npc.name + "】重伤困顿飞鸽求援！",
+        desc: "【" + npc.name + "】在 (" + npc.x + "," + npc.y + "," + npc.z + ") · " + LS.World.getZoneTitle(npc.x, npc.y, npc.z) + " 身负重创且囊空如洗无力延医，飞鸽托信望你施援。",
+        options: ["加急汇寄药资（或动身赶赴接应）", "修书宽慰，暂不远赴"]
+      });
+      return true;
     },
 
     runDailyTick: function (skipPlayerIntent) {
@@ -1800,6 +1924,17 @@
         if ((i + s.tick) % 4 === 0) {
           // v2.1.3 在进入社交/环境触发器之前先行清空上一轮遗留的瞬时当差/调养标签
           this.clearTransientStatusTag(npc);
+          if (p.alive && !p.prison) {
+            if (npc.schemingTargetId === p.id && (npc.schemingUntilTick || 0) >= s.tick) {
+              this.tryEmitPlayerOmenWarning(npc, p, "scheme");
+            } else {
+              var nRelP = npc.relLedger && npc.relLedger[p.id];
+              if (nRelP && (nRelP.hatred || 0) >= 44 && Math.abs(npc.x - p.x) + Math.abs(npc.y - p.y) <= 2) {
+                this.tryEmitPlayerOmenWarning(npc, p, "hunt");
+              }
+            }
+            this.tryEmitKinDistressLetter(npc, p);
+          }
           if (npc.seekingLivelihood && (npc.starveDays || 0) === 0 &&
               LS.State.getTotalWen(npc) >= LS.World.getSurvivalExitWen(npc.x, npc.y, npc)) {
             npc.seekingLivelihood = false;

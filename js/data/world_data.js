@@ -14,11 +14,35 @@
   LS.Data = LS.Data || {};
 
   LS.extend(LS.Data, {
-    VERSION: "EA v2.1.5_5",
-    SAVE_KEY: "luanshi_ea_v2_1_5_save",
-    LEGACY_SAVE_KEYS: ["luanshi_ea_v2_1_4_save", "luanshi_ea_v2_1_3_save"],
+    VERSION: "EA v2.1.6",
+    SAVE_KEY: "luanshi_ea_v2_1_6_save",
+    LEGACY_SAVE_KEYS: ["luanshi_ea_v2_1_5_save", "luanshi_ea_v2_1_4_save", "luanshi_ea_v2_1_3_save"],
     SEASONS: ["春", "夏", "秋", "冬"],
     STANCES: ["刚正", "仁厚", "中庸", "叛逆", "唯我"],
+
+    // v2.1.6 半透明黑盒档位称号（风云榜严禁直接暴露 NPC 精确银票余额、精确战力与大五暗数）
+    getBlackBoxWealthLabel: function (totalWen, estateCnt) {
+      var w = Number(totalWen) || 0;
+      var ec = Number(estateCnt) || 0;
+      if (w >= 320000 || (ec >= 2 && w >= 180000)) return { label: "富甲河洛", cls: "gold", rank: 6 };
+      if (w >= 140000 || (ec >= 2 && w >= 85000)) return { label: "豪商巨室", cls: "gold", rank: 5 };
+      if (w >= 65000 || (ec >= 1 && w >= 35000)) return { label: "腰缠万贯", cls: "green", rank: 4 };
+      if (w >= 26000 || ec >= 1) return { label: "殷实东家", cls: "green", rank: 3 };
+      if (w >= 8000) return { label: "颇有余财", cls: "blue", rank: 2 };
+      if (w >= 1200) return { label: "衣食自足", cls: "muted", rank: 1 };
+      return { label: "囊中羞涩", cls: "muted", rank: 0 };
+    },
+
+    getBlackBoxProwessLabel: function (powerVal, bestTierIdx) {
+      var p = Number(powerVal) || 0;
+      var t = Number(bestTierIdx) || 0;
+      if (p >= 430 || t >= 5) return { label: "化境绝顶", cls: "gold" };
+      if (p >= 330 || t >= 4) return { label: "登峰宗师", cls: "gold" };
+      if (p >= 235 || t >= 3) return { label: "一方名宿", cls: "green" };
+      if (p >= 155 || t >= 2) return { label: "江湖好手", cls: "blue" };
+      if (p >= 95 || t >= 1) return { label: "登堂武人", cls: "muted" };
+      return { label: "初涉拳脚", cls: "muted" };
+    },
 
     // v2.1.3 全州唯一真实拥有完整六货大宗商行、钱庄、铁铺开炉与定额铺面的五大商埠坐标
     MARKET_HUBS: ["0,0", "4,3", "3,-3", "-4,4", "2,0"],

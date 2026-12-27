@@ -165,6 +165,25 @@
         var passiveNotes = [];
         if (a._todayJobSlotWen > 0) passiveNotes.push("挂职+" + LS.State.fmtWen(a._todayJobSlotWen));
         if (a._todayEstateWen > 0) passiveNotes.push("恒产+" + LS.State.fmtWen(a._todayEstateWen));
+        if (a.isPlayer && s.monthStartSnap) {
+          s.monthStartSnap.estateSumWen = (s.monthStartSnap.estateSumWen || 0) + (a._todayEstateWen || 0);
+          s.monthStartSnap.wageSumWen = (s.monthStartSnap.wageSumWen || 0) + (a._todayJobSlotWen || 0);
+        }
+
+        // v2.1.6 高净资豪客日常车马随从、茶酒应酬与院落修缮开支（抑制长线无上限屯银破千两，50%回流地方税库）
+        var preWealthWen = LS.State.getTotalWen(a);
+        var socialUpkeepWen = 0;
+        if (preWealthWen > 36000) {
+          var rawUpkeep = Math.min(165, Math.round((preWealthWen - 36000) * 0.00045));
+          if (rawUpkeep >= 3 && LS.State.payWen(a, rawUpkeep, true)) {
+            socialUpkeepWen = rawUpkeep;
+            var govUpk = LS.State.getFaction("gov_luozhou");
+            if (govUpk) LS.State.addFactionWen(govUpk, Math.round(rawUpkeep * 0.5));
+          }
+        }
+        if (a.isPlayer && socialUpkeepWen >= 15) {
+          passiveNotes.push("应酬家养-" + LS.State.fmtWen(socialUpkeepWen));
+        }
         var passiveSuffix = passiveNotes.length ? (" ｜ " + passiveNotes.join(" · ")) : "";
 
         // 1. 官粥棚包饭差事

@@ -22,6 +22,12 @@
       { id: "venom", name: "奇毒散包", type: "poison", price: 2200, desc: "黑市违禁毒物，可用于暗算或兵刃血槽喂毒" }
     ],
 
+    // v2.1.6 五大商埠医馆武道进补消金池（玩家与富裕 NPC 同权消费）
+    CLINIC_TONICS: [
+      { id: "peiyuan", name: "培元固本汤", price: 3600, days: 15, expMult: 1.25, desc: "名医配伍老山参茸温养气海，15日内武学演武与内功修习经验 ×1.25" },
+      { id: "poxuan", name: "通玄破障散", price: 8800, cdDays: 15, accumRatio: 0.35, desc: "奇药引动周天冲刷玄关，对一项满槽待破阶技艺直接注入 35% 破境积淀（同项15日药力冷却）" }
+    ],
+
     // 每日食宿档位（「固定宿费 roomWen + 浮动口粮费 foodBaseWen × 当地粮价倍率 M_grain」）
     LODGINGS: [
       { id: "camp", name: "破庙糙食", roomWen: 0, foodBaseWen: 16, stamAdd: 12, starveRecover: 2, desc: "宿0文 + 口粮16文×粮价；自然回体+12，严冬酷暑易染寒暑毒、易招扒手" },
@@ -84,11 +90,11 @@
       { id: "laborer",          grade: 8, name: "市井苦力", baseWen: 34,  industryKind: "civic", targetLodging: "inn",    desc: "码头长工、茶寮伙计，太平年月勉强糊口稳住通铺" },
       { id: "sect_outer",       grade: 8, name: "外门行伍", baseWen: 32,  industryKind: "sect",  targetLodging: "inn",    desc: "宗门外门杂役或州衙白役，驻地享公厨，在外领微薄杂例" },
       { id: "artisan",          grade: 7, name: "匠师良医", baseWen: 68,  industryKind: "craft", targetLodging: "inn",    desc: "药铺良医、铁匠匠师、账房镖师，稳住通铺且有余钱置装" },
-      { id: "deacon",           grade: 6, name: "执事游侠", baseWen: 86,  industryKind: "sect",  targetLodging: "inn",    desc: "内门执事、捕头队正及名门过境游侠，生计宽裕" },
+      { id: "deacon",           grade: 6, name: "执事游侠", baseWen: 68,  industryKind: "sect",  targetLodging: "inn",    desc: "内门执事、捕头队正及名门过境游侠，生计宽裕" },
       { id: "caravan_merchant", grade: 5, name: "四方行商", baseWen: 62,  industryKind: "trade", targetLodging: "inn",    desc: "沿途捎带书信零货保底脚力钱抵平骡车食宿，跨城贩货赚取超额纯利" },
-      { id: "master_artisan",   grade: 5, name: "坐堂名家", baseWen: 165, industryKind: "craft", targetLodging: "deluxe", desc: "坐堂名医、铸兵名匠、隐世术士，字号分红丰厚" },
-      { id: "hall_chief",       grade: 4, name: "堂主都尉", baseWen: 178, industryKind: "sect",  targetLodging: "deluxe", desc: "护法堂主、一方分舵主、都尉统制，享高阶俸例" },
-      { id: "grandmaster",      grade: 2, name: "宗师权贵", baseWen: 260, industryKind: "sect",  targetLodging: "deluxe", desc: "首座长老、方丈掌门、洛州镇守使，公库供养家资雄厚" }
+      { id: "master_artisan",   grade: 5, name: "坐堂名家", baseWen: 115, industryKind: "craft", targetLodging: "deluxe", desc: "坐堂名医、铸兵名匠、隐世术士，字号分红丰厚" },
+      { id: "hall_chief",       grade: 4, name: "堂主都尉", baseWen: 120, industryKind: "sect",  targetLodging: "deluxe", desc: "护法堂主、一方分舵主、都尉统制，享高阶俸例" },
+      { id: "grandmaster",      grade: 2, name: "宗师权贵", baseWen: 172, industryKind: "sect",  targetLodging: "deluxe", desc: "首座长老、方丈掌门、洛州镇守使，公库供养家资雄厚" }
     ],
 
     // 城镇定额实体产业类型与各城固定槽位配置表（v2.1.4_2 增设零门槛「小工/学徒 → 正式把式/护院」双层雇佣阶梯）

@@ -212,7 +212,7 @@
         "<div>归属：" + esc(fac ? (fac.name + " · " + n.rank) : n.rank) + "</div>" +
         "<div>成名武艺：" + esc(best.name) + " (" + best.lv + ")</div>" +
         "<div>明面战力：<span class='gold'>" + LS.Combat.calcPower(n) + "</span></div>" +
-        "<div>随身兵甲：【" + nWGrade + "】" + esc(n.weaponName || "短刃") + "(+" + (n.weaponBonus || 0) + ") / " + esc(n.armorName || "布衣") + "</div>" +
+        "<div>随身兵甲：【" + nWGrade + "】" + esc(n.weaponName || "短刃") + "(+" + (n.weaponBonus || 0) + ")" + (n.weaponLegacyTag ? (" <span class='tag tag-purple'>" + esc(n.weaponLegacyTag) + "</span>") : "") + " / " + esc(n.armorName || "布衣") + "</div>" +
         "<div>身怀秘籍：" + Object.keys(n.bookProgress || {}).length + " 册" + (sameCell ? (" ｜ 盘缠约 " + LS.State.fmtWen(LS.State.getWen(n))) : "") + "</div>" +
         "<div style='grid-column:1/-1'>行踪门庭：<span class='blue'>" + esc(fog.text) + "</span></div>" +
         (estateNames ? ("<div style='grid-column:1/-1'>名下恒产：<span class='gold'>" + esc(estateNames) + "</span></div>") : "") +
@@ -660,7 +660,7 @@
         "<div class='card'><div class='card-title'><span>遗冢封存遗产 · 坐标 (" + grave.x + ", " + grave.y + ", " + grave.z + ")</span></div>" +
         "<div class='muted' style='font-size:12px'>钱钞：" + LS.State.fmtWen(gw) + " ｜ 秘籍：" +
         (grave.manuals && grave.manuals.length ? esc(grave.manuals.join("、")) : "无") +
-        (grave.weaponBonus > 4 && grave.weaponName ? (" ｜ 遗兵：" + esc(grave.weaponName) + "(+" + grave.weaponBonus + ")") : "") +
+        (grave.weaponBonus > 4 && grave.weaponName ? (" ｜ 遗兵：" + esc(grave.weaponName) + "(+" + grave.weaponBonus + ")" + (grave.weaponLegacyTag ? ("·" + esc(grave.weaponLegacyTag)) : "")) : "") +
         " ｜ 状态：" + (grave.looted ? ("已被" + esc(grave.lootedBy) + "发掘") : "静待后人发掘") + "</div></div>";
 
       var actionHtml = "";
@@ -693,14 +693,18 @@
       var verLabel = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.1.4";
       var brief = LS.State.buildWorldBriefing();
       var autoChecked = (s && s.autoPauseUrgent) ? "checked" : "";
+      var silentRepChecked = (s && s.silentMonthlyReport) ? "checked" : "";
       var approxBytes = (LS.State.getApproxSaveBytes ? LS.State.getApproxSaveBytes() : 0);
       var sizeTag = approxBytes > 0 ? ("本地紧凑存档 ~" + Math.max(1, Math.round(approxBytes / 1024)) + " KB") : "无损脱水存储已启用";
       var html =
         "<div class='card'>" +
-        "<div class='card-title'><span>挂机偏好设置</span><span class='tag tag-gold'>" + esc(verLabel) + "</span></div>" +
-        "<label style='display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px'>" +
+        "<div class='card-title'><span>挂机与月报偏好设置</span><span class='tag tag-gold'>" + esc(verLabel) + "</span></div>" +
+        "<label style='display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;margin-bottom:6px'>" +
         "<input type='checkbox' " + autoChecked + " onchange='LS.UI.toggleAutoPauseUrgent(this.checked)' />" +
-        "<span>遇到当面危机/【江湖急报】时自动暂停让我拍板（未勾选时当面危机将按心性与战力伤势当场直决）</span></label>" +
+        "<span>遇到当面危机/【江湖急报】时自动暂停让我拍板</span></label>" +
+        "<label style='display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px'>" +
+        "<input type='checkbox' " + silentRepChecked + " onchange='LS.UI.toggleSilentMonthlyReport(this.checked)' />" +
+        "<span>《江湖月报》每满30日静默归档（不弹提示，随时在【月报】模块回翻近12期）</span></label>" +
         "</div>" +
         "<div class='card'>" +
         "<div class='card-title'><span>明文 .json 存档文件 (推荐联调复盘使用)</span><span class='tag'>" + esc(sizeTag) + "</span></div>" +

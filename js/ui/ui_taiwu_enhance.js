@@ -1,17 +1,14 @@
 /* ============================================================================
- * 《乱世》EA v2.1.5_5 太吾风 UI 增强层 (js/ui/ui_taiwu_enhance.js)
- * 无侵入式增强（严守半透明黑盒与非全知迷雾铁律）：
+ * 《乱世》EA v2.1.6 水墨迷雾舆图与双主题增强层 (js/ui/ui_taiwu_enhance.js)
+ * 严守半透明黑盒与非全知迷雾铁律：
  * 1. 暖玄墨 / 古宣纸双主题实时切换（电脑顶栏一键切 + 手机/电脑【系统设置】卡片切换）
- * 2. 完整 13×13 (X,Y ∈ [-6,6]) × 五层 (Z ∈ [-2,+2]) 洛州界水墨迷雾舆图：
- *    - 自动跟随玩家当前 Z 层，真实渲染山水官道边塞地貌
- *    - 严禁透视异地活人数与未探明地下秘坛（仅显示通衢地标、本门/亲历手札点、近20日眼线行踪与可见遗冢）
- *    - 点击任意可达格子直接触发智能路引（抵达自动暂停）
- * 3. 移动端三段式悬浮时钟胶囊（▶启程/❚❚倍速 | +1日 | 志向▾），实时联动 setIntent
+ * 2. 去坟头纯净水墨迷雾舆图（桌面 13×13 全览 / 手机支持 7×7 放大与 13×13 切换）：
+ *    - 彻底移除大地图紫色墓碑图标与「某某冢」字样，避免多世叠坟污染视野
+ *    - 严禁透视异地活人数与未探明地下秘坛（仅显示通衢商埠、本门/公开山门山麓、亲历手札与近20日眼线行踪）
+ *    - 手机端采用「点格先看底部详情条 → 点确认按钮（或连点同格）再启程」防误触交互
  * ============================================================================ */
 (function (LS) {
   "use strict";
-
-  if (typeof window === "undefined" || typeof document === "undefined") return;
 
   var THEME_KEY = "luanshi_taiwu_theme";
   var mapViewZ = null;
@@ -26,6 +23,10 @@
       .replace(/'/g, "&#39;");
   }
 
+  function escJsStr(str) {
+    return LS.UI && LS.UI.escJsArg ? LS.UI.escJsArg(str) : escHtml(str);
+  }
+
   function safeGetTheme() {
     try { return localStorage.getItem(THEME_KEY) || "ink"; } catch (e) { return "ink"; }
   }
@@ -35,6 +36,7 @@
   }
 
   function syncThemeButtons(t) {
+    if (typeof document === "undefined") return;
     var btn = document.getElementById("btn-taiwu-theme");
     if (btn) btn.textContent = (t === "ink") ? "宣纸" : "玄墨";
     var inkBtn = document.getElementById("taiwu-sys-theme-ink");
@@ -44,6 +46,7 @@
   }
 
   function applyTheme(theme) {
+    if (typeof document === "undefined" || !document.documentElement) return;
     var t = (theme === "paper") ? "paper" : "ink";
     document.documentElement.setAttribute("data-theme", t);
     document.documentElement.setAttribute("data-taiwu-ui", "1");
@@ -52,6 +55,7 @@
   }
 
   function toast(msg) {
+    if (typeof document === "undefined" || !document.body) return;
     var stack = document.getElementById("taiwu-toast-stack");
     if (!stack) {
       stack = document.createElement("div");
@@ -68,13 +72,25 @@
     }, 2200);
   }
 
-  function buildLiveLuozhouSvg(s, p, viewZ) {
-    var cols = 13, rows = 13;
-    var W = 390, H = 318, padX = 8, padY = 8;
+  function buildLiveLuozhouSvg(s, p, viewZ, opts) {
+    var o = opts || {};
+    var isZoom7 = !!(o.mobile && o.zoom7);
+    var minX = -6, maxX = 6, minY = -6, maxY = 6;
+    if (isZoom7) {
+      var cx0 = LS.State.clamp(p.x || 0, -3, 3);
+      var cy0 = LS.State.clamp(p.y || 0, -3, 3);
+      minX = cx0 - 3; maxX = cx0 + 3;
+      minY = cy0 - 3; maxY = cy0 + 3;
+    }
+    var cols = maxX - minX + 1;
+    var rows = maxY - minY + 1;
+    var W = isZoom7 ? 380 : 520;
+    var H = isZoom7 ? 336 : 396;
+    var padX = 8, padY = 8;
     var cw = (W - padX * 2) / cols;
     var ch = (H - padY * 2) / rows;
-    function cx(x) { return padX + (x + 6) * cw + cw / 2; }
-    function cy(y) { return padY + (6 - y) * ch + ch / 2; }
+    function cx(x) { return padX + (x - minX) * cw + cw / 2; }
+    function cy(y) { return padY + (maxY - y) * ch + ch / 2; }
 
     var curPZ = p.z || 0;
     var landmarks = (LS.Data && LS.Data.LANDMARKS) ? LS.Data.LANDMARKS : {};
@@ -86,7 +102,7 @@
       pubWayByCoord[pw.x + "," + pw.y + "," + (pw.z || 0)] = pw;
     }
 
-    // 1. 整理玩家个人亲历坐标手札 (p.mapNotes)
+    // 1. 玩家个人亲历坐标手札 (p.mapNotes)
     var notesMap = {};
     var myNotes = Array.isArray(p.mapNotes) ? p.mapNotes : [];
     for (var mi = 0; mi < myNotes.length; mi++) {
@@ -98,7 +114,7 @@
       }
     }
 
-    // 2. 整理近 20 日内飞鸽/茶肆眼线查明的人物落脚点 (p.intelLocs)
+    // 2. 近 20 日内飞鸽/茶肆眼线查明的人物落脚点 (p.intelLocs)
     var intelMap = {};
     if (p.intelLocs && typeof p.intelLocs === "object") {
       var iks = Object.keys(p.intelLocs);
@@ -114,7 +130,7 @@
       }
     }
 
-    // 3. 整理势力驻地（严守迷雾规则：Z < 0 的界青门/血吼教等地下秘坛仅在本人所属、亲临同格或已记入手札时显露）
+    // 3. 势力驻地（严守迷雾规则：Z < 0 地下秘坛仅在本人所属、亲临同格或已记入手札时显露）
     var facByCoord = {};
     var factions = (s && s.factions) ? s.factions : [];
     for (var fi = 0; fi < factions.length; fi++) {
@@ -128,22 +144,7 @@
       }
     }
 
-    // 4. 整理玩家可见遗冢（前世自身遗冢、手札记录点、或当前同层周边 5×5 目视范围内未掘遗冢）
-    var graveByCoord = {};
-    var graves = (s && s.graves) ? s.graves : [];
-    for (var gi = 0; gi < graves.length; gi++) {
-      var g = graves[gi];
-      if (!g || g.looted) continue;
-      var gz = g.z || 0;
-      if (gz !== viewZ) continue;
-      var gk = g.x + "," + g.y + "," + gz;
-      var nearSight = (viewZ === curPZ && Math.abs(g.x - p.x) <= 2 && Math.abs(g.y - p.y) <= 2);
-      if (g.isPlayerGen || nearSight || !!notesMap[gk]) {
-        if (!graveByCoord[gk] || g.isPlayerGen) graveByCoord[gk] = g;
-      }
-    }
-
-    // 5. 仅统计玩家当前所在格的同格活人数（过滤州狱在押囚犯，严禁透视全图异地人数）
+    // 4. 仅统计玩家当前所在格的同格活人数（严禁透视异地人数）
     var herePeers = 0;
     var npcs = (s && s.npcs) ? s.npcs : [];
     for (var ni = 0; ni < npcs.length; ni++) {
@@ -153,23 +154,31 @@
       }
     }
 
+    var selCell = (LS.UI && LS.UI.selectedMapCell && LS.UI.selectedMapCell.z === viewZ) ? LS.UI.selectedMapCell : null;
     var out = [];
-    // 地表 Z=0 绘制通衢商道虚线
+    out.push('<defs><clipPath id="luozhou-map-clip"><rect x="' + padX + '" y="' + padY + '" width="' + (W - padX * 2) + '" height="' + (H - padY * 2) + '" rx="4"/></clipPath></defs>');
+
+    // 地表 Z=0 绘制通衢商道虚线（裁剪于当前视窗内）
     if (viewZ === 0) {
       var links = [[[0, 0], [2, 0]], [[2, 0], [4, 3]], [[2, 0], [3, -3]], [[0, 0], [-4, 4]], [[0, 0], [1, 2]], [[0, 0], [-3, 1]]];
+      out.push('<g clip-path="url(#luozhou-map-clip)">');
       for (var li = 0; li < links.length; li++) {
         out.push(
           '<line x1="' + cx(links[li][0][0]).toFixed(1) + '" y1="' + cy(links[li][0][1]).toFixed(1) +
           '" x2="' + cx(links[li][1][0]).toFixed(1) + '" y2="' + cy(links[li][1][1]).toFixed(1) +
-          '" stroke="var(--map-road)" stroke-width="1.3" stroke-dasharray="3 2.5"/>'
+          '" stroke="var(--map-road)" stroke-width="1.4" stroke-dasharray="3.5 2.5"/>'
         );
       }
+      out.push('</g>');
     }
 
-    for (var gy = 6; gy >= -6; gy--) {
-      for (var gx = -6; gx <= 6; gx++) {
-        var px = padX + (gx + 6) * cw;
-        var py = padY + (6 - gy) * ch;
+    var fontSz = isZoom7 ? "10.2" : "8.6";
+    var sealHalf = isZoom7 ? 4.4 : 3.5;
+
+    for (var gy = maxY; gy >= minY; gy--) {
+      for (var gx = minX; gx <= maxX; gx++) {
+        var px = padX + (gx - minX) * cw;
+        var py = padY + (maxY - gy) * ch;
         var key2 = gx + "," + gy;
         var key3 = gx + "," + gy + "," + viewZ;
         var surfT = (LS.World && LS.World.getTerrainAt) ? LS.World.getTerrainAt(gx, gy, 0) : { id: "wild", name: "荒野", zMin: 0, zMax: 0, zNames: {} };
@@ -179,9 +188,9 @@
         var pubWay = (!lm && !fac) ? (pubWayByCoord[key3] || null) : null;
         var note = notesMap[key3] || null;
         var intelNames = intelMap[key3] || null;
-        var grave = graveByCoord[key3] || null;
         var isP = (p.x === gx && p.y === gy && curPZ === viewZ);
         var isDest = !!(p.autoDest && p.autoDest.x === gx && p.autoDest.y === gy && (p.autoDest.z || 0) === viewZ);
+        var isSel = !!(selCell && selCell.x === gx && selCell.y === gy);
         var dis = (viewZ === 0 && LS.World && LS.World.getDisasterAt) ? LS.World.getDisasterAt(gx, gy) : null;
 
         var surfMin = surfT.zMin !== undefined ? surfT.zMin : 0;
@@ -191,7 +200,7 @@
           var lnd = LS.World.getSparseNode(gx, gy, viewZ, false);
           localUnlocked = !!(lnd && (lnd.unlockedZ || lnd.resource));
         }
-        var reachable = (viewZ === 0) || (viewZ >= surfMin && viewZ <= surfMax) || isP || isDest || !!fac || !!pubWay || !!note || !!intelNames || !!grave || localUnlocked;
+        var reachable = (viewZ === 0) || (viewZ >= surfMin && viewZ <= surfMax) || isP || isDest || !!fac || !!pubWay || !!note || !!intelNames || localUnlocked;
 
         var fill = "transparent";
         if (!reachable) {
@@ -232,65 +241,68 @@
 
         var tipParts = [fullName + " (" + gx + "," + gy + "," + viewZ + ")"];
         if (!reachable) tipParts.push("此层地貌未通或尚未勘破");
-        if (pubWay && pubWay.spec) tipParts.push(pubWay.spec);
+        if (lm && pubWayByCoord[key3] && pubWayByCoord[key3].spec) tipParts.push(pubWayByCoord[key3].spec);
+        else if (pubWay && pubWay.spec) tipParts.push(pubWay.spec);
+        if (fac && lm) tipParts.push("驻有：" + fac.name);
         if (dis) tipParts.push("灾情：" + dis.name);
         if (note) tipParts.push("手札：" + note.label + (note.depleted ? "(已枯竭)" : (note.stock ? "(余" + note.stock + ")" : "")));
-        if (grave) tipParts.push((grave.isDungeon ? "古墓：" : "遗冢：") + grave.name + "之墓");
         if (intelNames) tipParts.push("行踪：" + intelNames.slice(0, 3).join("、"));
         if (isP) tipParts.push("你在此处 · 同格众生 " + herePeers + " 人");
 
         var clickLabel = (lm ? lm.name : (fac ? fullName : (pubWay ? pubWay.name : (note ? note.label : fullName)))).replace(/['"\\]/g, "");
-        var strokeCol = isP ? "var(--gold)" : (isDest ? "var(--gold)" : "var(--map-grid)");
-        var strokeW = isP ? "1.8" : (isDest ? "1.4" : "0.8");
+        var tipJoined = tipParts.join(" ｜ ");
+        var strokeCol = isP ? "var(--gold)" : (isSel ? "var(--blue)" : (isDest ? "var(--gold)" : "var(--map-grid)"));
+        var strokeW = isP ? "2.0" : (isSel ? "1.9" : (isDest ? "1.5" : "0.85"));
         var opAttr = reachable ? "" : ' opacity="0.34"';
 
-        out.push('<g class="taiwu-tile"' + opAttr + ' onclick="LS.UI.taiwuMapClick(' + gx + ',' + gy + ',' + viewZ + ',\'' + escHtml(clickLabel) + '\')">');
-        out.push('<title>' + escHtml(tipParts.join(" ｜ ")) + '</title>');
+        out.push('<g class="taiwu-tile"' + opAttr + ' onclick="LS.UI.taiwuMapClick(' + gx + ',' + gy + ',' + viewZ + ',\'' + escJsStr(clickLabel) + '\',' + (reachable ? "true" : "false") + ',\'' + escJsStr(tipJoined) + '\')">');
+        out.push('<title>' + escHtml(tipJoined) + '</title>');
         out.push(
-          '<rect class="taiwu-cell-bg" x="' + (px + 0.9).toFixed(1) + '" y="' + (py + 0.9).toFixed(1) +
-          '" width="' + (cw - 1.8).toFixed(1) + '" height="' + (ch - 1.8).toFixed(1) +
-          '" rx="3" fill="' + fill + '" stroke="' + strokeCol + '" stroke-width="' + strokeW + '"' +
-          (isDest && !isP ? ' stroke-dasharray="2.5 2"' : "") + '/>'
+          '<rect class="taiwu-cell-bg" x="' + (px + 1.0).toFixed(1) + '" y="' + (py + 1.0).toFixed(1) +
+          '" width="' + (cw - 2.0).toFixed(1) + '" height="' + (ch - 2.0).toFixed(1) +
+          '" rx="3.5" fill="' + fill + '" stroke="' + strokeCol + '" stroke-width="' + strokeW + '"' +
+          (isDest && !isP ? ' stroke-dasharray="3 2"' : "") + '/>'
         );
 
         var midX = cx(gx);
         var midY = cy(gy);
 
-        // 地标 / 门派 / 山麓路引 / 手札 / 遗冢印记
+        // 纯净战略印记（彻底移除坟头紫碑）
         if (lm && lm.isMarketHub) {
-          out.push('<rect x="' + (midX - 3.2).toFixed(1) + '" y="' + (midY - 7.8).toFixed(1) + '" width="6.4" height="6.4" rx="1.3" fill="var(--red)"/>');
+          out.push('<rect x="' + (midX - sealHalf).toFixed(1) + '" y="' + (midY - sealHalf * 2.35).toFixed(1) + '" width="' + (sealHalf * 2).toFixed(1) + '" height="' + (sealHalf * 2).toFixed(1) + '" rx="1.4" fill="var(--red)"/>');
+          if (fac) {
+            out.push('<rect x="' + (px + cw - 6.6).toFixed(1) + '" y="' + (py + ch - 6.6).toFixed(1) + '" width="4.2" height="4.2" rx="1" fill="var(--green)"/>');
+          }
         } else if (fac) {
-          out.push('<rect x="' + (midX - 3.1).toFixed(1) + '" y="' + (midY - 7.8).toFixed(1) + '" width="6.2" height="6.2" rx="1.3" fill="var(--green)"/>');
+          out.push('<rect x="' + (midX - sealHalf).toFixed(1) + '" y="' + (midY - sealHalf * 2.35).toFixed(1) + '" width="' + (sealHalf * 2).toFixed(1) + '" height="' + (sealHalf * 2).toFixed(1) + '" rx="1.4" fill="var(--green)"/>');
         } else if (pubWay) {
-          out.push('<rect x="' + (midX - 3.0).toFixed(1) + '" y="' + (midY - 7.7).toFixed(1) + '" width="6.0" height="6.0" rx="1.3" fill="none" stroke="var(--green)" stroke-width="1.35"/>');
+          out.push('<rect x="' + (midX - sealHalf).toFixed(1) + '" y="' + (midY - sealHalf * 2.35).toFixed(1) + '" width="' + (sealHalf * 2).toFixed(1) + '" height="' + (sealHalf * 2).toFixed(1) + '" rx="1.4" fill="none" stroke="var(--green)" stroke-width="1.45"/>');
         } else if (note) {
-          out.push('<circle cx="' + midX.toFixed(1) + '" cy="' + (midY - 4.5).toFixed(1) + '" r="2.6" fill="' + (note.depleted ? "var(--muted)" : "var(--blue)") + '"/>');
-        } else if (grave) {
-          out.push('<rect x="' + (midX - 2.3).toFixed(1) + '" y="' + (midY - 5.2).toFixed(1) + '" width="4.6" height="5.6" rx="1.2" fill="var(--purple)"/>');
+          out.push('<circle cx="' + midX.toFixed(1) + '" cy="' + (midY - 5.2).toFixed(1) + '" r="2.9" fill="' + (note.depleted ? "var(--muted)" : "var(--blue)") + '"/>');
         }
 
         if (shortText && reachable) {
           out.push(
-            '<text x="' + midX.toFixed(1) + '" y="' + (midY + 7.2).toFixed(1) +
-            '" text-anchor="middle" font-size="7.1" fill="var(--text)" class="taiwu-serif">' +
+            '<text x="' + midX.toFixed(1) + '" y="' + (midY + (isZoom7 ? 9.2 : 8.0)).toFixed(1) +
+            '" text-anchor="middle" font-size="' + fontSz + '" fill="var(--text)" class="taiwu-serif">' +
             escHtml(shortText) + '</text>'
           );
         }
 
         // 角标：右上灾情红点、左上眼线行踪金点、左下附加手札蓝点
         if (dis) {
-          out.push('<circle cx="' + (px + cw - 3.8).toFixed(1) + '" cy="' + (py + 3.8).toFixed(1) + '" r="2.0" fill="var(--red)"/>');
+          out.push('<circle cx="' + (px + cw - 4.2).toFixed(1) + '" cy="' + (py + 4.2).toFixed(1) + '" r="2.2" fill="var(--red)"/>');
         }
         if (intelNames) {
-          out.push('<circle cx="' + (px + 3.8).toFixed(1) + '" cy="' + (py + 3.8).toFixed(1) + '" r="2.0" fill="var(--gold)"/>');
+          out.push('<circle cx="' + (px + 4.2).toFixed(1) + '" cy="' + (py + 4.2).toFixed(1) + '" r="2.2" fill="var(--gold)"/>');
         }
         if ((lm || fac || pubWay) && note && !note.depleted) {
-          out.push('<circle cx="' + (px + 3.8).toFixed(1) + '" cy="' + (py + ch - 3.8).toFixed(1) + '" r="1.9" fill="var(--blue)"/>');
+          out.push('<circle cx="' + (px + 4.2).toFixed(1) + '" cy="' + (py + ch - 4.2).toFixed(1) + '" r="2.0" fill="var(--blue)"/>');
         }
 
         if (isP) {
-          out.push('<circle cx="' + midX.toFixed(1) + '" cy="' + (midY - 4.2).toFixed(1) + '" r="4.9" fill="none" stroke="var(--gold)" stroke-width="1.4"/>');
-          out.push('<circle cx="' + midX.toFixed(1) + '" cy="' + (midY - 4.2).toFixed(1) + '" r="2.3" fill="var(--gold)"/>');
+          out.push('<circle cx="' + midX.toFixed(1) + '" cy="' + (midY - 5.0).toFixed(1) + '" r="' + (sealHalf + 2.0).toFixed(1) + '" fill="none" stroke="var(--gold)" stroke-width="1.5"/>');
+          out.push('<circle cx="' + midX.toFixed(1) + '" cy="' + (midY - 5.0).toFixed(1) + '" r="2.4" fill="var(--gold)"/>');
         }
         out.push('</g>');
       }
@@ -308,104 +320,44 @@
       return '<button class="taiwu-z-btn' + act + '" onclick="LS.UI.taiwuSetMapZ(' + zt.z + ')">' + hereDot + zt.label + '</button>';
     }).join("");
 
+    var inspectHtml = "";
+    if (o.mobile) {
+      if (selCell) {
+        var sHere = (p.x === selCell.x && p.y === selCell.y && curPZ === selCell.z);
+        var sDist = LS.State.calcStepDistance ? LS.State.calcStepDistance(p.x, p.y, curPZ, selCell.x, selCell.y, selCell.z) : 1;
+        inspectHtml =
+          '<div class="taiwu-map-inspect">' +
+          '<div class="tmi-info"><strong>' + escHtml(selCell.label) + ' (' + selCell.x + ',' + selCell.y + ',' + selCell.z + ')</strong>' +
+          '<div class="muted" style="font-size:11px">' + escHtml(selCell.tip || "") + (sHere ? "" : (' ｜ 步程约 ' + sDist + ' 格')) + '</div></div>' +
+          (sHere
+            ? '<span class="tag tag-gold">当前所在</span>'
+            : (selCell.reachable
+              ? ('<button class="btn btn-sm btn-gold" onclick="LS.UI.navToCoord(' + selCell.x + ',' + selCell.y + ',' + selCell.z + ',\'' + escJsStr(selCell.label) + '\')">动身前往 ▸</button>')
+              : '<span class="tag">未通迷雾</span>')) +
+          '</div>';
+      } else {
+        inspectHtml = '<div class="taiwu-map-inspect muted" style="font-size:11.5px">轻点上方任意方格可预览地貌、灾情与步程，确认后再启程（连点两下同格直接出发）。</div>';
+      }
+    }
+
     return (
       '<div class="taiwu-map-card">' +
         '<div class="taiwu-map-head">' +
-          '<span class="taiwu-map-title">洛州界水墨舆图 (13×13)</span>' +
+          '<span class="taiwu-map-title">' + (isZoom7 ? '周边 7×7 放大舆图' : '洛州全境 13×13 水墨舆图') + '</span>' +
           '<div class="taiwu-z-bar">' + zTabs + '</div>' +
         '</div>' +
         '<div class="taiwu-map-canvas">' +
           '<svg class="taiwu-map-svg" viewBox="0 0 ' + W + ' ' + H + '">' + out.join("") + '</svg>' +
         '</div>' +
+        inspectHtml +
         '<div class="taiwu-map-foot">' +
-          '<span>红印:商埠 · 青印:山门/山麓 · 蓝点:手札 · 紫碑:遗冢 · 金环:你</span>' +
-          '<span>点格自动路引(抵达即停)</span>' +
+          '<span>红印:五大商埠 · 实青:山门 · 空青:山麓路引 · 蓝点:手札 · 金环:你</span>' +
+          '<span>' + (o.mobile ? '点格看详情 · 确认启程' : '点格自动路引(抵达即停)') + '</span>' +
         '</div>' +
       '</div>'
     );
   }
 
-  function syncMobileFab() {
-    var s = LS.State && LS.State.current;
-    var p = s && s.player;
-    var playBtn = document.getElementById("taiwu-fab-play");
-    var stepBtn = document.getElementById("taiwu-fab-step");
-    var moreBtn = document.getElementById("taiwu-fab-more");
-    if (!playBtn || !moreBtn || !s || !p) return;
-    if (!p.alive) {
-      playBtn.textContent = "已命陨";
-      playBtn.disabled = true;
-      if (stepBtn) stepBtn.disabled = true;
-    } else {
-      playBtn.disabled = false;
-      if (stepBtn) stepBtn.disabled = false;
-      var spLabel = s.speed >= 9 ? "极速" : (s.speed + "x");
-      playBtn.textContent = (s.speed > 0) ? ("❚❚ " + spLabel) : "▶ 启程";
-    }
-    var intentObj = (LS.Data && LS.Data.INTENTS) ? LS.Data.INTENTS.filter(function (x) { return x.id === p.intent; })[0] : null;
-    var iName = intentObj ? intentObj.name : "志向";
-    moreBtn.textContent = iName + (document.body.classList.contains("taiwu-clock-expanded") ? " ▴" : " ▾");
-  }
-
-  function injectChrome() {
-    // 1. 品牌朱砂印章
-    var brand = document.querySelector(".topbar .brand");
-    if (brand && !brand.querySelector(".brand-seal")) {
-      var seal = document.createElement("span");
-      seal.className = "brand-seal";
-      seal.textContent = "乱";
-      brand.insertBefore(seal, brand.firstChild);
-    }
-
-    // 2. 桌面端顶部双主题一键切换按钮（移动端收归【⚙ 系统】设置弹窗，留足顶栏时间横幅宽度）
-    var actions = document.querySelector(".topbar .top-actions");
-    if (actions && !document.getElementById("btn-taiwu-theme")) {
-      var tBtn = document.createElement("button");
-      tBtn.id = "btn-taiwu-theme";
-      tBtn.className = "btn btn-gold desktop-only";
-      tBtn.title = "一键切换暖玄墨 / 古宣纸主题";
-      tBtn.addEventListener("click", function () {
-        var cur = document.documentElement.getAttribute("data-theme") || "ink";
-        var next = (cur === "ink") ? "paper" : "ink";
-        if (LS.UI && LS.UI.setTaiwuTheme) LS.UI.setTaiwuTheme(next);
-      });
-      actions.insertBefore(tBtn, actions.firstChild);
-    }
-
-    // 3. 移动端右下角三段式悬浮时钟与志向胶囊（启停 | +1日 | 志向▾）
-    if (!document.getElementById("taiwu-mobile-fab")) {
-      var fab = document.createElement("div");
-      fab.id = "taiwu-mobile-fab";
-      fab.className = "taiwu-mobile-fab";
-      fab.innerHTML =
-        '<button id="taiwu-fab-play" class="taiwu-fab-play">▶ 启程</button>' +
-        '<button id="taiwu-fab-step" class="taiwu-fab-step" title="单步推进1日">+1日</button>' +
-        '<button id="taiwu-fab-more" class="taiwu-fab-more">志向 ▾</button>';
-      document.body.appendChild(fab);
-
-      document.getElementById("taiwu-fab-play").addEventListener("click", function () {
-        var s = LS.State && LS.State.current;
-        if (!s || !s.player || !s.player.alive || !LS.World) return;
-        LS.World.setSpeed(s.speed > 0 ? 0 : 1);
-        syncMobileFab();
-      });
-      document.getElementById("taiwu-fab-step").addEventListener("click", function () {
-        var s = LS.State && LS.State.current;
-        if (!s || !s.player || !s.player.alive || !LS.World) return;
-        if (LS.UI) LS.UI.pointerDown = false;
-        LS.World.stepDay(false);
-        syncMobileFab();
-      });
-      document.getElementById("taiwu-fab-more").addEventListener("click", function () {
-        document.body.classList.toggle("taiwu-clock-expanded");
-        syncMobileFab();
-      });
-    }
-
-    applyTheme(safeGetTheme());
-  }
-
-  // 无侵入挂钩 LS.UI
   if (LS.UI) {
     LS.UI.toast = toast;
     LS.UI.setTaiwuTheme = function (theme) {
@@ -416,16 +368,39 @@
 
     LS.UI.taiwuSetMapZ = function (z) {
       mapViewZ = Number(z) || 0;
-      var s = LS.State && LS.State.current;
-      if (s && s.player && LS.UI.renderMapPane) LS.UI.renderMapPane(s, s.player);
+      this.selectedMapCell = null;
+      this.renderAll(true);
     };
 
-    LS.UI.taiwuMapClick = function (x, y, z, label) {
+    LS.UI.buildTaiwuSvgMapHtml = function (s, p, opts) {
+      var curPZ = p.z || 0;
+      if (lastTrackedPlayerZ === null || curPZ !== lastTrackedPlayerZ) {
+        mapViewZ = curPZ;
+        lastTrackedPlayerZ = curPZ;
+      }
+      var vz = (mapViewZ === null) ? curPZ : mapViewZ;
+      return buildLiveLuozhouSvg(s, p, vz, opts);
+    };
+
+    LS.UI.taiwuMapClick = function (x, y, z, label, reachable, tipStr) {
       var s = LS.State && LS.State.current;
       var p = s && s.player;
       if (!p) return;
       if (!p.alive) {
         toast("本世已命陨，请先展读《本纪》或接管轮回");
+        return;
+      }
+      if (this.isMobile && this.isMobile()) {
+        var prev = this.selectedMapCell;
+        var sameTap = prev && prev.x === x && prev.y === y && prev.z === z;
+        this.selectedMapCell = { x: x, y: y, z: z, label: label, reachable: !!reachable, tip: tipStr || "" };
+        if (!sameTap || !reachable) {
+          this.renderAll(true);
+          return;
+        }
+      }
+      if (!reachable) {
+        toast("该层级地貌未通或尚在迷雾之中");
         return;
       }
       if (p.prison || p.cangue || (p.cangueDays || 0) > 0) {
@@ -444,85 +419,29 @@
 
     var origInit = LS.UI.init;
     LS.UI.init = function () {
-      injectChrome();
-      var res = origInit.apply(this, arguments);
-      syncMobileFab();
-      return res;
+      applyTheme(safeGetTheme());
+      return origInit.apply(this, arguments);
     };
-
-    var origRenderMapPane = LS.UI.renderMapPane;
-    LS.UI.renderMapPane = function (s, p) {
-      var res = origRenderMapPane.apply(this, arguments);
-      var pane = document.getElementById("right-map");
-      if (pane && s && p) {
-        var curPZ = p.z || 0;
-        if (lastTrackedPlayerZ === null || curPZ !== lastTrackedPlayerZ) {
-          mapViewZ = curPZ;
-          lastTrackedPlayerZ = curPZ;
-        }
-        var vz = (mapViewZ === null) ? curPZ : mapViewZ;
-        var svgHtml = buildLiveLuozhouSvg(s, p, vz);
-        var holder = pane.querySelector(".taiwu-map-holder");
-        if (!holder) {
-          holder = document.createElement("div");
-          holder.className = "taiwu-map-holder";
-          pane.insertBefore(holder, pane.firstChild);
-        }
-        holder.innerHTML = svgHtml;
-      }
-      return res;
-    };
-
-    var origRenderAll = LS.UI.renderAll;
-    LS.UI.renderAll = function () {
-      var res = origRenderAll.apply(this, arguments);
-      syncMobileFab();
-      return res;
-    };
-
-    var origUpdateSpeed = LS.UI.updateSpeedButtons;
-    LS.UI.updateSpeedButtons = function () {
-      var res = origUpdateSpeed.apply(this, arguments);
-      syncMobileFab();
-      return res;
-    };
-
-    if (typeof LS.UI.setIntent === "function") {
-      var origSetIntent = LS.UI.setIntent;
-      LS.UI.setIntent = function () {
-        var res = origSetIntent.apply(this, arguments);
-        syncMobileFab();
-        return res;
-      };
-    }
-
-    if (typeof LS.UI.setMobileScreen === "function") {
-      var origSetMobileScreen = LS.UI.setMobileScreen;
-      LS.UI.setMobileScreen = function () {
-        document.body.classList.remove("taiwu-clock-expanded");
-        var res = origSetMobileScreen.apply(this, arguments);
-        syncMobileFab();
-        return res;
-      };
-    }
 
     if (typeof LS.UI.openSaveModal === "function") {
       var origOpenSaveModal = LS.UI.openSaveModal;
       LS.UI.openSaveModal = function () {
         var res = origOpenSaveModal.apply(this, arguments);
-        var mBody = document.getElementById("modal-body");
-        if (mBody && !document.getElementById("taiwu-sys-theme-card")) {
-          var curT = document.documentElement.getAttribute("data-theme") || "ink";
-          var card = document.createElement("div");
-          card.id = "taiwu-sys-theme-card";
-          card.className = "card";
-          card.innerHTML =
-            '<div class="card-title"><span>界面墨色书卷主题</span><span class="tag tag-gold">双端记忆</span></div>' +
-            '<div class="btn-grid">' +
-            '<button id="taiwu-sys-theme-ink" class="btn ' + (curT === "ink" ? "active" : "") + '" onclick="LS.UI.setTaiwuTheme(\'ink\')">暖玄墨 (夜读沉静)</button>' +
-            '<button id="taiwu-sys-theme-paper" class="btn ' + (curT === "paper" ? "active" : "") + '" onclick="LS.UI.setTaiwuTheme(\'paper\')">古宣纸 (日间书卷)</button>' +
-            '</div>';
-          mBody.insertBefore(card, mBody.firstChild);
+        if (typeof document !== "undefined") {
+          var mBody = document.getElementById("modal-body");
+          if (mBody && !document.getElementById("taiwu-sys-theme-card")) {
+            var curT = document.documentElement.getAttribute("data-theme") || "ink";
+            var card = document.createElement("div");
+            card.id = "taiwu-sys-theme-card";
+            card.className = "card";
+            card.innerHTML =
+              '<div class="card-title"><span>界面墨色书卷主题</span><span class="tag tag-gold">双端记忆</span></div>' +
+              '<div class="btn-grid">' +
+              '<button id="taiwu-sys-theme-ink" class="btn ' + (curT === "ink" ? "active" : "") + '" onclick="LS.UI.setTaiwuTheme(\'ink\')">暖玄墨 (夜读沉静)</button>' +
+              '<button id="taiwu-sys-theme-paper" class="btn ' + (curT === "paper" ? "active" : "") + '" onclick="LS.UI.setTaiwuTheme(\'paper\')">古宣纸 (日间书卷)</button>' +
+              '</div>';
+            mBody.insertBefore(card, mBody.firstChild);
+          }
         }
         return res;
       };
