@@ -7,7 +7,7 @@
   LS.Dev = {
     help: function () {
       var msg = [
-        "=== 《乱世》EA v2.1.6_2 洛州界开发者控制台命令 (window.dev) ===",
+        "=== 《乱世》EA v2.1.6_3 洛州界开发者控制台命令 (window.dev) ===",
         "dev.audit()                      -> ★ 一键打印五维生态、长线指标与 18项硬伤零容忍体检报表",
         "dev.skip(360, true)              -> 后台极速推演 N 天（第2参传 true 则主角中途意外殒命时自动轮回接续长线跑档）",
         "dev.arrest(12, false)            -> 将主角锁入【洛州州狱】测试服刑/越狱/证物房（第2参传 true 则打入10日死牢候斩）",
@@ -219,7 +219,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.1.6_2 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
+      lines.push("【乱世 EA v2.1.6_3 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -577,7 +577,8 @@
       var legacyWepCnt = allAliveWithP.filter(function (a) { return !!(a && a.weaponLegacyTag); }).length;
       lines.push(" · 最高死仇靶心监控: " + maxNemName + " (账本死仇数: " + maxNemCnt + ")");
       lines.push(" · 月报与跨世家史: 月报归档 " + repCnt + "/12 期 | 历世《本纪》 " + chronCnt + " 卷 | 现世佩带先人遗兵 " + legacyWepCnt + " 柄 | 主角常业ID: " + (p ? p.occupationId : "无"));
-      lines.push(" · 存档体积与关系代谢: 脱水紧凑 " + (packedStrLen / 1024).toFixed(1) + " KB | 关系总边数 " + totalRelEdges + " 条 (过客:" + passerEdges + " / 熟人:" + friendEdges + " / 羁绊恩仇:" + bondFeudEdges + " / 零空壳:" + zeroRelEdges + ")");
+      var storeMode = (LS.Storage && LS.Storage.mode) ? LS.Storage.mode : "localstorage";
+      lines.push(" · 存档体积与关系代谢: 脱水紧凑 " + (packedStrLen / 1024).toFixed(1) + " KB (" + storeMode + ") | 关系总边数 " + totalRelEdges + " 条 (过客:" + passerEdges + " / 熟人:" + friendEdges + " / 羁绊恩仇:" + bondFeudEdges + " / 零空壳:" + zeroRelEdges + ")");
 
       var report = lines.join("\n");
       console.log(report);
@@ -589,7 +590,7 @@
   window.addEventListener("DOMContentLoaded", function () {
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.1.6_2 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
+      console.info("《乱世》EA v2.1.6_3 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

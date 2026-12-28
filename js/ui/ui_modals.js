@@ -698,7 +698,10 @@
       var repPauseChecked = (s && s.autoPauseMonthlyReport) ? "checked" : "";
       var silentRepChecked = (s && s.silentMonthlyReport) ? "checked" : "";
       var approxBytes = (LS.State.getApproxSaveBytes ? LS.State.getApproxSaveBytes() : 0);
-      var sizeTag = approxBytes > 0 ? ("本地紧凑存档 ~" + Math.max(1, Math.round(approxBytes / 1024)) + " KB") : "无损脱水存储已启用";
+      var kbVal = Math.max(1, Math.round(approxBytes / 1024));
+      var sizeHuman = kbVal >= 1024 ? ((approxBytes / (1024 * 1024)).toFixed(2) + " MB") : (kbVal + " KB");
+      var engineLabel = (LS.Storage && LS.Storage.getEngineLabel) ? LS.Storage.getEngineLabel() : "localStorage 兼容存储";
+      var sizeTag = approxBytes > 0 ? ("当前体积 ~" + sizeHuman) : "无损脱水存储已启用";
       var html =
         "<div class='card'>" +
         "<div class='card-title'><span>挂机与月报暂停偏好（点开查看月报/急报时默认自动停表）</span><span class='tag tag-gold'>" + esc(verLabel) + "</span></div>" +
@@ -713,7 +716,7 @@
         "<span>月报成卷静默归档（不弹顶部横幅提示，随时在【月报】回翻近12期）</span></label>" +
         "</div>" +
         "<div class='card'>" +
-        "<div class='card-title'><span>明文 .json 存档文件 (推荐联调复盘使用)</span><span class='tag'>" + esc(sizeTag) + "</span></div>" +
+        "<div class='card-title'><span>明文 .json 存档文件（" + esc(engineLabel) + "）</span><span class='tag tag-gold'>" + esc(sizeTag) + "</span></div>" +
         "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>可一键下载无损脱水 .json 存档文件发给开发者分析经济/人口分布，或随时从新旧本地 JSON 文件恢复进度：</div>" +
         "<div class='btn-grid'>" +
         "<button class='btn btn-gold' onclick='LS.UI.downloadSaveJson()'>下载 .json 明文存档</button>" +

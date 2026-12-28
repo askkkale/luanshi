@@ -903,8 +903,9 @@
           var gv = Number(rv.grace !== undefined ? rv.grace : rv.g) || 0;
           var tv = rv.title || rv.t || "";
           var estMet = clamp(1 + Math.floor((Math.abs(fv) + hv + gv) / 12), 1, 8);
+          var rawMet = Number(rv.met !== undefined ? rv.met : rv.m);
           var noteVal = rv.note || rv.k || (tv ? ("结下「" + tv + "」因果") : "");
-          if (tv && /师徒|伴侣|义亲/.test(tv) && /茶肆|点到为止|闲话/.test(noteVal)) {
+          if (tv && /师徒|伴侣|义亲|结义/.test(tv) && /茶肆|点到为止|闲话/.test(noteVal)) {
             noteVal = "结下「" + tv + "」因果";
           } else if (hv === 0 && fv > 5 && /交恶|深隙/.test(noteVal)) {
             noteVal = "前嫌渐消重归和睦";
@@ -918,7 +919,7 @@
             grace: gv,
             title: tv,
             lastTick: Number(rv.lastTick !== undefined ? rv.lastTick : rv.l) || defLastT,
-            met: Number(rv.met !== undefined ? rv.met : rv.m) || estMet,
+            met: rawMet > 0 ? rawMet : (wasPacked ? 1 : estMet),
             note: noteVal,
             loc: Array.isArray(rv.loc || rv.c) ? (rv.loc || rv.c) : null
           };
@@ -1011,6 +1012,8 @@
       var actorNameMap = {};
       allActors.forEach(function (a) {
         if (a && a.id) {
+          // v2.1.6_3 必须在任何 normalizeActor / pruneRelLedger 运行前预先还原全部存活标志，严防把未归一化的活人误判为亡者删光人脉！
+          if (a.alive === undefined) a.alive = true;
           actorMapMig[a.id] = a;
           if (a.name) actorNameMap[a.id] = a.name;
         }
@@ -1018,6 +1021,7 @@
 
       var prevCurrent = this.current;
       this.current = parsed;
+      this.rebuildActorIndex(parsed);
       var migTick = parsed.tick || 1;
       allActors.forEach(function (a) {
         if (!a) return;
@@ -1693,11 +1697,44 @@
 
     getApproxSaveBytes: function () {
       if (this._lastSavedBytes) return this._lastSavedBytes;
+      if (LS.Storage && LS.Storage.lastBytes) return LS.Storage.lastBytes;
       try {
         var raw = localStorage.getItem(LS.Data.SAVE_KEY);
         if (raw) return raw.length;
       } catch (e) {}
       return 0;
+    },
+
+    _hydrateRawSave: function (raw) {
+      if (!raw || typeof raw !== "string") return null;
+      try {
+        var parsed = JSON.parse(raw);
+        if (parsed && parsed.player && Array.isArray(parsed.factions)) {
+          this.migrateLegacyWorld(parsed);
+          this.current = parsed;
+          this.current.speed = 0;
+          this.save({ forceMirror: true });
+          return this.current;
+        }
+      } catch (e) {}
+      return null;
+    },
+
+    // v2.1.6_3 异步大容量启动入口（浏览器端优先读取 IndexedDB 并自动与 localStorage 对比择新；Node 端无 IDB 时同步直通）
+    bootWorld: function (onReady) {
+      var self = this;
+      if (LS.Storage && LS.Storage.loadBestRaw) {
+        LS.Storage.loadBestRaw(LS.Data.SAVE_KEY, LS.Data.LEGACY_SAVE_KEYS, function (res) {
+          var world = (res && res.raw) ? self._hydrateRawSave(res.raw) : null;
+          if (!world) {
+            world = self.createNewWorld();
+          }
+          if (onReady) onReady(world);
+        });
+        return;
+      }
+      var syncWorld = this.loadOrInit();
+      if (onReady) onReady(syncWorld);
     },
 
     loadOrInit: function () {
@@ -1709,35 +1746,45 @@
             if (raw) break;
           }
         }
-        if (raw) {
-          var parsed = JSON.parse(raw);
-          if (parsed && parsed.player && Array.isArray(parsed.factions)) {
-            this.migrateLegacyWorld(parsed);
-            this.current = parsed;
-            this.current.speed = 0;
-            this.save();
-            return this.current;
-          }
-        }
+        var world = this._hydrateRawSave(raw);
+        if (world) return world;
       } catch (e) {}
       return this.createNewWorld();
     },
 
-    save: function () {
+    save: function (opts) {
       if (!this.current) return false;
+      var self = this;
+      var onQuotaFail = function () {
+        if (!self._quotaWarned && self.current) {
+          self._quotaWarned = true;
+          if (LS.World && LS.World.setSpeed) LS.World.setSpeed(0);
+          self.addLog("combat", "【本地存储告警】浏览器磁盘存储配额已满，时间已自动暂停！请点击右上角【存档/设置】下载 .json 存档文件妥善备份。");
+          if (LS.UI && LS.UI.renderAll) LS.UI.renderAll();
+        }
+      };
       try {
         var json = JSON.stringify(this.packWorldForSave(this.current));
         this._lastSavedBytes = json.length;
+        if (LS.Storage && LS.Storage.saveRaw) {
+          var ok = LS.Storage.saveRaw(
+            LS.Data.SAVE_KEY,
+            json,
+            { gen: this.current.gen || 1, tick: this.current.tick || 1 },
+            {
+              forceMirror: !!(opts && opts.forceMirror),
+              legacyKeys: LS.Data.LEGACY_SAVE_KEYS,
+              onQuotaError: onQuotaFail
+            }
+          );
+          if (ok) this._quotaWarned = false;
+          return ok;
+        }
         localStorage.setItem(LS.Data.SAVE_KEY, json);
         this._quotaWarned = false;
         return true;
       } catch (e) {
-        if (!this._quotaWarned && this.current) {
-          this._quotaWarned = true;
-          if (LS.World && LS.World.setSpeed) LS.World.setSpeed(0);
-          this.addLog("combat", "【本地存储告警】浏览器 localStorage 存储空间接近上限，时间已自动暂停！请点击右上角【存档/备份】下载 .json 存档文件妥善备份。");
-          if (LS.UI && LS.UI.renderAll) LS.UI.renderAll();
-        }
+        onQuotaFail();
         return false;
       }
     },
@@ -1745,13 +1792,35 @@
     exportSaveBase64: function () {
       if (!this.current) return "";
       var json = JSON.stringify(this.packWorldForSave(this.current));
+      if (typeof Buffer !== "undefined") {
+        return Buffer.from(json, "utf8").toString("base64");
+      }
+      if (typeof TextEncoder !== "undefined" && typeof window !== "undefined" && window.btoa) {
+        var bytes = new TextEncoder().encode(json);
+        var chunks = [];
+        var step = 32768;
+        for (var i = 0; i < bytes.length; i += step) {
+          chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + step)));
+        }
+        return window.btoa(chunks.join(""));
+      }
       return window.btoa(unescape(encodeURIComponent(json)));
     },
 
     importSaveBase64: function (b64Str) {
       var clean = (b64Str || "").trim();
       if (!clean) return false;
-      var json = decodeURIComponent(escape(window.atob(clean)));
+      var json;
+      if (typeof Buffer !== "undefined") {
+        json = Buffer.from(clean, "base64").toString("utf8");
+      } else if (typeof TextDecoder !== "undefined" && typeof window !== "undefined" && window.atob) {
+        var bin = window.atob(clean);
+        var arr = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        json = new TextDecoder("utf-8").decode(arr);
+      } else {
+        json = decodeURIComponent(escape(window.atob(clean)));
+      }
       return this.importSaveJson(json);
     },
 
@@ -1768,7 +1837,7 @@
       this.migrateLegacyWorld(parsed);
       parsed.speed = 0;
       this.current = parsed;
-      this.save();
+      this.save({ forceMirror: true });
       return true;
     },
 
@@ -1820,7 +1889,7 @@
     },
 
     // v2.1.6 《江湖月报》月初快照采集与月末四大板块卷轴归档（滚动封顶12期，体积受控）
-    captureMonthStartSnap: function (world) {
+    captureMonthStartSnap: function (world, targetYear, targetMonth) {
       var s = world || this.current;
       if (!s || !s.player) return null;
       var p = s.player;
@@ -1833,8 +1902,8 @@
       var pFac = p.factionId ? this.getFaction(p.factionId) : null;
       return {
         tick: s.tick || 1,
-        year: s.year || 1,
-        month: s.month || 1,
+        year: targetYear !== undefined ? targetYear : (s.year || 1),
+        month: targetMonth !== undefined ? targetMonth : (s.month || 1),
         totalWen: this.getTotalWen(p),
         estateCnt: Array.isArray(p.estates) ? p.estates.length : 0,
         estateSumWen: 0,
@@ -1957,7 +2026,9 @@
           return x.cityName + "【" + x.name + "】(" + x.deedPriceTaels + "两)";
         }).join("、") + (vacantShops.length > 2 ? (" 等" + vacantShops.length + "处") : ""));
       }
-      var nextM = (s.month % 12) + 1;
+      var repYear = s.year;
+      var repMonth = s.month;
+      var nextM = (repMonth % 12) + 1;
       if (nextM === 6 || nextM === 12) {
         cities.push("大潮预告：下月逢" + (nextM === 12 ? "腊月岁末大比" : "仲夏年中校考") + "，正道与州衙开启满席夺位较艺");
       }
@@ -2003,9 +2074,9 @@
         id: "mr_" + s.tick,
         tick: s.tick,
         gen: s.gen || 1,
-        year: s.year,
-        month: s.month,
-        title: "乱世" + s.year + "年" + s.month + "月 · 江湖月报",
+        year: repYear,
+        month: repMonth,
+        title: "乱世" + repYear + "年" + repMonth + "月 · 江湖月报",
         wealth: wealthSec,
         echoes: echoes.slice(0, 3),
         cities: cities.slice(0, 4),

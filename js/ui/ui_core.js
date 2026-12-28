@@ -220,13 +220,22 @@
       var self = this;
       this.pinnedIds = loadJsonSetting(PIN_STORE_KEY, ["pin_omen", "pin_break", "pin_estate"]);
       this.foldedCards = loadJsonSetting(FOLD_STORE_KEY, {});
-      LS.State.loadOrInit();
       this.bindTabs();
       this.bindControls();
-      this.renderIntentBar();
-      this.updateSpeedButtons();
-      this.syncMobileNavUI();
-      this.renderAll(true);
+
+      var onWorldBooted = function () {
+        self.syncPauseCheckboxes();
+        self.renderIntentBar();
+        self.updateSpeedButtons();
+        self.syncMobileNavUI();
+        self.renderAll(true);
+      };
+      if (LS.State.bootWorld) {
+        LS.State.bootWorld(onWorldBooted);
+      } else {
+        LS.State.loadOrInit();
+        onWorldBooted();
+      }
 
       var clearHold = function () {
         if (self._pointerTimer) { clearTimeout(self._pointerTimer); self._pointerTimer = null; }
@@ -314,16 +323,24 @@
     },
 
     executeHardReset: function () {
+      var self = this;
       LS.World.setSpeed(0);
-      LS.State.createNewWorld();
-      this.selectedMapCell = null;
-      this.reportIdx = 0;
-      this.syncPauseCheckboxes();
-      this.closeModal();
-      this.renderIntentBar();
-      this.updateSpeedButtons();
-      this.renderAll(true);
-      this.notify("已重开第 1 世全新乱世");
+      var finishReset = function () {
+        LS.State.createNewWorld();
+        self.selectedMapCell = null;
+        self.reportIdx = 0;
+        self.syncPauseCheckboxes();
+        self.closeModal();
+        self.renderIntentBar();
+        self.updateSpeedButtons();
+        self.renderAll(true);
+        self.notify("已重开第 1 世全新乱世");
+      };
+      if (LS.Storage && LS.Storage.clearAll) {
+        LS.Storage.clearAll(LS.Data.SAVE_KEY, LS.Data.LEGACY_SAVE_KEYS, finishReset);
+      } else {
+        finishReset();
+      }
     },
 
     toggleAutoPauseUrgent: function (checked) {

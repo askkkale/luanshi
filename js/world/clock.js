@@ -119,6 +119,11 @@
         LS.State.addLog("world", "【岁律更新】乱世第 " + s.year + " 年春正月至，你年满 " + p.age + " 岁。");
       }
 
+      if (isNewMonth && p.alive) {
+        // v2.1.6_3 初一清晨推进新月天下大势与外州总坛巡察下州（与上月末大潮预告严格对齐，绝不混入上月月报）
+        this.evolveFactionsMonthly();
+      }
+
       this.tickMarketStocksDaily();
       if (this.tickPunishmentsDaily) {
         this.tickPunishmentsDaily();
@@ -155,14 +160,14 @@
         }
       }
 
-      if (p.alive && isNewMonth) {
+      // v2.1.6_3 每月 30 日（晦日）日落统一结算当月俸禄保养并归档当月《江湖月报》，根治期号晚 1 个月、预告偏移与混入次月初一账目的时序错位
+      if (p.alive && s.day === 30) {
         this.runMonthlyEconomy();
-        if (p.alive) {
-          this.evolveFactionsMonthly();
-        }
         if (p.alive && LS.State.generateMonthlyReport) {
           LS.State.generateMonthlyReport(s, !!batchSilent);
-          s.monthStartSnap = LS.State.captureMonthStartSnap(s);
+          var nextSnapMonth = (s.month % 12) + 1;
+          var nextSnapYear = (s.month === 12) ? (s.year + 1) : s.year;
+          s.monthStartSnap = LS.State.captureMonthStartSnap(s, nextSnapYear, nextSnapMonth);
         }
       }
 

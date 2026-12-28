@@ -682,9 +682,9 @@
         }
         if (s) {
           var ref = this.findActor(rid);
-          var isDead = !ref || !ref.alive;
-          var keepTitle = r.title && (r.title.indexOf("亲") !== -1 || r.title.indexOf("伴侣") !== -1 || r.title.indexOf("师") !== -1 || r.title.indexOf("徒") !== -1 || r.title.indexOf("仇") !== -1 || r.title.indexOf("孽缘") !== -1 || r.title.indexOf("子") !== -1 || r.title.indexOf("父") !== -1 || r.title.indexOf("母") !== -1);
-          if (isDead && !keepTitle && (r.hatred || 0) < 50 && (r.favor || 0) < 60) {
+          var isDead = !ref || ref.alive === false;
+          var keepTitle = r.title && /亲|结义|伴侣|师|徒|仇|孽缘|子|父|母|恩/.test(r.title);
+          if (isDead && !keepTitle && (r.hatred || 0) < 50 && (r.favor || 0) < 60 && (r.grace || 0) < 15) {
             delete actor.relLedger[rid];
           }
         }
