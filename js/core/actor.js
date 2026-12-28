@@ -863,6 +863,7 @@
         weaponLegacyTag: "",
         tonicUntilTick: 0,
         poxuanCd: {},
+        consignBookCd: {},
         omenCd: {},
         sameSectAbuseCnt: 0,
         armorId: initA.id,
@@ -979,7 +980,10 @@
         actor.rank = actor.roleTag;
       } else if (!isPlayer && !isMinor) {
         if (Math.random() < 0.25) {
-          var lowPool = D.MANUALS.filter(function (m) { return m.grade >= 7; });
+          var selfCr = this;
+          var lowPool = D.MANUALS.filter(function (m) {
+            return m.grade >= 7 && !m.evil && (!selfCr.isProtectedLocalSectManual || !selfCr.isProtectedLocalSectManual(m));
+          });
           if (lowPool.length) this.acquireManual(actor, pick(lowPool), { initPct: randInt(25, 85) });
         }
         if (Math.random() < 0.45) {
@@ -1555,6 +1559,8 @@
                 (sit.kind === "armor" && (sit.bonus || 0) >= 9) ||
                 sit.kind === "manual_copy") {
               var lKind = sit.kind === "manual_copy" ? "manual" : sit.kind;
+              var deadM = lKind === "manual" ? LS.Data.getManualMeta(sit.id) : null;
+              var isEvilDeadM = !!(deadM && deadM.evil);
               var bPrice = lKind === "weapon"
                 ? Math.max(LS.Data.getWeaponMeta(sit.id).price, (sit.bonus || 10) * 650)
                 : (lKind === "armor" ? Math.max(LS.Data.getArmorMeta(sit.id).price, (sit.bonus || 9) * 600) : (sit.price || 14000));
@@ -1566,16 +1572,18 @@
                 bonus: sit.bonus,
                 customName: sit.name,
                 legacyTag: sit.legacyTag || "",
-                isBlackOnly: false,
-                name: "充公遗物【" + sit.name + (sit.bonus ? ("(+" + sit.bonus + ")") : "") + "】",
-                originDesc: "洛州州狱亡故囚徒【" + actor.name + "】留于证物房之无主遗物",
+                isBlackOnly: isEvilDeadM,
+                name: (isEvilDeadM ? "暗拍秘赃【" : "充公遗物【") + sit.name + (sit.bonus ? ("(+" + sit.bonus + ")") : "") + "】",
+                originDesc: isEvilDeadM
+                  ? ("州狱亡故囚徒【" + actor.name + "】遗留之违禁邪谱，遭狱吏私下倒卖流入黑市")
+                  : ("洛州州狱亡故囚徒【" + actor.name + "】留于证物房之无主遗物"),
                 startWen: stW,
                 bidWen: stW,
                 stepWen: Math.max(250, Math.round(stW * 0.15)),
                 bidderId: null,
                 bidderName: "暂无举牌",
                 sellerId: govL ? govL.id : null,
-                sellerName: "洛州官牙"
+                sellerName: isEvilDeadM ? "州狱暗桩" : "洛州官牙"
               });
             }
           });
@@ -1668,6 +1676,14 @@
 
         var keepWeapon = !inheritedBy && actor.weaponId && actor.weaponId !== "w_dagger" && (actor.weaponBonus || 0) > 4;
         var resolvedWName = keepWeapon ? (actor.weaponName || LS.Data.getWeaponMeta(actor.weaponId).name) : "";
+        var graveManuals = [];
+        if (!inheritedBy && Array.isArray(actor.manuals) && actor.manuals.length) {
+          graveManuals = actor.manuals.slice().sort(function (ma, mb) {
+            var ga = LS.Data.getManualMeta(String(ma || "").replace("·残篇", ""));
+            var gb = LS.Data.getManualMeta(String(mb || "").replace("·残篇", ""));
+            return ((ga ? ga.grade : 9) - (gb ? gb.grade : 9));
+          }).slice(0, 3);
+        }
 
         grave = {
           id: "grave_" + s.tick + "_" + randInt(100, 999),
@@ -1688,7 +1704,7 @@
           cause: fullCause,
           wen: inheritedBy ? 0 : Math.max(0, totalLeaveWen),
           silver: inheritedBy ? 0 : Math.floor(totalLeaveWen / 1000),
-          manuals: inheritedBy ? [] : actor.manuals.slice(0, 3),
+          manuals: graveManuals,
           bag: inheritedBy ? {} : JSON.parse(JSON.stringify(actor.bag || {})),
           weaponId: keepWeapon ? actor.weaponId : "w_dagger",
           weaponName: resolvedWName,
@@ -1890,13 +1906,51 @@
         gains.push(this.fmtWen(graveWen));
       }
       if (g.manuals && g.manuals.length) {
+        var selfDig = this;
+        var spDig = (!actor.isPlayer && LS.Events && LS.Events.pickSpecializedMartialPool)
+          ? LS.Events.pickSpecializedMartialPool(actor)
+          : null;
+        var queuedManualCnt = (s && Array.isArray(s.seizedMarketPool))
+          ? s.seizedMarketPool.filter(function (lt) { return lt && lt.kind === "manual"; }).length
+          : 0;
         g.manuals.forEach(function (mName) {
+          var isFrag = mName.indexOf("残篇") !== -1;
           var cleanName = mName.replace("·残篇", "");
           var meta = LS.Data.getManualMeta(cleanName);
-          if (meta) {
-            var res = LS.State.learnManual(actor, meta, mName.indexOf("残篇") !== -1);
-            gains.push("秘籍《" + res.label + "》");
+          if (!meta) return;
+          if (!actor.isPlayer && !isFrag && meta.grade <= 6 && s && queuedManualCnt < 5) {
+            var alreadyHas = !!(actor.bookProgress && actor.bookProgress[meta.id]);
+            var offSpec = spDig ? (spDig.all.indexOf(meta.skill) === -1) : false;
+            var moralRepel = !!(meta.evil && actor.hidden && actor.hidden.kindness >= 56);
+            var shaolinForbid = (actor.factionId === "sect_shaolin" &&
+              ["jianfa", "anqi", "gongnu", "daofa"].indexOf(meta.skill) !== -1 &&
+              !(meta.skill === "daofa" && actor.skills && actor.skills.daofa && actor.skills.daofa.lv >= 45));
+            if (alreadyHas || offSpec || moralRepel || shaolinForbid) {
+              var darkTombLot = !!(meta.evil || (actor.bounty || 0) >= 3 || (actor.hidden && actor.hidden.kindness < 42));
+              var tStartW = Math.max(1500, Math.round((meta.price || 12000) * 0.55));
+              if (!Array.isArray(s.seizedMarketPool)) s.seizedMarketPool = [];
+              s.seizedMarketPool.push({
+                id: "lot_tomb_" + s.tick + "_" + selfDig.randInt(10, 99),
+                kind: "manual",
+                refId: meta.id,
+                isBlackOnly: darkTombLot,
+                name: "古墓遗卷《" + meta.name + "》",
+                originDesc: "摸金客【" + actor.name + "】掘开已故【" + g.name + "】孤冢盗出寄售之随葬秘谱",
+                startWen: tStartW,
+                bidWen: tStartW,
+                stepWen: Math.max(350, Math.round(tStartW * 0.15)),
+                bidderId: null,
+                bidderName: "暂无举牌",
+                sellerId: actor.id,
+                sellerName: darkTombLot ? "蒙面摸金客" : actor.name
+              });
+              queuedManualCnt++;
+              gains.push("遗卷《" + meta.name + "》（已送" + (darkTombLot ? "鬼市暗拍" : "商行雅拍") + "）");
+              return;
+            }
           }
+          var res = LS.State.learnManual(actor, meta, isFrag);
+          gains.push("秘籍《" + res.label + "》");
         });
       }
       if (g.weaponBonus > 4 && g.weaponId && g.weaponId !== "w_dagger" && g.weaponName) {

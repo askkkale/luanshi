@@ -389,9 +389,24 @@
             w: 10 * survEvil * survLaw * sProf.emoMult * starvePush * secDamp * sectResist * stealSkillM * heatDamp
           });
         }
+        if (LS.Events.Auction && LS.Events.Auction.findConsignableManual && actor.stamina >= 15 && LS.State.getTotalWen(actor) >= 150) {
+          var cmMarket = LS.Events.Auction.findConsignableManual(actor, false);
+          if (cmMarket) {
+            var isExSectBook = !!(cmMarket.factionId && LS.State.getFaction(cmMarket.factionId) && cmMarket.grade <= 5);
+            survPool.push({
+              act: "consign_manual",
+              manualId: cmMarket.id,
+              w: 9.5 * sProf.chaosBias * sProf.greedBias * (0.45 + 0.35 * starvePush) * (isExSectBook ? survLaw : 0.90)
+            });
+          }
+        }
 
         var sPick = (this.weightedPick && survPool.length) ? this.weightedPick(survPool) : { act: "legal_work" };
         if (sPick && sPick.act === "apply_staff" && LS.Industry.tryAutoApplyLocalStaff(actor)) {
+          return;
+        }
+        if (sPick && sPick.act === "consign_manual" && sPick.manualId &&
+            LS.Events.Auction.consignManual(actor, sPick.manualId, { allowQueueIfClosed: true, forceDark: false })) {
           return;
         }
         if (sPick && sPick.act === "go_underworld") {
@@ -424,6 +439,19 @@
             (actor.stamina || 0) >= 10 && LS.World.escapeCanalToOutskirts) {
           LS.World.escapeCanalToOutskirts(actor, 0, 0, false);
           return;
+        }
+        if (actor.x === 0 && actor.y === 0 && actor.z === -1 && (stDaysSurv >= 1 || LS.State.getTotalWen(actor) < 380) &&
+            actor.stamina >= 15 && LS.State.getTotalWen(actor) >= 150 &&
+            LS.Events.Auction && LS.Events.Auction.findConsignableManual) {
+          var cmDark = LS.Events.Auction.findConsignableManual(actor, true);
+          if (cmDark) {
+            var ownSectLeak = (actor.factionId && cmDark.factionId === actor.factionId && cmDark.grade <= 5);
+            var darkBookP = LS.State.clamp(0.16 * sProf.chaosBias * sProf.greedBias * (ownSectLeak ? (survLaw * sectResist) : 0.95), 0.01, 0.55);
+            if (Math.random() < darkBookP &&
+                LS.Events.Auction.consignManual(actor, cmDark.id, { allowQueueIfClosed: true, forceDark: true })) {
+              return;
+            }
+          }
         }
         if (adultTargets.length > 0) {
           var uwPush = stDaysSurv === 0 ? 0.38 : (0.75 + stDaysSurv * 0.35);
@@ -705,24 +733,54 @@
     // v2.1.3 两段式购置兵刃（900文先配对口九~八品入门粗器，宽裕后再换当地匠师解锁的七~六品良兵）
     tryWealthyUpgrade: function (actor) {
       if (!actor || !actor.alive || LS.State.isChild(actor) || actor.seekingLivelihood) return;
-      if (!actor.isPlayer && actor.x === 0 && actor.y === 0 && actor.z === -1 &&
-          (!actor.bag || !actor.bag.venom) && LS.State.getTotalWen(actor) >= 3600) {
-        var dkProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { evilBias: 0.5, chaosBias: 0.5 };
-        var buyVenomProb = LS.State.clamp(0.22 * dkProf.evilBias * dkProf.chaosBias, 0.005, 0.42);
-        if (Math.random() < buyVenomProb && LS.State.payWen(actor, 2200, true)) {
-          LS.State.addItem(actor, "venom", 1);
-          var jqShop = LS.State.getFaction("sect_jieqing");
-          if (jqShop) LS.State.addFactionWen(jqShop, 900);
-          if (actor.weaponId && actor.weaponId !== "w_dagger" && !actor.weaponPoison && Math.random() < 0.35) {
-            if (this.Economy && this.Economy.coatWeaponPoison) this.Economy.coatWeaponPoison(actor);
+      if (!actor.isPlayer && actor.x === 0 && actor.y === 0 && actor.z === -1) {
+        var dkTotalW = LS.State.getTotalWen(actor);
+        var dkProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { evilBias: 0.5, chaosBias: 0.5, greedBias: 1, lawBreakBias: 0.5 };
+        if ((!actor.bag || !actor.bag.venom) && dkTotalW >= 3600) {
+          var buyVenomProb = LS.State.clamp(0.22 * dkProf.evilBias * dkProf.chaosBias, 0.005, 0.42);
+          if (Math.random() < buyVenomProb && LS.State.payWen(actor, 2200, true)) {
+            LS.State.addItem(actor, "venom", 1);
+            var jqShop = LS.State.getFaction("sect_jieqing");
+            if (jqShop) LS.State.addFactionWen(jqShop, 900);
+            if (actor.weaponId && actor.weaponId !== "w_dagger" && !actor.weaponPoison && Math.random() < 0.35) {
+              if (this.Economy && this.Economy.coatWeaponPoison) this.Economy.coatWeaponPoison(actor);
+            }
+            return;
           }
-          return;
+        }
+        if (dkTotalW >= 150 && dkTotalW < 2800 && (actor.stamina || 0) >= 18 &&
+            LS.Events.Auction && LS.Events.Auction.findConsignableManual) {
+          var dkBook = LS.Events.Auction.findConsignableManual(actor, true);
+          if (dkBook) {
+            var dkOwnLeak = !!(actor.factionId && dkBook.factionId === actor.factionId && dkBook.grade <= 5);
+            var dkFac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
+            var dkSectRes = (dkFac && (dkFac.righteous || dkFac.line === "court")) ? 0.12 : 0.45;
+            var dkCopyP = LS.State.clamp(0.06 * dkProf.chaosBias * dkProf.greedBias * (dkOwnLeak ? ((dkProf.lawBreakBias || 0.5) * dkSectRes) : 0.85), 0.002, 0.16);
+            if (Math.random() < dkCopyP &&
+                LS.Events.Auction.consignManual(actor, dkBook.id, { allowQueueIfClosed: true, forceDark: true })) {
+              return;
+            }
+          }
         }
       }
       var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
       if (!t.hasMarket || actor.z !== 0) return;
       var totalW = LS.State.getTotalWen(actor);
       var isCaravan = (actor.roleTag === "四方行商" || actor.jobId === "auto_merchant");
+
+      if (!actor.isPlayer && !isCaravan && totalW >= 150 && totalW < 2600 && (actor.stamina || 0) >= 18 &&
+          LS.Events.Auction && LS.Events.Auction.findConsignableManual) {
+        var mkBook = LS.Events.Auction.findConsignableManual(actor, false);
+        if (mkBook) {
+          var cProfM = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { chaosBias: 0.8, greedBias: 1, lawBreakBias: 0.5 };
+          var isExBook = !!(mkBook.factionId && LS.State.getFaction(mkBook.factionId) && mkBook.grade <= 5);
+          var mkCopyP = LS.State.clamp(0.05 * cProfM.chaosBias * cProfM.greedBias * (isExBook ? (cProfM.lawBreakBias || 0.5) : 0.70), 0.002, 0.12);
+          if (Math.random() < mkCopyP &&
+              LS.Events.Auction.consignManual(actor, mkBook.id, { allowQueueIfClosed: true, forceDark: false })) {
+            return;
+          }
+        }
+      }
 
       if (isCaravan) {
         actor.lodging = "inn";
@@ -1695,14 +1753,22 @@
         return;
       }
       var dz = 0;
+      var activeSubTomb = (!actor.isPlayer && actor.z === -1 && LS.State.current && Array.isArray(LS.State.current.graves))
+        ? LS.State.current.graves.some(function (g) {
+            return !g.looted && g.x === actor.x && g.y === actor.y && g.z === -1 && (g.depth || 0) > 0;
+          })
+        : false;
       var zExploreProb = LS.State.clamp(0.10 * expProf.expBias * (actor.isPlayer ? 1.2 : 0.85), 0.02, 0.28);
-      if (Math.random() < zExploreProb) {
+      if (!activeSubTomb && Math.random() < zExploreProb) {
         var zRange = LS.World.getAllowedZRange(actor.x, actor.y);
         if (zRange.max > actor.z && Math.random() < 0.5) dz = 1;
         else if (zRange.min < actor.z) dz = -1;
       }
-      if (dz === 0 && actor.z !== 0 && !LS.World.canMoveHorizontalAtZ(actor.x, actor.y, actor.x, actor.y, actor.z)) {
+      if (dz === 0 && actor.z !== 0 && !activeSubTomb && !LS.World.canMoveHorizontalAtZ(actor.x, actor.y, actor.x, actor.y, actor.z)) {
         LS.World.moveActor(actor, 0, 0, actor.z > 0 ? -1 : 1, false);
+        return;
+      }
+      if (activeSubTomb && (actor.stamina || 0) >= 22 && !this.hasCriticalWoundOrPoison(actor)) {
         return;
       }
       // 漫游选方向时避开尚在躲风声期内的 heatSpot 格子与身背海捕时的洛州地面关卡

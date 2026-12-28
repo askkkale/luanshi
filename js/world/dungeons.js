@@ -92,9 +92,10 @@
       }
 
       if (curDepth === 1) {
-        var jigVal = Math.round(actor.skills.jiguan.lv * 0.85 + actor.attrs.int * 0.35);
+        var mechSk = (actor.skills.qiaogong && actor.skills.qiaogong.lv > actor.skills.jiguan.lv) ? "qiaogong" : "jiguan";
+        var jigVal = Math.round(Math.max(actor.skills.jiguan.lv, (actor.skills.qiaogong && actor.skills.qiaogong.lv) || 0) * 0.85 + actor.attrs.int * 0.35);
         var c2 = LS.Events.rollCheck(actor, jigVal, 62, "破解连弩流沙机关");
-        LS.State.gainSkill(actor, "jiguan", 2);
+        LS.State.gainSkill(actor, mechSk, 2);
         if (!c2.ok) {
           var part = LS.State.pick(LS.Data.BODY_PARTS);
           LS.Combat.inflictWound(actor, part, LS.State.randInt(16, 28), LS.State.randInt(8, 16), null);
@@ -533,6 +534,8 @@
               (sit.kind === "armor" && (sit.bonus || 0) >= 9) ||
               sit.kind === "manual_copy") {
             var lKind = sit.kind === "manual_copy" ? "manual" : sit.kind;
+            var escM = lKind === "manual" ? LS.Data.getManualMeta(sit.id) : null;
+            var isEvilEscM = !!(escM && escM.evil);
             var bPrice = lKind === "weapon"
               ? Math.max(LS.Data.getWeaponMeta(sit.id).price, (sit.bonus || 10) * 650)
               : (lKind === "armor" ? Math.max(LS.Data.getArmorMeta(sit.id).price, (sit.bonus || 9) * 600) : (sit.price || 14000));
@@ -543,16 +546,18 @@
               refId: sit.id,
               bonus: sit.bonus,
               customName: sit.name,
-              isBlackOnly: false,
-              name: "充公逃犯遗物【" + sit.name + (sit.bonus ? ("(+" + sit.bonus + ")") : "") + "】",
-              originDesc: "越狱逃犯【" + actor.name + "】弃于洛州州狱证物房之充公兵甲秘卷",
+              isBlackOnly: isEvilEscM,
+              name: (isEvilEscM ? "暗拍秘赃【" : "充公逃犯遗物【") + sit.name + (sit.bonus ? ("(+" + sit.bonus + ")") : "") + "】",
+              originDesc: isEvilEscM
+                ? ("越狱逃犯【" + actor.name + "】遗落州狱之违禁邪谱，遭胥吏暗中倒卖流入黑市")
+                : ("越狱逃犯【" + actor.name + "】弃于洛州州狱证物房之充公兵甲秘卷"),
               startWen: stW,
               bidWen: stW,
               stepWen: Math.max(250, Math.round(stW * 0.15)),
               bidderId: null,
               bidderName: "暂无举牌",
               sellerId: govL ? govL.id : null,
-              sellerName: "洛州官牙"
+              sellerName: isEvilEscM ? "州狱暗桩" : "洛州官牙"
             });
           } else if (sit.kind === "cargo" && LS.World && LS.World.ensureMarketNode) {
             var lzNd = LS.World.ensureMarketNode(0, 0);
@@ -1055,6 +1060,11 @@
       var corruptGov = this.isCorruptGovernor();
       var gov = LS.State.getFaction("gov_luozhou");
       var govLeader = gov && gov.leaderId ? LS.State.findActor(gov.leaderId) : null;
+      var govH = (govLeader && govLeader.alive && govLeader.hidden) ? govLeader.hidden : { kindness: 58, discipline: 58 };
+      // v2.1.6_5 州狱吏治腐败度改为大五连续乘数（清官治下狱卒收敛但仍有极低暗贪率，贪官治下高频肆无忌惮）
+      var govCorruptMult = corruptGov
+        ? LS.State.clamp(0.85 + ((100 - (govH.discipline || 45)) + (100 - (govH.kindness || 45))) / 180, 0.85, 1.35)
+        : LS.State.clamp(0.10 + ((100 - (govH.discipline || 60)) * 0.55 + (100 - (govH.kindness || 60)) * 0.45) / 260, 0.10, 0.42);
       var allActors = [s.player].concat(s.npcs || []);
 
       allActors.forEach(function (a) {
@@ -1081,73 +1091,71 @@
         var pr = a.prison;
         pr.daysServed = (pr.daysServed || 0) + 1;
 
-        if (corruptGov) {
-          if (!pr.bribedEntry && Math.random() < 0.10) {
-            a.wounds.larm.ext = LS.State.clamp(a.wounds.larm.ext + 6, 0, 110);
-            a.wounds.rarm.ext = LS.State.clamp(a.wounds.rarm.ext + 6, 0, 110);
-            if (a.isPlayer) LS.State.addLog("combat", "【狱中私刑】你未给牢头塞常例孝敬，恶牢头借故过堂给你上了半柱香夹棍（双臂受创）！");
-          }
+        if (!pr.bribedEntry && Math.random() < 0.10 * govCorruptMult) {
+          a.wounds.larm.ext = LS.State.clamp(a.wounds.larm.ext + 6, 0, 110);
+          a.wounds.rarm.ext = LS.State.clamp(a.wounds.rarm.ext + 6, 0, 110);
+          if (a.isPlayer) LS.State.addLog("combat", "【狱中私刑】你未给牢头塞常例孝敬，恶牢头借故过堂给你上了半柱香夹棍（双臂受创）！");
+        }
 
-          if (pr.daysServed >= 4 && Math.random() < 0.24) {
-            var valuableIdx = -1;
-            for (var si = 0; si < (pr.seizedItems || []).length; si++) {
-              var sit = pr.seizedItems[si];
-              if ((sit.kind === "weapon" && (sit.bonus || 0) >= 10) ||
-                  (sit.kind === "armor" && (sit.bonus || 0) >= 9) ||
-                  sit.kind === "manual_copy") {
-                valuableIdx = si;
-                break;
-              }
+        if (pr.daysServed >= 3 && Math.random() < 0.24 * govCorruptMult) {
+          var valuableIdx = -1;
+          for (var si = 0; si < (pr.seizedItems || []).length; si++) {
+            var sit = pr.seizedItems[si];
+            if ((sit.kind === "weapon" && (sit.bonus || 0) >= 10) ||
+                (sit.kind === "armor" && (sit.bonus || 0) >= 9) ||
+                sit.kind === "manual_copy") {
+              valuableIdx = si;
+              break;
             }
-            if (valuableIdx !== -1) {
-              var stolen = pr.seizedItems.splice(valuableIdx, 1)[0];
-              pr.embezzledNames = pr.embezzledNames || [];
-              pr.embezzledNames.push("【" + stolen.name + "】");
-              if (s.auditStats) s.auditStats.embezzled = (s.auditStats.embezzled || 0) + 1;
+          }
+          if (valuableIdx !== -1) {
+            var stolen = pr.seizedItems.splice(valuableIdx, 1)[0];
+            pr.embezzledNames = pr.embezzledNames || [];
+            pr.embezzledNames.push("【" + stolen.name + "】");
+            if (s.auditStats) s.auditStats.embezzled = (s.auditStats.embezzled || 0) + 1;
 
-              var lotKind = stolen.kind === "manual_copy" ? "manual" : stolen.kind;
-              var basePrice = lotKind === "weapon"
-                ? Math.max(LS.Data.getWeaponMeta(stolen.id).price, (stolen.bonus || 10) * 700)
-                : (lotKind === "armor" ? Math.max(LS.Data.getArmorMeta(stolen.id).price, (stolen.bonus || 9) * 650) : (stolen.price || 16000));
-              var startW = Math.max(1200, Math.round(basePrice * 0.60));
-              var blackLot = {
-                id: "lot_jail_" + s.tick + "_" + LS.State.randInt(10, 99),
-                kind: lotKind,
-                refId: stolen.id,
-                bonus: stolen.bonus,
-                customName: stolen.name,
-                legacyTag: stolen.legacyTag || "",
-                isBlackOnly: true,
-                name: "赃流出狱【" + stolen.name + (stolen.bonus ? ("(+" + stolen.bonus + ")") : "") + "】",
-                originDesc: "洛州州狱证物房恶牢头私吞在押囚徒【" + a.name + "】之扣押宝物",
-                startWen: startW,
-                bidWen: startW,
-                stepWen: Math.max(300, Math.round(startW * 0.15)),
-                bidderId: null,
-                bidderName: "暂无举牌",
-                sellerId: govLeader ? govLeader.id : null,
-                sellerName: "州狱暗桩"
-              };
-              if (!Array.isArray(s.seizedMarketPool)) s.seizedMarketPool = [];
-              if (s.auction && s.auction.isBlack && s.auction.lots.length < 6) {
-                s.auction.lots.unshift(blackLot);
-              } else {
-                s.seizedMarketPool.unshift(blackLot);
-              }
-              if (govLeader && govLeader.alive) {
-                LS.State.adjustRel(a, govLeader, { hatred: 72, favor: -65 }, "夺宝贪官");
-              }
-              LS.State.pushRumor("0,0", "听闻在押【" + a.name + "】扣在州狱证物房的【" + stolen.name + "】被贪官牢头私吞，已悄悄流进了 (0,0,-1) 城底暗渠鬼市暗拍！", "embezzle");
-              if (a.isPlayer && LS.Events && LS.Events.pushUrgent) {
-                LS.Events.pushUrgent({
-                  type: "evidence_embezzled",
-                  itemName: stolen.name,
-                  npcId: govLeader ? govLeader.id : null,
-                  title: "【证物遭贪墨】你扣在证物房的【" + stolen.name + "】被恶牢头黑入暗渠鬼市！",
-                  desc: "贪酷镇守使治下吏治败坏，牢头已将你的【" + stolen.name + "】谎报损毁并偷送进 (0,0,-1) 城底鬼市暗拍！出狱或越狱钻入暗渠后可赶去竞拍赎回，亦可记下这笔血账日后寻贪官算账！",
-                  options: ["切齿记下死仇，筹谋越狱钻暗渠追宝", "隐忍记账，待出狱后连本带利讨回"]
-                });
-              }
+            var lotKind = stolen.kind === "manual_copy" ? "manual" : stolen.kind;
+            var basePrice = lotKind === "weapon"
+              ? Math.max(LS.Data.getWeaponMeta(stolen.id).price, (stolen.bonus || 10) * 700)
+              : (lotKind === "armor" ? Math.max(LS.Data.getArmorMeta(stolen.id).price, (stolen.bonus || 9) * 650) : (stolen.price || 16000));
+            var startW = Math.max(1200, Math.round(basePrice * 0.60));
+            var blackLot = {
+              id: "lot_jail_" + s.tick + "_" + LS.State.randInt(10, 99),
+              kind: lotKind,
+              refId: stolen.id,
+              bonus: stolen.bonus,
+              customName: stolen.name,
+              legacyTag: stolen.legacyTag || "",
+              isBlackOnly: true,
+              name: "赃流出狱【" + stolen.name + (stolen.bonus ? ("(+" + stolen.bonus + ")") : "") + "】",
+              originDesc: "洛州州狱证物房" + (corruptGov ? "贪官恶牢头" : "监守自盗胥吏") + "私吞在押囚徒【" + a.name + "】之扣押宝物",
+              startWen: startW,
+              bidWen: startW,
+              stepWen: Math.max(300, Math.round(startW * 0.15)),
+              bidderId: null,
+              bidderName: "暂无举牌",
+              sellerId: (corruptGov && govLeader) ? govLeader.id : null,
+              sellerName: "州狱暗桩"
+            };
+            if (!Array.isArray(s.seizedMarketPool)) s.seizedMarketPool = [];
+            if (s.auction && s.auction.isBlack && s.auction.lots.length < 6) {
+              s.auction.lots.unshift(blackLot);
+            } else {
+              s.seizedMarketPool.unshift(blackLot);
+            }
+            if (corruptGov && govLeader && govLeader.alive) {
+              LS.State.adjustRel(a, govLeader, { hatred: 72, favor: -65 }, "夺宝贪官");
+            }
+            LS.State.pushRumor("0,0", "听闻在押【" + a.name + "】扣在州狱证物房的【" + stolen.name + "】被" + (corruptGov ? "贪官牢头" : "恶牢头监守自盗") + "私吞，已悄悄流进了 (0,0,-1) 城底暗渠鬼市暗拍！", "embezzle");
+            if (a.isPlayer && LS.Events && LS.Events.pushUrgent) {
+              LS.Events.pushUrgent({
+                type: "evidence_embezzled",
+                itemName: stolen.name,
+                npcId: (corruptGov && govLeader) ? govLeader.id : null,
+                title: "【证物遭贪墨】你扣在证物房的【" + stolen.name + "】被恶牢头黑入暗渠鬼市！",
+                desc: "证物房恶牢头已将你的【" + stolen.name + "】谎报损毁并偷送进 (0,0,-1) 城底鬼市暗拍！出狱或越狱钻入暗渠后可赶去竞拍赎回，亦可记下这笔血账日后清算！",
+                options: ["切齿记下死仇，筹谋越狱钻暗渠追宝", "隐忍记账，待出狱后连本带利讨回"]
+              });
             }
           }
         }

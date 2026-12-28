@@ -880,8 +880,11 @@
         jqFac.monthlyFlowWen = (jqFac.monthlyFlowWen || 0) + jqCut;
         LS.State.addFactionWen(jqFac, jqCut);
       }
-      var bmPool = LS.Data.MANUALS.filter(function (x) { return x.grade >= 4 && x.grade <= 8; });
-      var m = LS.State.pick(bmPool.length ? bmPool : LS.Data.MANUALS);
+      var bmPool = LS.Data.MANUALS.filter(function (x) {
+        return x.grade >= 4 && x.grade <= 8 &&
+          (!LS.State.isProtectedLocalSectManual || !LS.State.isProtectedLocalSectManual(x));
+      });
+      var m = LS.State.pick(bmPool.length ? bmPool : LS.Data.MANUALS.filter(function (x) { return x.grade >= 7 && !x.factionId; }));
       var lr = LS.State.acquireManual(actor, m, { initPct: 0, stolen: true });
       LS.State.recordLife(actor, "于暗渠鬼市斥资" + LS.State.fmtWen(cost) + "淘得" + LS.Data.getGradeRule(m.grade).name + "《" + lr.label + "》", { explore: 2 }, true);
       LS.State.addLog("important", "【鬼市淘经】花费 " + LS.State.fmtWen(cost) + "，从暗渠黑市淘得" + LS.Data.getGradeRule(m.grade).name + "《" + lr.label + "》（已入行囊供研读参悟）！");
@@ -1336,31 +1339,44 @@
         s.seizedMarketPool = remainPool;
       }
 
-      // 2. 孤本秘籍拍品（v2.1.5 按品阶稀缺度加权：六~五品为主，四品少见，三品罕见）
-      var highManuals = LS.Data.MANUALS.filter(function (m) {
-        return dark ? (m.grade >= 3 && m.grade <= 6 && (m.evil || m.grade <= 5)) : (m.grade >= 3 && m.grade <= 6 && !m.evil);
-      });
-      var mWeightPool = (highManuals.length ? highManuals : LS.Data.MANUALS.filter(function (m) { return m.grade >= 4; })).map(function (m) {
-        var gw = m.grade === 6 ? 42 : (m.grade === 5 ? 30 : (m.grade === 4 ? 16 : 5));
-        return { item: m, w: gw };
-      });
-      var mPickedObj = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(mWeightPool) : mWeightPool[0];
-      var mPick = mPickedObj ? mPickedObj.item : highManuals[0];
-      var mStart = Math.round(mPick.price * 0.55);
-      lots.push({
-        id: "lot_" + s.tick + "_" + (seq++),
-        kind: "manual",
-        refId: mPick.id,
-        name: "《" + mPick.name + "》全本真迹",
-        originDesc: dark ? "摸金客自前朝荒冢秘窟盗出之血迹孤本" : "没落世家典当抵债之家传秘谱",
-        startWen: mStart,
-        bidWen: mStart,
-        stepWen: Math.max(500, Math.round(mStart * 0.15)),
-        bidderId: null,
-        bidderName: "暂无举牌",
-        sellerId: null,
-        sellerName: "商行征集"
-      });
+      // 2. 商行/鬼市常规征集秘谱（v2.1.6_5 严守因果守恒：绝不凭空刷出本土现存在世山门/官府<=5品不传秘籍、少林度牒秘传或三品绝学；若待拍库已有真实流出秘卷则不再叠刷）
+      var hasManualLotAlready = lots.some(function (l) { return l.kind === "manual"; });
+      if (!hasManualLotAlready) {
+        var highManuals = LS.Data.MANUALS.filter(function (m) {
+          if (m.grade < 4 || m.grade > 6) return false;
+          if (LS.State.isProtectedLocalSectManual && LS.State.isProtectedLocalSectManual(m)) return false;
+          if (dark) {
+            return !!(m.evil || m.grade <= 5 || (m.factionId && !LS.State.getFaction(m.factionId)));
+          }
+          return !m.evil;
+        });
+        if (highManuals.length > 0) {
+          var mWeightPool = highManuals.map(function (m) {
+            var gw = m.grade === 6 ? 48 : (m.grade === 5 ? 24 : 8);
+            return { item: m, w: gw };
+          });
+          var mPickedObj = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(mWeightPool) : mWeightPool[0];
+          var mPick = mPickedObj ? mPickedObj.item : highManuals[0];
+          var mStart = Math.round(mPick.price * 0.55);
+          var isOutsideM = !!(mPick.factionId && !LS.State.getFaction(mPick.factionId));
+          lots.push({
+            id: "lot_" + s.tick + "_" + (seq++),
+            kind: "manual",
+            refId: mPick.id,
+            name: "《" + mPick.name + "》" + (isOutsideM ? "流落孤本" : "旧藏善本"),
+            originDesc: dark
+              ? (mPick.evil ? "外州异客流落黑市之违禁诡道秘谱" : "过境游侠典当黑市之外州流落抄本")
+              : (isOutsideM ? "四方行商自外州搜罗入洛之流落秘谱" : "退隐武人典当商行之坊间旧藏善本"),
+            startWen: mStart,
+            bidWen: mStart,
+            stepWen: Math.max(500, Math.round(mStart * 0.15)),
+            bidderId: null,
+            bidderName: "暂无举牌",
+            sellerId: null,
+            sellerName: dark ? "鬼市书侩" : "商行征集"
+          });
+        }
+      }
 
       // 3. 兵甲席位：v2.1.5 压低频次至 30%、须在世三阶以上良匠（duanzao >= 72）实付 1600文 炉料成本，且严格封顶底胚锻造上限
       var hasWeaponLotAlready = lots.some(function (l) { return l.kind === "weapon"; });
@@ -1516,6 +1532,23 @@
 
           var maxWilling = lot.startWen * (isCaravan ? 1.35 : (cand.hidden.discipline <= 35 ? 2.55 : 1.95));
           var fitWeight = 1.0;
+          var cProf = (LS.Events && LS.Events.getPersonalityProfile)
+            ? LS.Events.getPersonalityProfile(cand)
+            : { goodBias: 1, evilBias: 0.5, viciousBias: 0.3, lawBreakBias: 0.5, orderBias: 1, chaosBias: 1 };
+          var cFac = cand.factionId ? LS.State.getFaction(cand.factionId) : null;
+          var isOrthodoxCand = !!(cFac && (cFac.righteous || cFac.line === "court"));
+          var venueMult = 1.0;
+          if (s.auction.isBlack) {
+            if (isOrthodoxCand) {
+              venueMult = LS.State.clamp(0.16 * cProf.lawBreakBias * cProf.chaosBias * (cand.factionId === "sect_shaolin" ? 0.30 : 0.65), 0.003, 0.45);
+            } else if (cFac && !cFac.righteous) {
+              venueMult = 1.45;
+            } else {
+              venueMult = LS.State.clamp(0.45 + 0.55 * cProf.chaosBias + ((cand.bounty || 0) >= 3 ? 0.35 : 0), 0.25, 1.45);
+            }
+          } else if ((cand.bounty || 0) >= 15) {
+            venueMult = s.auction.title.indexOf("官牙") !== -1 ? 0.06 : 0.40;
+          }
 
           if (lot.kind === "weapon") {
             if (isCaravan) continue;
@@ -1528,12 +1561,56 @@
             fitWeight = 1.2 + Math.min(3.5, (fit - curFit) / 10);
           } else if (lot.kind === "manual") {
             var mm = LS.Data.getManualMeta(lot.refId);
-            if (mm && cand.bookProgress && cand.bookProgress[mm.id]) continue;
-            if (mm && LS.Events.pickSpecializedMartialPool) {
+            if (!mm) continue;
+            if (cand.bookProgress && cand.bookProgress[mm.id]) continue;
+            var bestSameGrade = 10;
+            Object.keys(cand.bookProgress || {}).forEach(function (bid) {
+              var em = LS.Data.getManualMeta(bid);
+              if (em && em.skill === mm.skill && em.grade < bestSameGrade) bestSameGrade = em.grade;
+            });
+            if (LS.Events.pickSpecializedMartialPool) {
               var sp = LS.Events.pickSpecializedMartialPool(cand);
-              if (sp.all.indexOf(mm.skill) !== -1) fitWeight = 2.4;
-              else if (isCaravan) continue;
-              else fitWeight = 0.35;
+              if (mm.skill === sp.main || mm.skill === "neigong") {
+                fitWeight = 2.8;
+              } else if (sp.all.indexOf(mm.skill) !== -1) {
+                fitWeight = 1.9;
+              } else if (isCaravan) {
+                continue;
+              } else {
+                var skApt = (cand.skills && cand.skills[mm.skill]) ? (cand.skills[mm.skill].apt || 30) : 30;
+                fitWeight = skApt >= 68 ? 0.18 : 0.035;
+                maxWilling *= 0.76;
+              }
+            }
+            // 已拥有同系更高品或同品秘籍时大幅收敛心理溢价与举牌权重，避免多金长老囤积低阶重复武谱
+            if (bestSameGrade < mm.grade) {
+              fitWeight *= 0.025;
+              maxWilling *= 0.62;
+            } else if (bestSameGrade === mm.grade) {
+              fitWeight *= 0.12;
+              maxWilling *= 0.75;
+            }
+            // 少林佛门兵戒连续阻尼（非燃木刀僧极少竞夺刀剑暗器弓弩谱）
+            if (cand.factionId === "sect_shaolin" && ["jianfa", "anqi", "gongnu", "daofa"].indexOf(mm.skill) !== -1) {
+              var monkBladeOk = (mm.skill === "daofa" && cand.skills && cand.skills.daofa && cand.skills.daofa.lv >= 45);
+              if (!monkBladeOk) {
+                fitWeight *= (mm.skill === "daofa" ? 0.06 : 0.018);
+                maxWilling *= 0.65;
+              }
+            }
+            // 诡道邪功大五正邪连续亲和与戒律阻尼（严禁0/1硬锁，保留极低堕魔灰区）
+            if (mm.evil) {
+              var vBias = cProf.viciousBias !== undefined ? cProf.viciousBias : cProf.evilBias;
+              var evilAff = (0.55 * cProf.evilBias + 0.45 * vBias) / Math.max(0.28, cProf.goodBias);
+              if (isOrthodoxCand) {
+                fitWeight *= LS.State.clamp(evilAff * (cand.factionId === "sect_shaolin" ? 0.015 : 0.06), 0.0005, 0.14);
+                maxWilling *= 0.60;
+              } else if (cFac && !cFac.righteous) {
+                fitWeight *= LS.State.clamp(0.90 + evilAff * 0.75, 0.95, 2.40);
+                maxWilling *= 1.15;
+              } else {
+                fitWeight *= LS.State.clamp(0.20 + evilAff * 0.80, 0.03, 2.15);
+              }
             }
           } else if (lot.kind === "item") {
             if ((lot.refId === "neidan" || lot.refId === "detox") &&
@@ -1543,6 +1620,9 @@
             } else if (lot.refId === "ore" && (cand.roleTag === "铸兵名匠" || cand.skills.duanzao.lv >= 45)) {
               maxWilling = lot.startWen * 2.8;
               fitWeight = 2.5;
+            } else if (lot.refId === "venom" && isOrthodoxCand) {
+              fitWeight *= LS.State.clamp(0.08 * cProf.lawBreakBias, 0.005, 0.18);
+              maxWilling *= 0.65;
             }
           } else if (lot.kind === "deed") {
             if (cand.factionId === "sect_shaolin" || isCaravan) continue;
@@ -1550,8 +1630,10 @@
           }
 
           if (nextBid <= maxWilling) {
-            var w = fitWeight * (0.6 + Math.min(2.2, budget / Math.max(5000, nextBid * 1.5)));
-            candPool.push({ cand: cand, w: w });
+            var w = fitWeight * venueMult * (0.6 + Math.min(2.2, budget / Math.max(5000, nextBid * 1.5)));
+            if (w > 0.0001) {
+              candPool.push({ cand: cand, w: w });
+            }
           }
         }
 
@@ -1690,6 +1772,156 @@
       return true;
     },
 
+    findConsignableManual: function (actor, isDarkVenue) {
+      var s = LS.State.current;
+      if (!s || !actor || !actor.bookProgress) return null;
+      var tick = s.tick || 1;
+      var cands = [];
+      Object.keys(actor.bookProgress).forEach(function (bid) {
+        var mm = LS.Data.getManualMeta(bid);
+        if (!mm || mm.grade > 6) return;
+        if (LS.State.getBookPct(actor, bid) < 50) return;
+        if (actor.consignBookCd && (actor.consignBookCd[bid] || 0) > tick) return;
+        if (!isDarkVenue) {
+          if (mm.evil) return;
+          if (actor.factionId && mm.factionId === actor.factionId && mm.grade <= 5) return;
+        }
+        cands.push(mm);
+      });
+      if (!cands.length) return null;
+      cands.sort(function (a, b) { return a.grade - b.grade; });
+      return cands[0];
+    },
+
+    consignManual: function (actor, manualId, opts) {
+      var s = LS.State.current;
+      if (!s || !actor || !actor.alive || LS.State.isChild(actor) || actor.prison) return false;
+      var o = opts || {};
+      var allowQueue = !!o.allowQueueIfClosed;
+      var meta = LS.Data.getManualMeta(manualId);
+      if (!meta || !actor.bookProgress || !actor.bookProgress[meta.id]) return false;
+      if (meta.grade > 6) {
+        if (actor.isPlayer) LS.State.addLog("normal", "七至九品寻常入门武谱坊间随处可见，唯六品及以内珍本方可送拍。");
+        return false;
+      }
+      var pct = LS.State.getBookPct(actor, meta.id);
+      if (pct < 50) {
+        if (actor.isPlayer) LS.State.addLog("normal", "你对《" + meta.name + "》参悟尚不足五成（当前 " + pct + "%），难以默写手抄成卷。");
+        return false;
+      }
+      if (actor.consignBookCd && (actor.consignBookCd[meta.id] || 0) > s.tick) {
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", "《" + meta.name + "》手抄本近期方才流出，须过 " + (actor.consignBookCd[meta.id] - s.tick) + " 日待市面消化后方可再抄。");
+        }
+        return false;
+      }
+
+      var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
+      var inMarketHub = !!(t && t.hasMarket && actor.z === 0);
+      var inDarkCanal = (actor.x === 0 && actor.y === 0 && actor.z === -1);
+      var useDark = false;
+      var pushToActive = false;
+
+      if (s.auction && !o.forceDark && s.auction.lots.length < 6) {
+        useDark = !!s.auction.isBlack;
+        if (useDark) {
+          var atDarkVenue = (actor.x === s.auction.x && actor.y === s.auction.y && actor.z === s.auction.z) || inDarkCanal;
+          if (!atDarkVenue) {
+            if (actor.isPlayer) LS.State.addLog("normal", "本期为暗拍，须亲赴会场 (" + s.auction.x + "," + s.auction.y + "," + s.auction.z + ") 或洛州暗渠鬼市方可寄拍秘卷。");
+            return false;
+          }
+        } else if (!inMarketHub) {
+          if (actor.isPlayer) LS.State.addLog("normal", "须身处五大商埠四方商行分号方可委托寄拍手抄秘谱。");
+          return false;
+        }
+        pushToActive = true;
+      } else if (allowQueue) {
+        useDark = !!(o.forceDark || inDarkCanal || meta.evil || (actor.factionId && meta.factionId === actor.factionId && meta.grade <= 5));
+        if (useDark && !inDarkCanal && !inMarketHub) return false;
+        if (!useDark && !inMarketHub) return false;
+        var qManuals = (s.seizedMarketPool || []).filter(function (lt) { return lt && lt.kind === "manual"; }).length;
+        if (qManuals >= 4) return false;
+      } else {
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", s.auction ? "本期拍品席位已满，请待下期开槌。" : "当前暂无正在挂牌征集的雅拍场次。");
+        }
+        return false;
+      }
+
+      var ownSectSecret = !!(actor.factionId && meta.factionId === actor.factionId && meta.grade <= 5);
+      if (!useDark) {
+        if (meta.evil) {
+          if (actor.isPlayer) LS.State.addLog("normal", "官牙与四方商行明拍严禁收受诡道魔功，此类违禁秘卷唯暗渠鬼市暗拍敢接。");
+          return false;
+        }
+        if (ownSectSecret) {
+          if (actor.isPlayer) LS.State.addLog("normal", "《" + meta.name + "》乃本门五品以上不传之秘，四方商行惧得罪贵派掌门不敢明收（唯暗拍敢收蒙面私抄本）。");
+          return false;
+        }
+      }
+
+      if ((actor.stamina || 0) < 15) {
+        if (actor.isPlayer) LS.State.addLog("normal", "默写手抄高阶秘谱耗费心神，当前体力不足 15。");
+        return false;
+      }
+      if (!LS.State.payWen(actor, 150, true)) {
+        if (actor.isPlayer) LS.State.addLog("normal", "购置纸墨装帧手抄秘卷需 150文，囊中不足。");
+        return false;
+      }
+
+      actor.stamina = Math.max(0, (actor.stamina || 0) - 15);
+      if (!actor.consignBookCd) actor.consignBookCd = {};
+      actor.consignBookCd[meta.id] = s.tick + 180;
+
+      var exSectFac = (!ownSectSecret && meta.factionId && meta.grade <= 5) ? LS.State.getFaction(meta.factionId) : null;
+      var maskedSeller = useDark && (ownSectSecret || meta.evil || (actor.bounty || 0) >= 3);
+      var startW = Math.max(1200, Math.round((meta.price || 8500) * 0.48));
+      var lotObj = {
+        id: "lot_pm_" + s.tick + "_" + LS.State.randInt(10, 99),
+        kind: "manual",
+        refId: meta.id,
+        isBlackOnly: useDark,
+        name: "手抄秘卷《" + meta.name + "》",
+        originDesc: maskedSeller
+          ? ("鬼市蒙面客私下默写流出之" + (ownSectSecret ? "门中不传秘谱" : "手抄秘卷"))
+          : ((exSectFac ? ("流落江湖的【" + exSectFac.name.split("·")[0] + "】旧传，由【" + actor.name + "】手抄寄拍") : ("【" + actor.name + "】亲笔默写寄售之手抄秘谱"))),
+        startWen: startW,
+        bidWen: startW,
+        stepWen: Math.max(300, Math.round(startW * 0.16)),
+        bidderId: null,
+        bidderName: "暂无举牌",
+        sellerId: actor.id,
+        sellerName: maskedSeller ? "鬼市蒙面客" : actor.name
+      };
+
+      if (pushToActive && s.auction && !!s.auction.isBlack === useDark && s.auction.lots.length < 6) {
+        s.auction.lots.push(lotObj);
+      } else {
+        if (!Array.isArray(s.seizedMarketPool)) s.seizedMarketPool = [];
+        s.seizedMarketPool.push(lotObj);
+      }
+
+      if (actor.isPlayer) {
+        LS.State.addLog("important", "【手抄寄拍】你耗 150文 纸墨默写出《" + meta.name + "》手抄秘卷送交" + (useDark ? "暗拍" : "商行雅拍") + "（起拍价 " + LS.State.fmtWen(startW) + "，成交后抽佣 8% 入钱庄银票）。");
+      }
+
+      if (ownSectSecret) {
+        var leakP = LS.State.clamp(0.36 - (actor.skills.qinggong.lv || 0) * 0.0018 - (actor.attrs.agi || 30) * 0.0012, 0.10, 0.40);
+        if (Math.random() < leakP && LS.World && LS.World.enforceSectDiscipline) {
+          LS.World.enforceSectDiscipline(actor, "私抄本门不传秘谱《" + meta.name + "》暗售牟利", 3);
+        }
+      } else if (exSectFac && !useDark) {
+        var secLead = exSectFac.leaderId ? LS.State.findActor(exSectFac.leaderId) : null;
+        if (secLead && secLead.alive) {
+          LS.State.adjustRel(secLead, actor, { hatred: 36, favor: -35 }, null, {
+            note: "公然私售本门秘传《" + meta.name + "》",
+            heavyNote: true
+          });
+        }
+      }
+      return true;
+    },
+
     deliverLot: function (winner, lot) {
       if (!winner || !winner.alive) return;
       if (lot.kind === "manual") {
@@ -1819,24 +2051,27 @@
         if (lore) LS.State.pushRumor("0,0", lore, "legacy");
       }
       if (!s.auction) {
-        // v2.1.6 重磅雅拍提前放风：距下期开槌约 6 日时，若待拍库已有神兵/孤本或征集到三四品绝学，提前在茶肆放风预告
+        // v2.1.6_5 重磅雅拍提前放风（严守因果守恒：绝不凭空刷本土现存门派三四品真传；仅对待拍库真实神兵/红契/流出秘卷或低频外州搜罗孤本放风）
         if (s.tick % 15 === 10) {
           var hasHeavy = (s.seizedMarketPool || []).some(function (lt) {
-            return (lt.kind === "weapon" && (lt.bonus || 0) >= 25) || lt.kind === "manual";
+            return (lt.kind === "weapon" && (lt.bonus || 0) >= 25) || lt.kind === "deed" || lt.kind === "manual";
           });
-          if (!hasHeavy && Math.random() < 0.38) {
-            var prePool = LS.Data.MANUALS.filter(function (m) { return !m.evil && (m.grade === 4 || m.grade === 3); });
+          if (!hasHeavy && Math.random() < 0.14) {
+            var prePool = LS.Data.MANUALS.filter(function (m) {
+              return !m.evil && (m.grade === 4 || m.grade === 5) &&
+                (!LS.State.isProtectedLocalSectManual || !LS.State.isProtectedLocalSectManual(m));
+            });
             if (prePool.length > 0) {
               var preM = LS.State.pick(prePool);
-              var preStart = Math.round((preM.price || 22000) * 0.55);
+              var preStart = Math.round((preM.price || 16000) * 0.55);
               if (!Array.isArray(s.seizedMarketPool)) s.seizedMarketPool = [];
               s.seizedMarketPool.push({
                 id: "lot_pre_" + s.tick + "_" + LS.State.randInt(10, 99),
                 kind: "manual",
                 refId: preM.id,
                 isBlackOnly: false,
-                name: "《" + preM.name + "》全本真迹",
-                originDesc: "四方商行提前半月自世家征集压轴之孤本真传",
+                name: "《" + preM.name + "》外州孤本",
+                originDesc: "四方商行跨州商队自外州重金搜罗入洛之流落秘谱",
                 startWen: preStart,
                 bidWen: preStart,
                 stepWen: Math.max(500, Math.round(preStart * 0.15)),
@@ -1848,7 +2083,7 @@
             }
           }
           var heavyLot = (s.seizedMarketPool || []).filter(function (lt) {
-            return !lt.isBlackOnly && ((lt.kind === "weapon" && (lt.bonus || 0) >= 25) || lt.kind === "manual");
+            return !lt.isBlackOnly && ((lt.kind === "weapon" && (lt.bonus || 0) >= 25) || lt.kind === "deed" || lt.kind === "manual");
           })[0];
           if (heavyLot) {
             LS.State.pushRumor("4,3", "【大潮放风】四方商行放出风声：六日后开槌的新一期雅拍将有压轴奇珍" + heavyLot.name + "（起拍约 " + LS.State.fmtWen(heavyLot.startWen) + "）登台竞价！", "divine");

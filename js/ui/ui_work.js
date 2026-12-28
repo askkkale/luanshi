@@ -337,6 +337,22 @@
         return "<button class='btn btn-sm' onclick='LS.UI.consignBagItem(\"" + k + "\")'>寄拍【" + esc(im.name) + "】</button>";
       }).join("");
       var canConsignWep = p.weaponId && p.weaponId !== "w_dagger";
+      var canConsignManualHere = auc
+        ? (auc.isBlack ? ((p.x === auc.x && p.y === auc.y && p.z === auc.z) || (p.x === 0 && p.y === 0 && p.z === -1)) : inMarket)
+        : false;
+      var manualConsignBtns = "";
+      if (auc && canConsignManualHere && p.bookProgress) {
+        manualConsignBtns = Object.keys(p.bookProgress).filter(function (bid) {
+          var mm = LS.Data.getManualMeta(bid);
+          if (!mm || mm.grade > 6 || LS.State.getBookPct(p, bid) < 50) return false;
+          if (p.consignBookCd && (p.consignBookCd[bid] || 0) > s.tick) return false;
+          if (!auc.isBlack && (mm.evil || (p.factionId && mm.factionId === p.factionId && mm.grade <= 5))) return false;
+          return true;
+        }).slice(0, 3).map(function (bid) {
+          var mm = LS.Data.getManualMeta(bid);
+          return "<button class='btn btn-sm' onclick='LS.UI.consignMyManual(\"" + bid + "\")'>手抄寄拍《" + esc(mm.name) + "》</button>";
+        }).join("");
+      }
 
       if (!auc) {
         var nextDays = ((16 - (s.tick % 15)) % 15) || 15;
@@ -364,7 +380,8 @@
         "<div><strong class='gold'>" + esc(auc.title) + "</strong> <span class='muted'>｜ 会场 (" + auc.x + "," + auc.y + "," + auc.z + ") ｜ 距落槌余 <span class='red'>" + leftD + " 日</span></span></div>" +
         "<div style='display:flex;gap:4px;flex-wrap:wrap'>" +
         (inMarket && canConsignWep ? "<button class='btn btn-sm' onclick='LS.UI.consignMyWeapon()'>解佩寄拍兵刃</button>" : "") +
-        (inMarket ? consignBtns : "<span class='muted' style='font-size:11px'>（在五大商埠商行可委托寄拍）</span>") +
+        manualConsignBtns +
+        (inMarket ? consignBtns : (!manualConsignBtns ? "<span class='muted' style='font-size:11px'>（在五大商埠商行或暗拍现场可委托寄拍）</span>" : "")) +
         "</div></div><div class='wb-grid'>" + lotCards + "</div>";
     },
 
@@ -545,6 +562,9 @@
     },
     consignMyWeapon: function () {
       this.act(function () { LS.Events.Auction.consignWeapon(LS.State.current.player); });
+    },
+    consignMyManual: function (manualId) {
+      this.act(function () { LS.Events.Auction.consignManual(LS.State.current.player, manualId, {}); });
     },
     setTrainFocus: function (focusId) {
       this.act(function () { LS.State.current.player.trainFocus = focusId; });

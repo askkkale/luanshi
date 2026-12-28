@@ -733,8 +733,14 @@
           var tierRoll = Math.random();
           var allowedGrades = tierRoll < 0.65 ? [7, 8, 9] : (tierRoll < 0.92 ? [5, 6] : [3, 4]);
           var isFrag = tierRoll >= 0.65 ? true : (Math.random() < 0.45);
-          var tPool = LS.Data.MANUALS.filter(function (x) { return allowedGrades.indexOf(x.grade) !== -1; });
-          var m = LS.State.pick(tPool.length ? tPool : LS.Data.MANUALS.filter(function (x) { return x.grade >= 5; }));
+          var tPool = LS.Data.MANUALS.filter(function (x) {
+            return allowedGrades.indexOf(x.grade) !== -1 &&
+              (!LS.State.isProtectedLocalSectManual || !LS.State.isProtectedLocalSectManual(x));
+          });
+          var fallbackPool = LS.Data.MANUALS.filter(function (x) {
+            return x.grade >= 5 && (!LS.State.isProtectedLocalSectManual || !LS.State.isProtectedLocalSectManual(x));
+          });
+          var m = LS.State.pick(tPool.length ? tPool : fallbackPool);
           var lr = LS.State.learnManual(actor, m, isFrag);
           extraMsg += "、古卷《" + lr.label + (isFrag ? "·残篇" : "") + "》";
         }

@@ -299,8 +299,12 @@
           LS.State.addLog("normal", prefix + "你淡然推辞了结拜之议。");
         }
       } else if (urg.type === "dying_elder") {
-        var lowManuals = LS.Data.MANUALS.filter(function (x) { return x.grade >= 7; });
-        var midManuals = LS.Data.MANUALS.filter(function (x) { return x.grade === 5 || x.grade === 6; });
+        var lowManuals = LS.Data.MANUALS.filter(function (x) {
+          return x.grade >= 7 && (!LS.State.isProtectedLocalSectManual || !LS.State.isProtectedLocalSectManual(x));
+        });
+        var midManuals = LS.Data.MANUALS.filter(function (x) {
+          return (x.grade === 5 || x.grade === 6) && (!LS.State.isProtectedLocalSectManual || !LS.State.isProtectedLocalSectManual(x));
+        });
         if (optIdx === 0 && (p.bag.neidan > 0 || p.skills.yishu.lv >= 45)) {
           if (p.bag.neidan > 0) LS.State.consumeItem(p, "neidan", 1);
           var savePool = (Math.random() < 0.72 || !midManuals.length) ? lowManuals : midManuals;
@@ -692,6 +696,27 @@
       var gravesHere = LS.State.current.graves.filter(function (g) {
         return !g.looted && g.x === x && g.y === y && g.z === z;
       });
+      if (!actor.isPlayer && gravesHere.length === 0 && z === 0 && (actor.stamina || 0) >= 28 && !LS.State.isChild(actor)) {
+        var subTomb = LS.State.current.graves.filter(function (g) {
+          return !g.looted && g.isDungeon && g.x === x && g.y === y && g.z === -1;
+        })[0];
+        if (subTomb) {
+          var dProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { expBias: 1, evilBias: 0.6, chaosBias: 1 };
+          var dFac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
+          var dRightDamp = (dFac && (dFac.righteous || dFac.line === "court")) ? 0.16 : 1.0;
+          var diveTombP = LS.State.clamp(0.08 * dProf.expBias * (0.35 + 0.75 * dProf.evilBias) * dProf.chaosBias * dRightDamp, 0.004, 0.30);
+          if (Math.random() < diveTombP) {
+            var subNdT = LS.World.getSparseNode(x, y, -1, true);
+            if (!subNdT.unlockedZ) {
+              var kChk = this.rollCheck(actor, Math.round((actor.skills.kance.lv || 0) + (actor.attrs.int || 35) * 0.4), 46, "寻穴定墓");
+              if (!kChk.ok) return false;
+              subNdT.unlockedZ = true;
+              subNdT.tombDungeonId = subTomb.id;
+            }
+            if (LS.World.moveActor(actor, 0, 0, -1, false)) return true;
+          }
+        }
+      }
       if (gravesHere.length > 0) {
         if (actor.isPlayer) {
           var g0 = gravesHere[0];
@@ -703,9 +728,10 @@
           var tProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { expBias: 1, evilBias: 0.6, chaosBias: 1 };
           var aFacT = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
           var rightDamp = (aFacT && (aFacT.righteous || aFacT.line === "court")) ? 0.22 : 1.0;
-          var tombProb = LS.State.clamp(0.055 * tProf.expBias * (0.40 + 0.75 * tProf.evilBias) * tProf.chaosBias * rightDamp, 0.003, 0.22);
+          var targetG = gravesHere[0];
+          var depthBoost = (targetG.depth || 0) > 0 ? 3.2 : (z < 0 ? 2.1 : 1.0);
+          var tombProb = LS.State.clamp(0.065 * depthBoost * tProf.expBias * (0.40 + 0.75 * tProf.evilBias) * tProf.chaosBias * rightDamp, 0.005, 0.68);
           if (Math.random() < tombProb) {
-            var targetG = gravesHere[0];
             if (targetG.isDungeon && (targetG.depth || 0) === 0) {
               var needTorch = (actor.bag.torch || 0) < 1;
               var needShovel = (actor.bag.shovel || 0) < 1;
@@ -716,8 +742,12 @@
                 if (needShovel) LS.State.addItem(actor, "shovel", 1);
               }
             }
-            var lootedNow = LS.World.exploreTombDungeon(actor, targetG.id) && targetG.looted;
-            if (lootedNow) {
+            var stepOk = LS.World.exploreTombDungeon(actor, targetG.id);
+            // 后台 NPC 4日步长守恒：若首层破关顺利且体力伤势完好，同一4日轮询内可顺势再探一层
+            if (stepOk && !targetG.looted && actor.alive && (actor.stamina || 0) >= 26 && !this.hasCriticalWoundOrPoison(actor)) {
+              LS.World.exploreTombDungeon(actor, targetG.id);
+            }
+            if (targetG.looted) {
               LS.State.addLog("world", "【古墓遭掘】传闻【" + actor.name + "】深入 (" + x + "," + y + "," + z + ") 破解墓室机关，掘空了【" + targetG.name + "】的古墓秘藏！");
               if (targetG.isPlayerGen && LS.State.current.player.alive) {
                 LS.State.adjustRel(LS.State.current.player, actor, { hatred: 65 }, "盗墓仇敌");

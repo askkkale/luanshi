@@ -805,6 +805,7 @@
       if (!a.fameDuelCd || typeof a.fameDuelCd !== "object") a.fameDuelCd = {};
       if (a.tonicUntilTick === undefined) a.tonicUntilTick = 0;
       if (!a.poxuanCd || typeof a.poxuanCd !== "object") a.poxuanCd = {};
+      if (!a.consignBookCd || typeof a.consignBookCd !== "object") a.consignBookCd = {};
       if (!a.omenCd || typeof a.omenCd !== "object") a.omenCd = {};
       if (a.sameSectAbuseCnt === undefined) a.sameSectAbuseCnt = 0;
 
@@ -1453,6 +1454,14 @@
         });
         if (hasPCd) out.poxuanCd = pPCd;
       }
+      if (a.consignBookCd && typeof a.consignBookCd === "object") {
+        var pCCd = {};
+        var hasCCd = false;
+        Object.keys(a.consignBookCd).forEach(function (bk) {
+          if ((a.consignBookCd[bk] || 0) > curTick) { pCCd[bk] = a.consignBookCd[bk]; hasCCd = true; }
+        });
+        if (hasCCd) out.consignBookCd = pCCd;
+      }
       if (a.isPlayer && a.omenCd && typeof a.omenCd === "object") {
         var pOCd = {};
         var hasOCd = false;
@@ -1889,6 +1898,25 @@
       return Math.abs(z1 || 0) + xyDist + Math.abs(z2 || 0);
     },
 
+    // v2.1.6_5 判定秘籍是否属本土现存在世势力严禁凭空外流之秘传（<=5品不传之秘、少林全品阶度牒秘传、本土邪派诡道秘谱）
+    isProtectedLocalSectManual: function (manualMeta) {
+      if (!manualMeta || !manualMeta.factionId) return false;
+      var s = this.current;
+      var facs = (s && Array.isArray(s.factions)) ? s.factions : (LS.Data.INITIAL_FACTIONS || []);
+      var activeFac = null;
+      for (var i = 0; i < facs.length; i++) {
+        if (facs[i] && facs[i].id === manualMeta.factionId) {
+          activeFac = facs[i];
+          break;
+        }
+      }
+      if (!activeFac) return false;
+      if (manualMeta.grade <= 5) return true;
+      if (manualMeta.factionId === "sect_shaolin") return true;
+      if (manualMeta.evil) return true;
+      return false;
+    },
+
     formatActorStatusLabel: function (actor) {
       if (!actor) return "无派散人·散人";
       var pFac = actor.factionId ? this.getFaction(actor.factionId) : null;
@@ -2243,7 +2271,7 @@
       } else if (/【(兵刃精锻|甲胄精锻)·(三品|二品|一品)】/.test(txt)) {
         major = true;
       } else if (rawTag === "important" &&
-          !/演练「|【(灵光顿悟|武道顿悟|购置兵刃|购置护甲|兵刃精锻|甲胄精锻|兵刃喂毒|拍场奇珍提醒|拍场竞价|委托寄拍|解兵寄拍|寄拍成交|行旅抵达|车马置办|坊市购书|书肆淘谱|鬼市淘经|藏经阁请书|私下求购|飞鸽回音|眼线寻踪|茶肆眼线|挑拨离间|顺手牵羊|暗施奇毒|雇为护卫|雇佣护镖|同道赐|同道授经|把脉问诊|起卦问数|搜尸夺宝|古墓·一层|古墓·二层|勘测破隐|寻穴定墓|发现秘道|斯文扫地)】|沉船残骸|幽暗处隐现|荒草间矗立/.test(txt)) {
+          !/演练「|【(灵光顿悟|武道顿悟|购置兵刃|购置护甲|兵刃精锻|甲胄精锻|兵刃喂毒|拍场奇珍提醒|拍场竞价|委托寄拍|解兵寄拍|手抄寄拍|寄拍成交|行旅抵达|车马置办|坊市购书|书肆淘谱|鬼市淘经|藏经阁请书|私下求购|飞鸽回音|眼线寻踪|茶肆眼线|挑拨离间|顺手牵羊|暗施奇毒|雇为护卫|雇佣护镖|同道赐|同道授经|把脉问诊|起卦问数|搜尸夺宝|古墓·一层|古墓·二层|勘测破隐|寻穴定墓|发现秘道|斯文扫地)】|沉船残骸|幽暗处隐现|荒草间矗立/.test(txt)) {
         major = true;
       }
 
