@@ -1401,7 +1401,9 @@
               var wCap = LS.Data.getGearForgeMaxBonus ? LS.Data.getGearForgeMaxBonus(wPick, false) : 20;
               var wBonus = Math.min(wCap, wPick.power + LS.State.randInt(3, 6));
               var wGrade = LS.Data.getGearGradeNameByBonus(wBonus, false);
-              var wCustom = "百炼·" + wPick.name;
+              var wCustom = (wPick.name.indexOf("百炼") === -1 && wPick.name.indexOf("玄铁") === -1)
+                ? ("百炼·" + wPick.name)
+                : wPick.name;
               var wStart = Math.max(2800, Math.round(Math.max(wPick.price, wBonus * 420) * 0.72));
               lots.push({
                 id: "lot_" + s.tick + "_" + (seq++),
@@ -1464,7 +1466,7 @@
         LS.State.addLog(
           "world",
           "【雅拍开槌】" + venue.title + "于坐标 (" + venue.x + "," + venue.y + "," + venue.z + ") 挂牌开拍（共 " +
-          lots.length + " 件奇珍，8日后落槌定音，可在中栏下方「敛财 -> 奇珍拍卖」席位参拍或寄售）！"
+          lots.length + " 件奇珍，8日后落槌定音，可在【百业 -> 钱庄雅拍】席位参拍或寄售）！"
         );
         var pl = s.player;
         if (pl && pl.alive && LS.Events && LS.Events.pickSpecializedMartialPool) {

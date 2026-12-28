@@ -511,7 +511,7 @@
       } else if (urg.type === "kin_jailed") {
         if (optIdx === 0 && target && target.alive && target.prison) {
           if (p.x === 0 && p.y === 0 && p.z === 0) {
-            LS.State.addLog("important", prefix + "你现已在洛州孤城，可直接在右栏【洛州州狱】卡片或【众生】档案中代缴赎银保释或拔刀劫牢救出【" + target.name + "】！");
+            LS.State.addLog("important", prefix + "你现已在洛州孤城，可直接在【百业 -> 本地坊市 · 洛州州狱】或人物名刺中代缴赎银保释或拔刀劫牢救出【" + target.name + "】！");
             if (!isAuto && LS.UI && LS.UI.openPrisonModal) setTimeout(function () { LS.UI.openPrisonModal(); }, 30);
           } else {
             p.autoDest = { x: 0, y: 0, z: 0 };
@@ -696,8 +696,8 @@
         if (actor.isPlayer) {
           var g0 = gravesHere[0];
           LS.State.addLog("important", g0.isDungeon
-            ? ("幽暗处隐现【" + g0.name + "】的地底古墓墓门（当前进度 " + (g0.depth || 0) + "/3 层，可在右栏「立体空间」或「遗冢」页签逐层探索）！")
-            : ("荒草间矗立着【" + g0.name + "】的无主孤冢（可在右栏「立体空间」或「遗冢」页签亲手挖掘）！"));
+            ? ("幽暗处隐现【" + g0.name + "】的地底古墓墓门（当前进度 " + (g0.depth || 0) + "/3 层，可在【舆图】下方「同格荒冢碑林」卡片逐层探索）！")
+            : ("荒草间矗立着【" + g0.name + "】的无主孤冢（可在【舆图】下方「同格荒冢碑林」卡片亲手挖掘）！"));
           return true;
         } else {
           var tProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { expBias: 1, evilBias: 0.6, chaosBias: 1 };

@@ -734,6 +734,7 @@
       if (a.weaponDur === undefined) a.weaponDur = 100;
       if (a.armorDur === undefined) a.armorDur = 100;
       if (!a.weaponName) a.weaponName = wMeta.name;
+      else a.weaponName = String(a.weaponName).replace(/^百炼·(?=百炼)/, "").replace(/^玄铁·(?=玄铁)/, "");
       if (!a.armorName) a.armorName = aMeta.name;
       if (a.weaponBonus === undefined) a.weaponBonus = wMeta.power || 0;
       if (a.armorBonus === undefined) a.armorBonus = aMeta.def || 0;
@@ -1888,6 +1889,25 @@
       return Math.abs(z1 || 0) + xyDist + Math.abs(z2 || 0);
     },
 
+    formatActorStatusLabel: function (actor) {
+      if (!actor) return "无派散人·散人";
+      var pFac = actor.factionId ? this.getFaction(actor.factionId) : null;
+      if (pFac) {
+        return pFac.name.split("·")[0] + "·" + (actor.rank || "门人");
+      }
+      if (actor.jobSlotId && LS.Industry && LS.Industry.getIndustryById) {
+        var jInd = LS.Industry.getIndustryById(actor.jobSlotId);
+        if (jInd) {
+          var jRole = LS.Industry.getActorJobRoleTitle ? LS.Industry.getActorJobRoleTitle(actor) : "受聘把式";
+          return jInd.name + "·" + jRole;
+        }
+      }
+      if (Array.isArray(actor.estates) && actor.estates.length > 0) {
+        return "红契东家（" + actor.estates.length + "处恒产）";
+      }
+      return "无派散人·" + (actor.roleTag || actor.rank || "散人");
+    },
+
     // v2.1.6 《江湖月报》月初快照采集与月末四大板块卷轴归档（滚动封顶12期，体积受控）
     captureMonthStartSnap: function (world, targetYear, targetMonth) {
       var s = world || this.current;
@@ -1915,6 +1935,7 @@
         litPct: Math.round(this.getLiteracyPct(p) * 10) / 10,
         factionName: pFac ? pFac.name : "无派散人",
         rank: p.rank || "散人",
+        statusLabel: this.formatActorStatusLabel(p),
         jobSlotId: p.jobSlotId || null,
         fame: p.fame || 0
       };
@@ -1956,12 +1977,13 @@
         ngDelta: ((p.skills && p.skills.neigong) ? (p.skills.neigong.lv || 0) : 0) - (snap ? (snap.neigongLv || 0) : 0),
         litPct: curLit,
         litDelta: Math.round((curLit - (snap ? snap.litPct : curLit)) * 10) / 10,
-        statusNow: curFacName + "·" + (p.rank || "散人"),
-        statusPrev: snap ? (snap.factionName + "·" + snap.rank) : ""
+        statusNow: this.formatActorStatusLabel(p),
+        statusPrev: snap ? (snap.statusLabel || (snap.factionName + "·" + snap.rank)) : ""
       };
 
-      // 2. 熟人回声（仅筛重关系、东家、深交与死仇近30日的关键动向）
+      // 2. 熟人回声（优先重关系/东家/深交/宿敌近30日变故，无大变故时兜底茶友/切磋熟人真实在场近况）
       var echoes = [];
+      var self = this;
       var myJobInd = (p.jobSlotId && LS.Industry && LS.Industry.getIndustryById) ? LS.Industry.getIndustryById(p.jobSlotId) : null;
       var myBossId = myJobInd ? myJobInd.ownerId : null;
       var relMap = p.relLedger || {};
@@ -1976,30 +1998,93 @@
         var titleStr = (rl && rl.title) || (nRl && nRl.title) || (isMate ? "同道" : (isBoss ? "东家" : ""));
         var fav = rl ? (rl.favor || 0) : 0;
         var grc = rl ? (rl.grace || 0) : 0;
+        var fear = Math.max(rl ? (rl.fear || 0) : 0, nRl ? (nRl.fear || 0) : 0);
+        var met = rl ? (rl.met || 1) : 1;
         var hat = Math.max(rl ? (rl.hatred || 0) : 0, nRl ? (nRl.hatred || 0) : 0);
-        if (!isMate && !isBoss && !titleStr && grc < 15 && fav < 45 && hat < 35) continue;
-        var tagLabel = titleStr || (hat >= 45 ? "宿敌" : (grc >= 15 ? "恩人" : "故交"));
-        var wScore = (isMate ? 90 : 0) + (titleStr ? 75 : 0) + hat + grc + Math.max(0, fav) * 0.5;
+        var isCore = isMate || isBoss || !!titleStr || grc >= 12 || fav >= 40 || hat >= 28;
+        var isFamiliar = (fav >= 14 && met >= 2) || fav <= -8 || hat >= 12 || (fear >= 15 && met >= 2);
+        if (!isCore && !isFamiliar) continue;
+        var tagLabel = titleStr || (hat >= 35 ? "宿敌" : (hat >= 12 || fav <= -8 ? "冤家" : (grc >= 12 ? "恩人" : (fav >= 30 ? "挚友" : (fav >= 14 ? "茶友" : "旧识")))));
+        var wScore = (isCore ? 60 : 0) + (isMate ? 110 : 0) + (titleStr ? 85 : 0) + (isBoss ? 55 : 0) +
+          hat * 1.4 + grc * 1.5 + Math.max(0, fav) * 0.9 + Math.min(20, met * 3) + fear * 0.35;
         candNpcs.push({ npc: n, tag: tagLabel, wScore: wScore });
       }
       candNpcs.sort(function (a, b) { return b.wScore - a.wScore; });
+
+      var isFogHiddenForPlayer = function (tx, ty, tz) {
+        if ((tz || 0) >= 0) return false;
+        if (p.x === tx && p.y === ty && (p.z || 0) === tz) return false;
+        var ndKey = tx + "," + ty + "," + tz;
+        if (s.nodes && s.nodes[ndKey] && s.nodes[ndKey].unlockedZ) return false;
+        if (Array.isArray(p.mapNotes) && p.mapNotes.some(function (mn) { return mn && mn.x === tx && mn.y === ty && mn.z === tz; })) return false;
+        return true;
+      };
+
+      var snapEchoCnt = 0;
       for (var ci = 0; ci < candNpcs.length && echoes.length < 3; ci++) {
         var cn = candNpcs[ci].npc;
+        var cPrefix = "【" + candNpcs[ci].tag + "·" + cn.name + "】";
+        var addedForCn = false;
         var led = cn.lifeLedger || [];
         for (var li = 0; li < led.length; li++) {
           var le = led[li];
           if (le && le.tick > sinceTick && le.text) {
-            echoes.push("【" + candNpcs[ci].tag + "·" + cn.name + "】" + le.text);
+            echoes.push(cPrefix + le.text);
+            addedForCn = true;
             break;
           }
         }
-        if (echoes.length < 3 && cn.prison && (cn.prison.daysServed || 0) <= 30) {
-          var pLine = "【" + candNpcs[ci].tag + "·" + cn.name + "】现羁押于洛州州狱（余刑" + cn.prison.daysLeft + "日）";
-          if (echoes.indexOf(pLine) === -1) echoes.push(pLine);
+        if (addedForCn) continue;
+        if (!cn.alive) {
+          var deadGr = (s.graves || []).filter(function (g) { return g && g.name === cn.name && (g.tick || 0) > sinceTick; })[0];
+          if (deadGr) {
+            echoes.push(cPrefix + "已于本月因「" + deadGr.cause + "」命陨乱世");
+            continue;
+          }
+          continue;
+        }
+        if (cn.prison && (cn.prison.daysServed || 0) <= 30) {
+          echoes.push(cPrefix + "现羁押于洛州州狱（余刑" + cn.prison.daysLeft + "日）");
+          continue;
+        }
+        if ((cn.cangueDays || 0) > 0) {
+          echoes.push(cPrefix + "现于街头项戴木枷示众（余" + cn.cangueDays + "日）");
+          continue;
+        }
+        if (snapEchoCnt < 2) {
+          var locTitle = isFogHiddenForPlayer(cn.x, cn.y, cn.z)
+            ? "暗处秘境"
+            : ((LS.World && LS.World.getZoneTitle) ? LS.World.getZoneTitle(cn.x, cn.y, cn.z) : ("(" + cn.x + "," + cn.y + ")"));
+          var wSum = self.totalWounds ? self.totalWounds(cn).sum : 0;
+          var pSum = self.totalPoisons ? self.totalPoisons(cn) : 0;
+          var bestC = (LS.Combat && LS.Combat.getBestCombatSkill) ? LS.Combat.getBestCombatSkill(cn) : { id: "quanzhang", name: "拳掌", lv: 10 };
+          var bestTier = self.getSkillTierLabel ? self.getSkillTierLabel(bestC.id, bestC.lv) : (bestC.lv + "级");
+          var snapText = "";
+          if (wSum >= 26 || pSum >= 16) {
+            snapText = "身带伤毒旧创，近日在" + locTitle + "闭门调养";
+          } else if (cn.roleTag === "四方行商") {
+            var cUsed = self.getCargoUsed ? self.getCargoUsed(cn) : 0;
+            snapText = cUsed > 0 ? ("押运 " + cUsed + " 担商货行经" + locTitle + "贩运套利") : ("驻足" + locTitle + "打探五城货殖行情");
+          } else if (Array.isArray(cn.estates) && cn.estates.length > 0) {
+            var firstInd = (LS.Industry && LS.Industry.getIndustryById) ? LS.Industry.getIndustryById(cn.estates[0]) : null;
+            snapText = "坐镇" + locTitle + "打理名下" + (firstInd ? ("【" + firstInd.name + "】") : "字号") + (cn.estates.length > 1 ? ("等" + cn.estates.length + "处恒产") : "");
+          } else if (cn.jobSlotId && LS.Industry && LS.Industry.getIndustryById) {
+            var cInd = LS.Industry.getIndustryById(cn.jobSlotId);
+            var cRole = LS.Industry.getActorJobRoleTitle ? LS.Industry.getActorJobRoleTitle(cn) : "把式";
+            snapText = cInd ? ("在" + cInd.cityName + "【" + cInd.name + "】当值任「" + cRole + "」，主修「" + bestC.name + "」(" + bestTier + ")") : "";
+          }
+          if (!snapText) {
+            var cFac = cn.factionId ? self.getFaction(cn.factionId) : null;
+            snapText = cFac
+              ? ("现驻" + locTitle + "（" + cFac.name.split("·")[0] + "·" + cn.rank + "），主修「" + bestC.name + "」已至" + bestTier)
+              : ("现游历于" + locTitle + "，主修「" + bestC.name + "」已至" + bestTier);
+          }
+          echoes.push(cPrefix + snapText);
+          snapEchoCnt++;
         }
       }
       if (!echoes.length) {
-        echoes.push("本月熟人师友各自安守生计，尚无惊变传来。");
+        echoes.push("本月尚未结交深厚故人，四方熟面孔各自安守生计。");
       }
 
       // 3. 五城风物与下月大潮预告
@@ -2044,26 +2129,43 @@
         cities.push("五城粮道平稳，商埠百业井然。");
       }
 
-      // 4. 江湖头版（近30日最具戏剧性的1~2桩大案或奇闻）
+      // 4. 江湖头版（过滤例行大潮放风与开槌预告，优先采集神兵、夺权、大案命案、刑狱贪墨与重拍落槌）
       var headlines = [];
+      var pushHeadlineUnique = function (txt) {
+        var clean = String(txt || "").replace(/^【茶肆风声】/, "");
+        if (!clean || headlines.length >= 2) return;
+        if (headlines.indexOf(clean) === -1) headlines.push(clean);
+      };
       (s.rumors || []).forEach(function (rm) {
-        if (headlines.length >= 2) return;
-        if (rm && rm.tick > sinceTick && (rm.category === "divine" || rm.category === "prison" || rm.category === "embezzle" || rm.category === "sect")) {
-          headlines.push(rm.text);
+        if (headlines.length >= 2 || !rm || rm.tick <= sinceTick) return;
+        if (/^【(大潮放风|雅拍开槌)】/.test(rm.text || "")) return;
+        if (rm.category === "divine" || rm.category === "prison" || rm.category === "embezzle" || rm.category === "sect" || rm.category === "industry") {
+          pushHeadlineUnique(rm.text);
         }
       });
       if (headlines.length < 2) {
         (s.logs || []).forEach(function (lg) {
           if (headlines.length >= 2 || !lg || lg.tick <= sinceTick) return;
-          if (lg.cat === "world" && /【(内部夺权|势力火并|清理门户|神兵出世|无主产罚没|雅拍开槌|.*落槌)】/.test(lg.text || "")) {
-            headlines.push(lg.text);
+          if (/【(内部夺权|势力更迭|势力火并|清理门户|神兵出世|无主产罚没|越狱|拔刀劫狱|死牢问斩|登基称帝|开宗立派)】/.test(lg.text || "")) {
+            pushHeadlineUnique(lg.text);
           }
         });
       }
       if (headlines.length < 2) {
         (s.graves || []).forEach(function (g) {
           if (headlines.length >= 2 || !g || (g.tick || 0) <= sinceTick) return;
-          headlines.push("【" + g.name + "】因「" + g.cause + "」殒命于 (" + g.x + "," + g.y + "," + g.z + ")，遗物封入孤冢。");
+          var gLoc = isFogHiddenForPlayer(g.x, g.y, g.z)
+            ? "暗处秘境"
+            : ("(" + g.x + "," + g.y + "," + g.z + ")");
+          pushHeadlineUnique("【" + g.name + "】因「" + g.cause + "」殒命于 " + gLoc + "，遗物封入孤冢。");
+        });
+      }
+      if (headlines.length < 2) {
+        (s.logs || []).forEach(function (lg) {
+          if (headlines.length >= 2 || !lg || lg.tick <= sinceTick) return;
+          if (lg.cat === "world" && /落槌】/.test(lg.text || "")) {
+            pushHeadlineUnique(lg.text);
+          }
         });
       }
       if (!headlines.length) {
@@ -2192,7 +2294,7 @@
         var pKey = p.x + "," + p.y;
         var t = (LS.World && LS.World.getTerrainAt) ? LS.World.getTerrainAt(p.x, p.y, p.z) : null;
         if ((pKey === cityKey || (t && t.hasMarket && p.z === 0 && Math.random() < 0.45))) {
-          this.addLog("world", "【茶肆风声】" + text);
+          this.addLog("world", /^【/.test(text) ? text : ("【茶肆风声】" + text));
         }
       }
     }

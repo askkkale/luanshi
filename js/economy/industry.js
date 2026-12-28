@@ -31,6 +31,12 @@
       if (actor.rank === "被逐弃徒" || actor.rank === "被黜叛徒" || actor.rank === "叛逃弃徒" || (actor.bounty || 0) >= 15) {
         return "vagabond";
       }
+      if (actor.jobSlotId) {
+        var jInd = this.getIndustryById(actor.jobSlotId);
+        if (jInd && this.getActorStaffTier(actor, jInd) === "formal") {
+          return "artisan";
+        }
+      }
       var sk = actor.skills || {};
       var pwr = (LS.Combat && LS.Combat.calcPower) ? LS.Combat.calcPower(actor) : 30;
       if ((sk.yishu && sk.yishu.lv >= 28) ||
@@ -535,6 +541,7 @@
           }
           if (st.prison || (st.bounty || 0) >= 12) {
             st.jobSlotId = null;
+            st.occupationId = self.deriveNpcOccupation(st);
             if (st.isPlayer) {
               LS.State.addLog("combat", "【铺面解聘】因你身陷官司刑名，【" + ind.name + "】掌柜已将你的「" + tMeta.staffRole + "」挂职除名。");
             }
@@ -558,6 +565,7 @@
             if (st.jobAbsentDays > 18) {
               st.jobSlotId = null;
               st.jobAbsentDays = 0;
+              st.occupationId = self.deriveNpcOccupation(st);
               if (st.isPlayer) {
                 LS.State.addLog("normal", "【挂职除名】你离城旷职逾十八日，【" + ind.name + "】已另聘他人接替「" + tMeta.staffRole + "」一席。");
               }
@@ -602,6 +610,7 @@
             }
             if (canPromoteFormal) {
               ind.staffIds.push(aid);
+              ap.occupationId = self.deriveNpcOccupation(ap);
               LS.State.recordLife(ap, "于" + ind.cityName + "【" + ind.name + "】历练成材，由「" + tMeta.apprenticeRole + "」转正升任「" + tMeta.staffRole + "」", { discipline: 2 }, false);
               if (ap.isPlayer) {
                 LS.State.addLog("important", "【学成转正】你在【" + ind.name + "】勤谨帮工、技艺达标，获掌柜提拔由「" + tMeta.apprenticeRole + "」正式升任高薪「" + tMeta.staffRole + "」！");
@@ -688,6 +697,7 @@
         ind.apprenticeIds.push(actor.id);
         actor.jobSlotId = ind.id;
         actor.jobAbsentDays = 0;
+        actor.occupationId = this.deriveNpcOccupation(actor);
         var aWage = this.calcApprenticeDailyWage(ind, actor);
         LS.State.recordLife(actor, "入" + ind.cityName + "【" + ind.name + "】充任「" + tMeta.apprenticeRole + "」学艺谋生", null, false);
         if (actor.isPlayer) {
@@ -702,6 +712,7 @@
       ind.staffIds.push(actor.id);
       actor.jobSlotId = ind.id;
       actor.jobAbsentDays = 0;
+      actor.occupationId = this.deriveNpcOccupation(actor);
       var wage = this.calcStaffDailyWage(ind, actor);
       LS.State.recordLife(actor, "受聘于" + ind.cityName + "【" + ind.name + "】任「" + tMeta.staffRole + "」", { discipline: 2 }, false);
       if (actor.isPlayer) {
@@ -729,6 +740,7 @@
       }
       actor.jobSlotId = null;
       actor.jobAbsentDays = 0;
+      actor.occupationId = this.deriveNpcOccupation(actor);
       if (actor.isPlayer && !silent) {
         LS.State.addLog("normal", "【辞去差事】你向【" + oldName + "】辞去「" + oldRole + "」，恢复全天自由修行之身。");
       }
