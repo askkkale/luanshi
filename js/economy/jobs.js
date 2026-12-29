@@ -12,6 +12,7 @@
       var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
       var dis = LS.World.getDisasterAt(actor.x, actor.y);
       var inMarket = t.hasMarket && actor.z === 0;
+      var inPost = !inMarket && t.hasPostStation && actor.z === 0;
       var inUnderworld = (t.hasMarket && actor.z < 0) || actor.factionId === "sect_jieqing" || actor.factionId === "sect_xuehou";
       var inWaterTop = t.id === "water" && actor.z === 0;
       var inWaterDeep = t.id === "water" && actor.z < 0;
@@ -19,6 +20,7 @@
       var wanted = (actor.bounty || 0) >= 3;
       var pwr = LS.Combat.calcPower(actor);
       var stam = actor.stamina !== undefined ? actor.stamina : 100;
+      var litPct = LS.State.getLiteracyPct(actor);
 
       var list = [];
       LS.Data.JOBS.forEach(function (j) {
@@ -34,6 +36,7 @@
           return;
         }
         if (j.mode === "market" && !inMarket) return;
+        if (j.mode === "post" && !inPost) return;
         if (j.mode === "disaster" && (!inMarket || !dis)) return;
         if (j.mode === "underworld" && !inUnderworld) return;
         if (j.mode === "water_top" && !inWaterTop) return;
@@ -42,15 +45,34 @@
 
         var enabled = true;
         var reason = "";
+        var skCheckVal = 0;
+        var skLabel = "";
+        if (Array.isArray(j.altSkills) && j.altSkills.length > 0) {
+          j.altSkills.forEach(function (asid) {
+            var alv = (actor.skills && actor.skills[asid]) ? actor.skills[asid].lv : 0;
+            if (alv > skCheckVal) skCheckVal = alv;
+          });
+          skLabel = j.altSkills.map(function (asid) { return LS.Data.getSkillName(asid); }).join("或");
+        } else if (j.skill && actor.skills && actor.skills[j.skill]) {
+          skCheckVal = actor.skills[j.skill].lv;
+          skLabel = LS.Data.getSkillName(j.skill);
+        }
+
         if (j.closeOnDis && dis && j.closeOnDis.indexOf(dis.id) !== -1) {
           enabled = false;
           reason = "逢【" + dis.name + "】铺面暂歇";
         } else if (!j.allowWanted && wanted) {
           enabled = false;
           reason = "海捕通缉在身，东家不敢收留";
-        } else if (j.minLv && actor.skills[j.skill] && actor.skills[j.skill].lv < j.minLv) {
+        } else if (j.minLv && skLabel && skCheckVal < j.minLv) {
           enabled = false;
-          reason = "需" + LS.Data.getSkillName(j.skill) + "≥" + j.minLv;
+          reason = "需" + skLabel + "≥" + j.minLv;
+        } else if (j.minLit && litPct < j.minLit) {
+          enabled = false;
+          reason = "需识字≥" + j.minLit + "%";
+        } else if (j.minAttr && (!actor.attrs || (actor.attrs[j.minAttr.id] || 0) < j.minAttr.val)) {
+          enabled = false;
+          reason = "需" + LS.Data.getSkillName(j.minAttr.id) + "≥" + j.minAttr.val;
         } else if (j.minPower && pwr < j.minPower) {
           enabled = false;
           reason = "需战力≥" + j.minPower;
@@ -84,12 +106,18 @@
         var id = v.meta.id;
         if ((id === "dock_labor" || id === "street_odd") && actor.rankLv >= 3 && valid.length > 1) return;
         var w = 10;
-        if (id === "master_doctor" || id === "master_smith") {
-          w = 55 * (0.5 + 0.5 * prof.orderBias);
-        } else if (id === "herb_clerk" || id === "smithy_hand" || id === "scribe_teller") {
-          w = 34 * (0.5 + 0.5 * prof.orderBias);
-        } else if (id === "mansion_guard" || id === "disaster_porridge") {
-          w = 28 * prof.orderBias * (0.6 + 0.4 * prof.goodBias);
+        if (id === "master_doctor" || id === "master_smith" || id === "master_chef" || id === "master_architect") {
+          w = 56 * (0.5 + 0.5 * prof.orderBias);
+        } else if (id === "caravan_escort") {
+          w = 44 * (0.55 + 0.45 * prof.expBias);
+        } else if (id === "herb_clerk" || id === "smithy_hand" || id === "scribe_teller" || id === "farm_hand" ||
+                   id === "kitchen_cook" || id === "build_mason" || id === "wheelwright" || id === "pawn_appraiser" ||
+                   id === "shop_bookkeeper" || id === "street_diviner") {
+          w = 35 * (0.5 + 0.5 * prof.orderBias);
+        } else if (id === "poison_refiner") {
+          w = 34 * (0.5 + 0.5 * prof.chaosBias);
+        } else if (id === "mansion_guard" || id === "disaster_porridge" || id === "post_scout") {
+          w = 29 * prof.orderBias * (0.6 + 0.4 * prof.goodBias);
         } else if (id === "black_bouncer" || id === "black_pit") {
           var capFit = id === "black_bouncer"
             ? LS.State.clamp(((actor.skills.qiaogong.lv || 0) + (actor.attrs.agi || 30) * 0.5) / 48, 0.16, 1.55)
@@ -99,7 +127,7 @@
           w = 24 * prof.expBias * (id === "disaster_corpse" ? (0.6 + 0.6 * prof.goodBias) : prof.chaosBias);
         } else if (id === "wild_hunt" || id === "wild_mine" || id === "water_ferry") {
           w = 22 * prof.expBias * (1 + (actor.skills[v.meta.skill] ? actor.skills[v.meta.skill].lv / 60 : 0));
-        } else if (id === "tavern_waiter") {
+        } else if (id === "tavern_waiter" || id === "post_groom") {
           w = 15 * prof.socBias * prof.orderBias;
         } else if (id === "dock_labor") {
           w = 15 * prof.orderBias;
@@ -259,21 +287,84 @@
         return;
       }
 
-      if (chosenId === "mansion_guard") {
-        actor.stamina = Math.max(0, actor.stamina - 14);
-        var pwrVal = LS.Combat.calcPower(actor);
-        var gChk = this.rollCheck(actor, pwrVal, 52, "护院押车", 0, hOpts);
+      if (chosenId === "mansion_guard" || chosenId === "caravan_escort" || chosenId === "post_scout") {
+        var isEscort = chosenId === "caravan_escort";
+        var isScout = chosenId === "post_scout";
+        actor.stamina = Math.max(0, actor.stamina - (isEscort ? 16 : 14));
+        var pwrVal = LS.Combat.calcPower(actor) + (isEscort ? Math.round((actor.skills.tongyu.lv || 0) * 0.35) : (isScout ? Math.round((actor.skills.kance.lv || 0) * 0.4) : 0));
+        var gDiff = isEscort ? 86 : (isScout ? 56 : 62);
+        var gLabel = isEscort ? "随车走镖" : (isScout ? "边驿斥候" : "护院看家");
+        var gChk = this.rollCheck(actor, pwrVal, gDiff, gLabel, 0, hOpts);
         var bestC = LS.Combat.getBestCombatSkill(actor);
-        LS.State.gainSkill(actor, bestC.id, 1);
+        LS.State.gainSkill(actor, bestC.id, isEscort ? 1.4 : 1);
+        if (isEscort) LS.State.gainSkill(actor, "tongyu", 0.9);
+        else if (isScout) LS.State.gainSkill(actor, "kance", 0.9);
         if (gChk.ok) {
-          var gPay = LS.State.randInt(50, 85) * payMult;
+          var gPay = (isEscort ? LS.State.randInt(85, 138) : (isScout ? LS.State.randInt(52, 88) : LS.State.randInt(54, 90))) * payMult;
           LS.State.addWen(actor, gPay);
-          if (actor.isPlayer) LS.State.addLog("normal", style + "你按刀替大户商号弹压宵小巡院一日，东家奉上酬劳 " + LS.State.fmtWen(gPay) + "。", gChk.tag);
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", style + "你按刃当值「" + gLabel + "」一日，安然弹压险情，领到酬银 " + LS.State.fmtWen(gPay) + "。", gChk.tag);
+          }
         } else {
-          LS.Combat.inflictWound(actor, null, LS.State.randInt(7, 15), 0, null);
-          LS.State.addWen(actor, 24 * payMult);
+          LS.Combat.inflictWound(actor, null, LS.State.randInt(7, isEscort ? 18 : 14), 0, null);
+          var subP = (isEscort ? 36 : 24) * payMult;
+          LS.State.addWen(actor, subP);
           if (actor.isPlayer && actor.alive) {
-            LS.State.addLog("combat", style + "巡护途中撞上悍匪滋事，你挂彩受伤，仅领到汤药补贴 24文！", gChk.tag);
+            LS.State.addLog("combat", style + "「" + gLabel + "」途中撞上悍匪滋事，你浴血挡架挂彩，仅领汤药补贴 " + LS.State.fmtWen(subP) + "！", gChk.tag);
+          }
+        }
+        return;
+      }
+
+      if (chosenId === "post_groom") {
+        actor.stamina = Math.max(0, actor.stamina - 10);
+        var pgChk = this.rollCheck(actor, (actor.skills.cailie.lv || 0) + Math.round((actor.attrs.con || 35) * 0.45), 36, "急递喂马", 0, hOpts);
+        LS.State.gainSkill(actor, "cailie", 0.7);
+        var pgPay = (pgChk.ok ? LS.State.randInt(20, 34) : 13) * payMult;
+        LS.State.addWen(actor, pgPay);
+        if (actor.isPlayer) LS.State.addLog("normal", style + "你在官道急递铺铡草喂马、打扫马厩一日，得杂例钱 " + LS.State.fmtWen(pgPay) + "。", pgChk.tag);
+        return;
+      }
+
+      var craftJobsMap = {
+        farm_hand:        { sk: "nongshi",   attr: "con", diff: 46, stam: 12, minW: 44, maxW: 76, failW: 18, label: "庄田耕作", desc: "在城郊田庄扶犁理桑一日" },
+        kitchen_cook:     { sk: "paochu",    attr: "agi", diff: 48, stam: 11, minW: 46, maxW: 80, failW: 18, label: "灶台掌勺", desc: "在酒楼后厨颠勺烹调菜肴一日" },
+        master_chef:      { sk: "paochu",    attr: "agi", diff: 72, stam: 12, minW: 116, maxW: 208, failW: 46, master: true, label: "名厨华筵", desc: "执掌富商华筵大席烹出珍馐百味" },
+        build_mason:      { sk: "yingzao",   attr: "str", diff: 48, stam: 13, minW: 46, maxW: 78, failW: 18, warBoost: true, label: "瓦木营造", desc: "替坊市商宅修墙架梁一日" },
+        wheelwright:      { sk: "qiaogong",  alt: "jiguan", attr: "int", diff: 50, stam: 12, minW: 48, maxW: 84, failW: 18, label: "机巧修车", desc: "在车马行修造大车轴轮与机括器具" },
+        master_architect: { sk: "jiguan",    alt: "yingzao", attr: "int", diff: 74, stam: 13, minW: 118, maxW: 212, failW: 48, master: true, label: "豪宅布机", desc: "替豪门巨室勘定暗室并布设护院机关" },
+        pawn_appraiser:   { sk: "jianshang", attr: "int", diff: 50, stam: 9,  minW: 50, maxW: 86, failW: 18, label: "典当鉴宝", desc: "在当铺外柜辨验古玉旧兵成色一日" },
+        shop_bookkeeper:  { sk: "suanchou",  attr: "int", diff: 50, stam: 9,  minW: 52, maxW: 88, failW: 20, label: "珠算清账", desc: "替商号拨盘核对进出流水账册一日" },
+        poison_refiner:   { sk: "dushu",     attr: "int", diff: 54, stam: 11, minW: 55, maxW: 92, failW: 16, poisonRisk: true, label: "炙炼猛药", desc: "在药行秘房辨毒炮制虎狼猛药一日" },
+        street_diviner:   { sk: "xuanshu",   attr: "int", diff: 52, stam: 9,  minW: 52, maxW: 90, failW: 15, tipBonus: true, label: "测字卜卦", desc: "在街口支起布幡为人批命卜卦一日" }
+      };
+      if (craftJobsMap[chosenId]) {
+        var cj = craftJobsMap[chosenId];
+        var useSk = cj.sk;
+        if (cj.alt && actor.skills[cj.alt] && actor.skills[cj.alt].lv > (actor.skills[useSk] ? actor.skills[useSk].lv : 0)) {
+          useSk = cj.alt;
+        }
+        actor.stamina = Math.max(0, actor.stamina - cj.stam);
+        var cjVal = ((actor.skills[useSk] && actor.skills[useSk].lv) || 0) + Math.round(((actor.attrs && actor.attrs[cj.attr]) || 35) * 0.38);
+        var cjChk = this.rollCheck(actor, cjVal, cj.diff, cj.label, 0, hOpts);
+        LS.State.gainSkill(actor, useSk, cj.master ? 1.15 : 0.85, cj.master ? "craft_masterwork" : "craft_practice");
+        var cjMult = (cj.warBoost && dis && (dis.id === "war" || dis.id === "blizzard")) ? 1.25 : 1.0;
+        if (cjChk.ok) {
+          if (cj.master && Math.random() < 0.14) actor.fame = (actor.fame || 0) + 1;
+          var cjPay = Math.round(LS.State.randInt(cj.minW, cj.maxW) * cjMult) * payMult;
+          if (cj.tipBonus && cjChk.crit) cjPay += LS.State.randInt(15, 35) * payMult;
+          LS.State.addWen(actor, cjPay);
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", style + "你" + cj.desc + "，收得酬劳 " + LS.State.fmtWen(cjPay) + "。", cjChk.tag);
+          }
+        } else {
+          var cjLow = cj.failW * payMult;
+          LS.State.addWen(actor, cjLow);
+          if (cj.poisonRisk) {
+            actor.poisons.stagnant = LS.State.clamp((actor.poisons.stagnant || 0) + 4, 0, 100);
+            if (actor.isPlayer) LS.State.addLog("combat", style + "炮制毒药时失手吸入毒烟（郁毒+4），仅领补贴 " + LS.State.fmtWen(cjLow) + "。", cjChk.tag);
+          } else if (actor.isPlayer) {
+            LS.State.addLog("normal", style + "今日「" + cj.label + "」活计平平，仅得粗工补贴 " + LS.State.fmtWen(cjLow) + "。", cjChk.tag);
           }
         }
         return;

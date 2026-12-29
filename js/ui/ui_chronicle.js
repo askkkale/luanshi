@@ -182,9 +182,10 @@
         return { actor: a, score: tw + ec * 35000, ec: ec, tier: tier };
       }).filter(function (x) { return x.tier.rank >= 2 || x.ec > 0; });
       richList.sort(function (a, b) { return b.score - a.score; });
+      var totalIndCnt = (s.industries || []).length || 27;
       var vacantCnt = (s.industries || []).filter(function (x) { return !x.ownerId && !x.inAuction; }).length;
       var richHtml =
-        "<div class='muted' style='font-size:11px;margin-bottom:6px'>全州 23 处定额铺面：有主 " + (23 - vacantCnt) + " 处 / <span class='green'>官牙待售 " + vacantCnt + " 处</span> <button class='btn btn-sm' style='padding:0 6px' onclick='LS.UI.jumpToIndustry()'>查铺面</button></div>" +
+        "<div class='muted' style='font-size:11px;margin-bottom:6px'>全州 " + totalIndCnt + " 处定额铺面：有主 " + (totalIndCnt - vacantCnt) + " 处 / <span class='green'>官牙待售 " + vacantCnt + " 处</span> <button class='btn btn-sm' style='padding:0 6px' onclick='LS.UI.jumpToIndustry()'>查铺面</button></div>" +
         richList.slice(0, 10).map(function (item, idx) {
           var ac = item.actor;
           var shopNames = (ac.estates || []).map(function (eid) {

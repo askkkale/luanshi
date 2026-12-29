@@ -16,6 +16,10 @@
         return;
       }
 
+      if (!s.destinyConfirmed) {
+        s.destinyConfirmed = true;
+        if (s._preDestinyBase) delete s._preDestinyBase;
+      }
       s.tick += 1;
       s.day += 1;
 
@@ -160,8 +164,11 @@
         }
       }
 
-      // v2.1.6_3 每月 30 日（晦日）日落统一结算当月俸禄保养并归档当月《江湖月报》，根治期号晚 1 个月、预告偏移与混入次月初一账目的时序错位
+      // v2.1.6_3 / v2.2.0 每月 30 日（晦日）日落：先执行27铺人事考评与查账，再统一结算月俸保养并归档当月《江湖月报》
       if (p.alive && s.day === 30) {
+        if (LS.Industry && LS.Industry.runMonthlyShopEvaluations) {
+          LS.Industry.runMonthlyShopEvaluations();
+        }
         this.runMonthlyEconomy();
         if (p.alive && LS.State.generateMonthlyReport) {
           LS.State.generateMonthlyReport(s, !!batchSilent);

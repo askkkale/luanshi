@@ -229,6 +229,9 @@
         self.updateSpeedButtons();
         self.syncMobileNavUI();
         self.renderAll(true);
+        if (LS.State.current && !LS.State.current.destinyConfirmed && self.openDestinyModal) {
+          self.openDestinyModal(false);
+        }
       };
       if (LS.State.bootWorld) {
         LS.State.bootWorld(onWorldBooted);
@@ -255,9 +258,13 @@
       document.addEventListener("pointerup", clearHold, true);
       document.addEventListener("pointercancel", clearHold, true);
       window.addEventListener("blur", clearHold);
+      var resizeTimer = null;
       window.addEventListener("resize", function () {
-        self.syncMobileNavUI();
-        self.renderAll(true);
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(function () {
+          self.syncMobileNavUI();
+          self.renderAll(true);
+        }, 120);
       });
     },
 
@@ -334,7 +341,12 @@
         self.renderIntentBar();
         self.updateSpeedButtons();
         self.renderAll(true);
-        self.notify("已重开第 1 世全新乱世");
+        if (self.openDestinyModal) {
+          self._destinyDrafts = [];
+          self.openDestinyModal(false);
+        } else {
+          self.notify("已重开第 1 世全新乱世");
+        }
       };
       if (LS.Storage && LS.Storage.clearAll) {
         LS.Storage.clearAll(LS.Data.SAVE_KEY, LS.Data.LEGACY_SAVE_KEYS, finishReset);
@@ -784,8 +796,10 @@
       }
 
       this.syncUnreadBadges();
-      this.syncThumbDock();
-      this.renderMobileChrome(s, p);
+      if (mobile) {
+        this.syncThumbDock();
+        this.renderMobileChrome(s, p);
+      }
 
       if (!forceImmediate && this.pointerDown) {
         this.pendingRender = true;

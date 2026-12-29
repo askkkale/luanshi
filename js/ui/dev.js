@@ -7,11 +7,12 @@
   LS.Dev = {
     help: function () {
       var msg = [
-        "=== 《乱世》EA v2.1.6_5 洛州界开发者控制台命令 (window.dev) ===",
+        "=== 《乱世》EA v2.2.0 洛州界开发者控制台命令 (window.dev) ===",
         "dev.audit()                      -> ★ 一键打印五维生态、长线指标与 18项硬伤零容忍体检报表",
+        "dev.destiny('破落书生', '男')    -> 重新抽取并落定指定出身/性别的同权开局命帖",
         "dev.skip(360, true)              -> 后台极速推演 N 天（第2参传 true 则主角中途意外殒命时自动轮回接续长线跑档）",
         "dev.arrest(12, false)            -> 将主角锁入【洛州州狱】测试服刑/越狱/证物房（第2参传 true 则打入10日死牢候斩）",
-        "dev.industry()                   -> 打印全图 23 处定额实体铺面产权、挂职与每日分红明细",
+        "dev.industry()                   -> 打印全图 27 处定额实体铺面五岗花名册与每日分红明细",
         "dev.money(10)                    -> 增减主角纹银（单位：两，传 10 即 +10两=10000文）",
         "dev.wen(500)                     -> 增减主角铜钱（单位：文）",
         "dev.lit(60)                      -> 设定主角识字百分比 (0~100)",
@@ -119,7 +120,16 @@
       var v = LS.State.clamp(Number(lv) || 60, 0, 220);
       Object.keys(p.skills).forEach(function (k) { LS.State.ensureSkillLvWithAptFloor(p, k, v); });
       LS.State.save(); LS.UI.renderAll();
-      return "全部26项技艺已设为 " + v;
+      return "全部30项技艺已设为 " + v;
+    },
+    destiny: function (originTitle, gender) {
+      var s = LS.State.current;
+      if (!s || !LS.Destiny) return "Destiny 模块未加载";
+      var cards = LS.Destiny.generateDraftCards(s, { originTitle: originTitle || "random", gender: gender || "random" });
+      if (!cards.length) return "未能生成命帖";
+      LS.Destiny.applyDestinyCard(s, cards[0], { keepUnconfirmedForUI: false });
+      if (LS.UI && LS.UI.renderAll) LS.UI.renderAll(true);
+      return "已落定命帖：【" + s.player.name + "】(" + s.player.origin + " · " + s.player.stance + ")";
     },
     item: function (id, count) {
       LS.State.addItem(LS.State.current.player, id, Number(count) || 1);
@@ -202,16 +212,17 @@
       var rows = inds.map(function (ind) {
         var div = LS.Industry.calcEstateDailyNetWen(ind);
         return "[" + ind.cityName + "] " + ind.name + " (" + ind.type + ") | 东家:" + (ind.ownerName || "官牙待售") +
-          " | 把式:" + (ind.staffIds || []).length + "/" + ind.maxStaff +
-          " | 小工:" + (ind.apprenticeIds || []).length + "/" + (ind.maxApprentices || 3) +
-          " | 契价:" + ind.deedPriceTaels + "两 | 日净利:" + div.netWen + "文(税" + div.taxWen + "文)";
+          " | 掌柜:" + (ind.managerId ? 1 : 0) + " 账房:" + (ind.accountantId ? 1 : 0) +
+          " 专席:" + (ind.staffIds || []).length + "/" + ind.maxStaff + " 护院:" + (ind.guardId ? 1 : 0) +
+          " 小工:" + (ind.apprenticeIds || []).length + "/" + (ind.maxApprentices || 3) +
+          " | 契价:" + ind.deedPriceTaels + "两 | 日净:" + div.netWen + "文(亏空:" + (ind.embezzledPoolWen || 0) + "文)";
       });
-      var out = "=== 洛州 23 处定额实体铺面运营总表 ===\n" + rows.join("\n");
+      var out = "=== 洛州 " + inds.length + " 处定额实体铺面五岗运营总表 ===\n" + rows.join("\n");
       console.log(out);
       return out;
     },
 
-    // v2.1.3 升级版五维生态体检与硬伤零容忍探针
+    // v2.2.0 升级版五维生态体检与硬伤零容忍探针
     audit: function () {
       var s = LS.State.current;
       if (!s) return "世界尚未初始化";
@@ -219,7 +230,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.1.6_5 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
+      lines.push("【乱世 EA v2.2.0 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -303,15 +314,19 @@
       var ownedCnt = inds.filter(function (x) { return !!x.ownerId; }).length;
       var aucCnt = inds.filter(function (x) { return !!x.inAuction; }).length;
       var vacantCnt = inds.length - ownedCnt - aucCnt;
+      var mgrCnt = inds.filter(function (x) { return !!x.managerId; }).length;
+      var accCnt = inds.filter(function (x) { return !!x.accountantId; }).length;
+      var grdCnt = inds.filter(function (x) { return !!x.guardId; }).length;
       var staffCnt = inds.reduce(function (acc, x) { return acc + (x.staffIds ? x.staffIds.length : 0); }, 0);
       var appCnt = inds.reduce(function (acc, x) { return acc + (x.apprenticeIds ? x.apprenticeIds.length : 0); }, 0);
       var nets = inds.map(function (x) { return LS.Industry.calcEstateDailyNetWen(x).netWen; });
       var minNet = nets.length ? Math.min.apply(null, nets) : 0;
       var maxNet = nets.length ? Math.max.apply(null, nets) : 0;
-      lines.push("\n[三、五大商埠收敛、定额铺面与五城实时粮价]");
+      lines.push("\n[三、五大商埠收敛、27处五岗定额铺面与五城实时粮价]");
       lines.push(
         " · 全图商埠总数: " + totalMarketCells + "处 (目标恒为5处) | 极简官道/塞外驿站: " + postStationCells + "处" +
-        " | 铺面: 有主" + ownedCnt + "/空置" + vacantCnt + "/待拍" + aucCnt + " | 正式把式:" + staffCnt + "人 / 学徒小工:" + appCnt + "人 | 日净利: " + minNet + "~" + maxNet + "文"
+        " | 铺面(" + inds.length + "处): 有主" + ownedCnt + "/空置" + vacantCnt + "/待拍" + aucCnt +
+        " | 五岗(掌柜" + mgrCnt + "/账房" + accCnt + "/专席" + staffCnt + "/护院" + grdCnt + "/小工" + appCnt + ") | 日净利: " + minNet + "~" + maxNet + "文"
       );
       var grainLine = (LS.Data.MARKET_HUBS || []).map(function (xy) {
         var parts = xy.split(",");
@@ -588,9 +603,17 @@
   window.dev = LS.Dev;
 
   window.addEventListener("DOMContentLoaded", function () {
+    var closeBtn = document.getElementById("modal-close");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", function () {
+        if (LS.UI && LS.UI._destinyActiveModal && LS.State.current && !LS.State.current.destinyConfirmed) {
+          LS.UI.confirmDestinyChoice(0);
+        }
+      }, true);
+    }
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.1.6_5 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
+      console.info("《乱世》EA v2.2.0 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

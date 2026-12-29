@@ -108,33 +108,70 @@
 
       if (mySlot || myEstates.length > 0) {
         var indBody = "";
+        var selfUI = this;
         if (mySlot) {
           var sm = LS.Data.getIndustryTypeMeta(mySlot.type);
-          var myTier = LS.Industry.getActorStaffTier(p, mySlot);
-          var rTitle = myTier === "apprentice" ? sm.apprenticeRole : sm.staffRole;
+          var myPt = LS.Industry.getActorPostType ? LS.Industry.getActorPostType(p, mySlot) : LS.Industry.getActorStaffTier(p, mySlot);
+          var rTitle = LS.Industry.getActorJobRoleTitle(p);
           var sw = LS.Industry.calcStaffDailyWage(mySlot, p);
           var onSite = (p.x === mySlot.x && p.y === mySlot.y && p.z === 0);
-          var eligUp = myTier === "apprentice" ? LS.Industry.checkStaffEligibility(p, mySlot) : { ok: false };
-          indBody += "<div style='font-size:12px;margin-bottom:6px'>受聘岗位：<strong class='green'>" + esc(mySlot.cityName + "·" + mySlot.name) + "「" + esc(rTitle) + "」</strong> · " +
-            (onSite ? ("<span class='green'>在岗日薪 +" + LS.State.fmtWen(sw) + "</span>") : ("<span class='gold'>离城暂休(旷" + (p.jobAbsentDays || 0) + "日)</span>")) + "</div>" +
+          var pracSk = myPt === "apprentice" && LS.Industry.getApprenticePracticeSkill ? LS.Industry.getApprenticePracticeSkill(p, mySlot) : "";
+
+          var promoBtns = "";
+          if (onSite) {
+            if (myPt === "apprentice") {
+              var trackBtns = (sm.appRoles || []).map(function (ar, idx) {
+                return "<button class='btn btn-sm " + ((p.jobSubIdx || 0) === idx ? "btn-gold" : "") + "' onclick='LS.UI.doSetAppTrack(" + idx + ")'>习" + esc(LS.Data.getSkillName(ar.skill)) + "(" + esc(ar.title) + ")</button>";
+              }).join("") + "<button class='btn btn-sm " + ((p.jobSubIdx || 0) === 2 ? "btn-gold" : "") + "' onclick='LS.UI.doSetAppTrack(2)'>夜习算筹(备考账房)</button>";
+              indBody += "<div class='btn-grid' style='margin-bottom:6px'>" + trackBtns + "</div>";
+
+              [["staff", sm.staffRole], ["accountant", sm.accountantRole], ["guard", sm.guardRole]].forEach(function (pair) {
+                var el = LS.Industry.checkPostEligibility(p, mySlot, pair[0]);
+                promoBtns += "<button class='btn btn-sm " + (el.ok ? "btn-gold" : "") + "' " + (!el.ok ? ("disabled title='" + esc(el.reason) + "'") : ("title='" + esc(el.reason || "条件达标，点击竞聘晋升") + "'")) +
+                  " onclick='LS.UI.doApplyPost(\"" + mySlot.id + "\",\"" + pair[0] + "\",0)'>" + (el.canDisplace ? "夺席·" : "转正·") + esc(pair[1]) + "</button>";
+              });
+            } else if (myPt !== "manager") {
+              var elM = LS.Industry.checkPostEligibility(p, mySlot, "manager");
+              promoBtns += "<button class='btn btn-sm " + (elM.ok ? "btn-gold" : "") + "' " + (!elM.ok ? ("disabled title='" + esc(elM.reason) + "'") : "") +
+                " onclick='LS.UI.doApplyPost(\"" + mySlot.id + "\",\"manager\",0)'>" + (elM.canDisplace ? "竞夺" : "升任") + esc(sm.managerRole || "大掌柜") + "</button>";
+              if (myPt === "accountant" && mySlot.ownerId) {
+                promoBtns += "<button class='btn btn-sm btn-danger' title='利用掌管流水之便暗抹东家账尾入私囊（当心东家查账败露）' onclick='LS.UI.doSkimLedger()'>暗抹账尾</button>";
+              }
+            } else {
+              promoBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doAuditShop(\"" + mySlot.id + "\")'>掌柜查核底账</button>";
+            }
+          }
+
+          indBody += "<div style='font-size:12px;margin-bottom:5px'>受聘岗位：<strong class='green'>" + esc(mySlot.cityName + "·" + mySlot.name) + "「" + esc(rTitle) + "」</strong> · 资历 <span class='gold'>" + (p.jobTenureDays || 0) + "日</span> · " +
+            (onSite ? ("<span class='green'>在岗日薪 +" + LS.State.fmtWen(sw) + (pracSk ? (" · 习" + esc(LS.Data.getSkillName(pracSk))) : "") + "</span>") : ("<span class='gold'>离城暂休(旷" + (p.jobAbsentDays || 0) + "日)</span>")) + "</div>" +
+            "<div class='muted' style='font-size:11px;margin-bottom:5px'>同铺花名册（点名刺可送礼讨好东家、或向掌事进谗/下黑手排挤竞争同僚）：" + selfUI.buildShopRosterInlineHtml(mySlot, p, false) + "</div>" +
             "<div class='btn-grid' style='margin-bottom:6px'>" +
-            (myTier === "apprentice" && eligUp.ok && onSite ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doApplyStaff(\"" + mySlot.id + "\", false)'>学成转正升任" + esc(sm.staffRole) + "</button>") : "") +
+            promoBtns +
             (!onSite ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.goIndustryCity(" + mySlot.x + "," + mySlot.y + ")'>返城坐班 ▸</button>") : "") +
             "<button class='btn btn-sm' onclick='LS.UI.doResignStaff()'>辞去差事</button></div>";
         }
         if (myEstates.length > 0) {
-          indBody += "<div style='font-size:12px'>名下红契恒产（100%脱产分红）：<div style='margin-top:4px'>" +
+          indBody += "<div style='font-size:12px'>名下红契恒产（100%脱产分红 · 可查核假账与直接任免）：<div style='margin-top:4px'>" +
             myEstates.map(function (es) {
               var ed = LS.Industry.calcEstateDailyNetWen(es);
-              return "<div class='list-row'><div><strong class='gold'>[" + esc(es.cityName) + "] " + esc(es.name) + "</strong> <span class='muted'>(把式" + (es.staffIds || []).length + "/" + es.maxStaff + " · 小工" + (es.apprenticeIds || []).length + "/3)</span></div>" +
-                "<span class='gold'>日净 +" + LS.State.fmtWen(ed.netWen) + "</span></div>";
+              var onEsHere = (p.x === es.x && p.y === es.y && p.z === 0);
+              return "<div class='card' style='margin-bottom:5px;padding:6px 8px'>" +
+                "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px'>" +
+                "<strong class='gold'>[" + esc(es.cityName) + "] " + esc(es.name) + "</strong>" +
+                "<span class='gold'>日净 +" + LS.State.fmtWen(ed.netWen) + " <span class='muted' style='font-size:10.5px'>(口碑" + ed.repMult + "%·账目" + ed.ledgerMult + "%·安靖" + ed.secMult + "%)</span></span></div>" +
+                "<div style='font-size:11px;margin:4px 0'>" + selfUI.buildShopRosterInlineHtml(es, p, true) + "</div>" +
+                "<div class='btn-grid'>" +
+                (onEsHere
+                  ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doAuditShop(\"" + es.id + "\")'>查核底账 (-8体力)</button>")
+                  : ("<button class='btn btn-sm' onclick='LS.UI.goIndustryCity(" + es.x + "," + es.y + ")'>巡视该铺 ▸</button>")) +
+                "</div></div>";
             }).join("") + "</div></div>";
         }
         cards.push(this.renderModCard({
           id: "mc_role_estate",
           span: myFac ? 6 : 12,
-          badge: myEstates.length ? "东家恒产" : "常业挂职",
-          title: myEstates.length ? ("家族实业字号 (" + myEstates.length + "处)") : "受聘字号坐班台",
+          badge: myEstates.length ? "东家恒产" : "五岗职场",
+          title: myEstates.length ? ("家族实业字号 (" + myEstates.length + "处)") : "受聘字号坐班与晋升台",
           pinId: "pin_estate",
           body: indBody
         }));
@@ -385,7 +422,47 @@
         "</div></div><div class='wb-grid'>" + lotCards + "</div>";
     },
 
+    buildShopRosterInlineHtml: function (ind, p, allowOwnerManage) {
+      if (!ind) return "";
+      var tm = LS.Data.getIndustryTypeMeta(ind.type);
+      var chip = function (roleName, aid, canManage) {
+        if (!aid) return "<span class='roster-pill empty'>" + esc(roleName) + ":虚席</span>";
+        var ac = LS.State.findActor(aid);
+        if (!ac || !ac.alive) return "<span class='roster-pill empty'>" + esc(roleName) + ":虚席</span>";
+        if (ac.id === p.id) return "<span class='roster-pill me'>" + esc(roleName) + ":你</span>";
+        var mgrBtns = "";
+        if (canManage) {
+          if (ind.managerId !== ac.id) {
+            mgrBtns += " <a href='javascript:void(0)' class='gold' title='提拔为大掌柜' onclick='LS.UI.doOwnerAppointMgr(\"" + ind.id + "\",\"" + ac.id + "\")'>[擢]</a>";
+          }
+          mgrBtns += " <a href='javascript:void(0)' class='red' title='裁撤辞退' onclick='LS.UI.doOwnerFire(\"" + ind.id + "\",\"" + ac.id + "\")'>[撤]</a>";
+        }
+        return "<span class='roster-pill'><span class='muted'>" + esc(roleName) + ":</span><a href='javascript:void(0)' onclick='LS.UI.openNpcModal(\"" + ac.id + "\")'>" + esc(ac.name) + "</a>" + mgrBtns + "</span>";
+      };
+      var parts = [];
+      if (ind.ownerId) parts.push(chip("东家", ind.ownerId, false));
+      parts.push(chip(tm.managerRole || "掌柜", ind.managerId, allowOwnerManage));
+      parts.push(chip(tm.accountantRole || "账房", ind.accountantId, allowOwnerManage));
+      var stIds = ind.staffIds || [];
+      for (var si = 0; si < (ind.maxStaff || 2); si++) {
+        parts.push(chip(tm.staffRole || "专席", stIds[si] || null, allowOwnerManage && !!stIds[si]));
+      }
+      parts.push(chip(tm.guardRole || "护院", ind.guardId, allowOwnerManage));
+      var apIds = ind.apprenticeIds || [];
+      if (apIds.length > 0) {
+        apIds.forEach(function (aid) {
+          var ap = LS.State.findActor(aid);
+          var apTitle = (ap && LS.Industry.getActorJobRoleTitle) ? LS.Industry.getActorJobRoleTitle(ap) : (tm.apprenticeRole || "小工");
+          parts.push(chip(apTitle, aid, allowOwnerManage));
+        });
+      } else {
+        parts.push("<span class='roster-pill empty'>小工:0/" + (ind.maxApprentices || 3) + "</span>");
+      }
+      return "<div class='roster-strip'>" + parts.join("") + "</div>";
+    },
+
     buildIndustryAndLivingBodyHtml: function (s, p) {
+      var selfUI = this;
       var t = LS.World.getTerrainAt(p.x, p.y, p.z);
       var inMarket = t.hasMarket && p.z === 0;
       var grainMult = LS.World.getLocalGrainMult(p.x, p.y);
@@ -397,8 +474,11 @@
         var div = LS.Industry.calcEstateDailyNetWen(ind);
         var isMyDeed = ind.ownerId === p.id;
         var isMyJob = p.jobSlotId === ind.id;
-        var myJobTier = isMyJob ? LS.Industry.getActorStaffTier(p, ind) : "";
-        var eligF = LS.Industry.checkStaffEligibility(p, ind);
+        var myPt = isMyJob && LS.Industry.getActorPostType ? LS.Industry.getActorPostType(p, ind) : "";
+        var eligS = LS.Industry.checkPostEligibility(p, ind, "staff");
+        var eligAcc = LS.Industry.checkPostEligibility(p, ind, "accountant");
+        var eligG = LS.Industry.checkPostEligibility(p, ind, "guard");
+        var eligM = LS.Industry.checkPostEligibility(p, ind, "manager");
         var eligA = LS.Industry.checkApprenticeEligibility(p, ind);
         var wageEstF = LS.Industry.calcFormalDailyWageEst(ind, p);
         var wageEstA = LS.Industry.calcApprenticeDailyWage(ind, p);
@@ -413,13 +493,19 @@
           actionBtns = "<button class='btn btn-sm' onclick='LS.UI.goIndustryCity(" + ind.x + "," + ind.y + ")'>赶赴该城 ▸</button>";
         } else {
           if (isMyJob) {
-            if (myJobTier === "apprentice" && eligF.ok) {
-              actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doApplyStaff(\"" + ind.id + "\", false)'>转正" + esc(tm.staffRole) + "</button>";
+            if (myPt === "apprentice") {
+              if (eligS.ok) actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"staff\",0)'>晋升" + esc(tm.staffRole) + "</button>";
+              if (eligAcc.ok) actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"accountant\",0)'>晋升" + esc(tm.accountantRole) + "</button>";
+              if (eligG.ok) actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"guard\",0)'>晋升" + esc(tm.guardRole) + "</button>";
+            } else if (myPt !== "manager" && eligM.ok) {
+              actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"manager\",0)'>竞聘" + esc(tm.managerRole) + "</button>";
             }
             actionBtns += "<button class='btn btn-sm' onclick='LS.UI.doResignStaff()'>辞职</button>";
           } else if (!isMyDeed) {
-            actionBtns += "<button class='btn btn-sm " + (eligF.ok ? "btn-gold" : "") + "' " + (!eligF.ok ? "disabled" : "") + " onclick='LS.UI.doApplyStaff(\"" + ind.id + "\", false)'>应聘" + esc(tm.staffRole) + "</button>";
-            actionBtns += "<button class='btn btn-sm' " + (!eligA.ok ? "disabled" : "") + " onclick='LS.UI.doApplyStaff(\"" + ind.id + "\", true)'>当" + esc(tm.apprenticeRole) + "</button>";
+            actionBtns += "<button class='btn btn-sm " + (eligS.ok ? "btn-gold" : "") + "' " + (!eligS.ok ? ("disabled title='" + esc(eligS.reason) + "'") : ("title='" + esc(eligS.reason || "应聘专席") + "'")) + " onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"staff\",0)'>" + (eligS.canDisplace ? "夺·" : "聘·") + esc(tm.staffRole) + "</button>";
+            actionBtns += "<button class='btn btn-sm " + (eligAcc.ok ? "btn-gold" : "") + "' " + (!eligAcc.ok ? ("disabled title='" + esc(eligAcc.reason) + "'") : ("title='" + esc(eligAcc.reason || "应聘账房") + "'")) + " onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"accountant\",0)'>" + (eligAcc.canDisplace ? "夺·" : "聘·") + esc(tm.accountantRole) + "</button>";
+            actionBtns += "<button class='btn btn-sm " + (eligG.ok ? "btn-gold" : "") + "' " + (!eligG.ok ? ("disabled title='" + esc(eligG.reason) + "'") : ("title='" + esc(eligG.reason || "应聘护院") + "'")) + " onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"guard\",0)'>" + (eligG.canDisplace ? "夺·" : "聘·") + esc(tm.guardRole) + "</button>";
+            actionBtns += "<button class='btn btn-sm' " + (!eligA.ok ? ("disabled title='" + esc(eligA.reason) + "'") : "") + " onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"apprentice\",0)'>当" + esc(tm.apprenticeRole) + "</button>";
           }
           if (!ind.ownerId && !ind.inAuction) {
             actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doBuyDeed(\"" + ind.id + "\")'>认购红契 (" + ind.deedPriceTaels + "两)</button>";
@@ -430,7 +516,9 @@
         return "<div class='job-card " + ((isMyDeed || isMyJob) ? "selected" : "") + "'>" +
           "<div><div style='display:flex;justify-content:space-between;align-items:center;gap:4px'>" +
           "<strong class='" + (isMyDeed ? "gold" : "") + "'>[" + esc(ind.cityName) + "] " + esc(ind.name) + "</strong>" + ownerTag + "</div>" +
-          "<div class='muted' style='font-size:11px;margin-top:3px'>东家日净 <span class='gold'>" + LS.State.fmtWen(div.netWen) + "</span> ｜ 把式(" + (ind.staffIds || []).length + "/" + ind.maxStaff + "·" + wageEstF + "文) ｜ 小工(" + (ind.apprenticeIds || []).length + "/3·" + wageEstA + "文)</div></div>" +
+          "<div class='muted' style='font-size:11px;margin-top:3px'>东家日净 <span class='gold'>" + LS.State.fmtWen(div.netWen) + "</span> ｜ 专席(" + (ind.staffIds || []).length + "/" + ind.maxStaff + "·" + wageEstF + "文) ｜ 小工(" + (ind.apprenticeIds || []).length + "/3·" + wageEstA + "文)</div>" +
+          selfUI.buildShopRosterInlineHtml(ind, p, isMyDeed && hereNow) +
+          "</div>" +
           "<div class='btn-grid' style='justify-content:flex-end;margin-top:5px'>" + actionBtns + "</div></div>";
       }).join("");
 
@@ -486,7 +574,7 @@
         out.push(this.renderModCard({ id: "mc_wk_jobs", span: 6, badge: "日常营生", title: "本地招工榜与挂机饭碗", body: this.buildJobsListBodyHtml(s, p) }));
         out.push(this.renderModCard({ id: "mc_wk_commerce", span: 7, badge: "货殖套利", title: "四方商行 · 五城特产供需", body: this.buildCommerceBodyHtml(s, p) }));
         out.push(this.renderModCard({ id: "mc_wk_auction", span: 5, badge: "半月一拍", title: "四方奇珍拍卖会", pinId: "pin_estate", body: this.buildAuctionBodyHtml(s, p) }));
-        out.push(this.renderModCard({ id: "mc_wk_industry", span: 12, badge: "恒产车马", title: "23处定额铺面挂职/红契 · 食宿车马钱庄", pinId: "pin_estate", body: this.buildIndustryAndLivingBodyHtml(s, p) }));
+        out.push(this.renderModCard({ id: "mc_wk_industry", span: 12, badge: "五岗实业", title: "27处定额铺面五岗编制/红契 · 食宿车马钱庄", pinId: "pin_estate", body: this.buildIndustryAndLivingBodyHtml(s, p) }));
       } else if (wTab === "market") {
         out.push(this.renderModCard({ id: "mc_wk_market_full", span: 12, badge: "属地设施", title: "本地坊市（医馆进补 / 铁铺 / 茶肆 / 鬼市）", noFold: true, body: this.buildLocalMarketFacilitiesHtml(s, p) }));
       } else if (wTab === "commerce") {
@@ -496,7 +584,7 @@
       } else if (wTab === "industry") {
         var rHtml = this.buildDynamicRoleCardsHtml(s, p);
         if (rHtml) out.push(rHtml);
-        out.push(this.renderModCard({ id: "mc_wk_ind_full", span: 12, badge: "恒产车马", title: "洛州23处定额铺面挂职/红契 · 食宿车马钱庄", noFold: true, body: this.buildIndustryAndLivingBodyHtml(s, p) }));
+        out.push(this.renderModCard({ id: "mc_wk_ind_full", span: 12, badge: "五岗实业", title: "洛州27处定额铺面五岗编制/红契 · 食宿车马钱庄", noFold: true, body: this.buildIndustryAndLivingBodyHtml(s, p) }));
       } else if (wTab === "factions") {
         out.push(this.renderModCard({ id: "mc_wk_fac_full", span: 12, badge: "天下势力", title: "洛州各大宗门与镇守府衙", noFold: true, body: this.buildFactionsBodyHtml(s, p) }));
       }
@@ -589,6 +677,24 @@
     recruit: function () { this.act(function () { LS.Events.Economy.recruitTroops(LS.State.current.player); }); },
     doApplyStaff: function (indId, asApprentice) {
       this.act(function () { LS.Industry.applyStaff(LS.State.current.player, indId, !!asApprentice); });
+    },
+    doApplyPost: function (indId, postType, subIdx) {
+      this.act(function () { LS.Industry.applyOrChallengePost(LS.State.current.player, indId, postType, subIdx || 0); });
+    },
+    doSetAppTrack: function (subIdx) {
+      this.act(function () { LS.Industry.setApprenticeTrack(LS.State.current.player, subIdx); });
+    },
+    doSkimLedger: function () {
+      this.act(function () { LS.Industry.skimShopLedger(LS.State.current.player); });
+    },
+    doAuditShop: function (indId) {
+      this.act(function () { LS.Industry.auditShopBooks(LS.State.current.player, indId, false); });
+    },
+    doOwnerFire: function (indId, targetId) {
+      this.act(function () { LS.Industry.ownerDismissStaff(LS.State.current.player, indId, targetId); });
+    },
+    doOwnerAppointMgr: function (indId, targetId) {
+      this.act(function () { LS.Industry.ownerAppointManager(LS.State.current.player, indId, targetId); });
     },
     doResignStaff: function () {
       this.act(function () { LS.Industry.resignStaff(LS.State.current.player, false); });

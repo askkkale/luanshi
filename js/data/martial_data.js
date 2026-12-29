@@ -15,7 +15,7 @@
       { id: "cha", name: "容貌" }
     ],
 
-    // 26项武学与技艺大表（4 + 9 + 4 + 4 + 5 = 26）
+    // v2.2.0 30项武学与民生百工大表（4 + 9 + 5 + 5 + 7 = 30）
     SKILL_GROUPS: [
       {
         group: "内功与身法",
@@ -46,7 +46,8 @@
           { id: "kance", name: "勘测" },
           { id: "yingzao", name: "营造" },
           { id: "jiguan", name: "机关" },
-          { id: "cailie", name: "采猎" }
+          { id: "cailie", name: "采猎" },
+          { id: "nongshi", name: "农桑" }
         ]
       },
       {
@@ -55,7 +56,8 @@
           { id: "yishu", name: "医术" },
           { id: "dushu", name: "毒术" },
           { id: "duanzao", name: "锻造" },
-          { id: "qiaogong", name: "巧工" }
+          { id: "qiaogong", name: "巧工" },
+          { id: "paochu", name: "庖厨" }
         ]
       },
       {
@@ -65,7 +67,9 @@
           { id: "shangjia", name: "商贾" },
           { id: "koucai", name: "口才" },
           { id: "zaxue", name: "杂学" },
-          { id: "xuanshu", name: "玄术" }
+          { id: "xuanshu", name: "玄术" },
+          { id: "suanchou", name: "算筹" },
+          { id: "jianshang", name: "鉴宝" }
         ]
       }
     ],
@@ -314,14 +318,14 @@
     ],
 
     ORIGINS: [
-      { title: "流民孤儿", wen: [140, 380], bonus: { cailie: 8, qinggong: 5 } },
-      { title: "铁匠学徒", wen: [480, 1100], bonus: { duanzao: 12, zhongbing: 6 } },
-      { title: "药铺杂役", wen: [550, 1250], bonus: { yishu: 12, dushu: 5 } },
-      { title: "破落书生", wen: [720, 1650], bonus: { zaxue: 12, koucai: 10 } },
-      { title: "边军遗孤", wen: [360, 880], bonus: { changbing: 10, tongyu: 8 } },
-      { title: "市井泼皮", wen: [260, 720], bonus: { anqi: 8, shangjia: 8 } },
-      { title: "道观火工", wen: [320, 820], bonus: { xuanshu: 10, neigong: 8 } },
-      { title: "矿洞苦力", wen: [220, 620], bonus: { kance: 12, yingzao: 6 } }
+      { title: "流民孤儿", wen: [140, 380], bonus: { cailie: 8, qinggong: 5, nongshi: 6 } },
+      { title: "铁匠学徒", wen: [480, 1100], bonus: { duanzao: 12, zhongbing: 6, qiaogong: 4 } },
+      { title: "药铺杂役", wen: [550, 1250], bonus: { yishu: 12, dushu: 5, paochu: 4 } },
+      { title: "破落书生", wen: [720, 1650], bonus: { zaxue: 12, koucai: 10, suanchou: 10, jianshang: 8 } },
+      { title: "边军遗孤", wen: [360, 880], bonus: { changbing: 10, tongyu: 8, neigong: 4 } },
+      { title: "市井泼皮", wen: [260, 720], bonus: { anqi: 8, shangjia: 8, qiaogong: 6, jianshang: 5 } },
+      { title: "道观火工", wen: [320, 820], bonus: { xuanshu: 10, neigong: 8, paochu: 4 } },
+      { title: "矿洞苦力", wen: [220, 620], bonus: { kance: 12, yingzao: 6, zhongbing: 5 } }
     ],
 
     // 结果型特质词条定义（纯结果显影，无额外属性加成，数值回落后自动消退）

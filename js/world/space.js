@@ -726,10 +726,13 @@
         LS.State.syncMapNoteStock(actor, actor.x, actor.y, actor.z, res.stock);
       }
       if (res.item === "manual_or_silver") {
-        var wenGain = LS.State.randInt(800, 3500);
+        var jsLv = (actor.skills && actor.skills.jianshang) ? (actor.skills.jianshang.lv || 0) : 0;
+        var jsMult = 1 + Math.min(0.45, jsLv * 0.004);
+        var wenGain = Math.round(LS.State.randInt(800, 3500) * jsMult);
         LS.State.addWen(actor, wenGain);
+        if (jsLv > 0) LS.State.gainSkill(actor, "jianshang", 1.2);
         var extraMsg = "前朝陪葬金银折合 " + LS.State.fmtWen(wenGain);
-        if (Math.random() < 0.30) {
+        if (Math.random() < Math.min(0.48, 0.30 + jsLv * 0.0018)) {
           var tierRoll = Math.random();
           var allowedGrades = tierRoll < 0.65 ? [7, 8, 9] : (tierRoll < 0.92 ? [5, 6] : [3, 4]);
           var isFrag = tierRoll >= 0.65 ? true : (Math.random() < 0.45);

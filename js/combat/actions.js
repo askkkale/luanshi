@@ -650,30 +650,50 @@
     sowDiscord: function (actor, target) {
       if (!actor || !target || !target.alive) return false;
       var s = LS.State.current;
+      // v2.2.0 职场进谗：若目标在铺面挂职，优先向其本铺东家或大掌柜挑拨进谗（促成考评扣分与晦日开革）
+      var bossCands = [];
+      if (target.jobSlotId && LS.Industry && LS.Industry.getIndustryById) {
+        var tInd = LS.Industry.getIndustryById(target.jobSlotId);
+        if (tInd) {
+          [tInd.ownerId, tInd.managerId].forEach(function (bid) {
+            if (!bid || bid === actor.id || bid === target.id) return;
+            var bObj = LS.State.findActor(bid);
+            if (bObj && bObj.alive && !bObj.prison) bossCands.push(bObj);
+          });
+        }
+      }
       var candidates = s.npcs.filter(function (o) {
         return o.alive && o.id !== target.id && o.id !== actor.id && !LS.State.isChild(o) &&
           ((o.x === target.x && o.y === target.y && o.z === target.z) || (target.factionId && o.factionId === target.factionId && o.rankLv >= 3));
       });
-      if (!candidates.length) {
+      if (!bossCands.length && !candidates.length) {
         if (actor.isPlayer) LS.State.addLog("normal", "四下并无合适的第三人可供挑拨是非。");
         return false;
       }
-      var victim = LS.State.pick(candidates);
-      var pairBond = Math.max(0, LS.State.getRel(target, victim.id, victim.name).favor || 0);
+      var useBoss = bossCands.length > 0 && (actor.isPlayer || actor.jobSlotId === target.jobSlotId || Math.random() < 0.72);
+      var victim = useBoss ? LS.State.pick(bossCands) : LS.State.pick(candidates);
+      var isShopSlander = useBoss;
+      var pairBond = Math.max(0, LS.State.getRel(victim, target.id, target.name).favor || 0);
       var val = Math.round(actor.skills.koucai.lv * 0.72 + actor.attrs.int * 0.42);
-      var diff = Math.round(target.attrs.wil * 0.65 + target.attrs.int * 0.35 + 22 + pairBond * 0.35);
-      var chk = LS.Events.rollCheck(actor, val, diff, "巧言离间");
+      var diff = Math.round(victim.attrs.wil * 0.65 + victim.attrs.int * 0.35 + 22 + pairBond * 0.35);
+      var chk = LS.Events.rollCheck(actor, val, diff, isShopSlander ? "掌柜前搬弄进谗" : "巧言离间");
       actor.stamina = Math.max(0, actor.stamina - 10);
       LS.State.gainSkill(actor, "koucai", 2);
 
       if (chk.ok) {
-        var hatA = LS.State.randInt(16, 24);
-        var hatB = LS.State.randInt(10, 16);
-        LS.State.adjustRel(target, victim, { hatred: hatA, favor: -18 });
-        LS.State.adjustRel(victim, target, { hatred: hatB, favor: -12 });
-        LS.State.recordLife(actor, "巧施反间计令【" + target.name + "】与【" + victim.name + "】生出嫌隙", { kindness: -2, social: 1 }, false);
+        var hatOnBoss = isShopSlander ? LS.State.randInt(18, 28) : LS.State.randInt(10, 16);
+        var hatOnTarget = LS.State.randInt(14, 22);
+        LS.State.adjustRel(victim, target, { hatred: hatOnBoss, favor: isShopSlander ? -24 : -14 }, null, isShopSlander ? { note: "听信流言疑其怠工舞弊" } : undefined);
+        LS.State.adjustRel(target, victim, { hatred: hatOnTarget, favor: -16 });
+        LS.State.recordLife(actor, (isShopSlander ? "向掌事【" + victim.name + "】进谗排挤同侪【" + target.name + "】" : "巧施反间计令【" + target.name + "】与【" + victim.name + "】生出嫌隙"), { kindness: -2, social: 1 }, false);
         if (actor.isPlayer || target.isPlayer || victim.isPlayer) {
-          LS.State.addLog("important", "【挑拨离间】【" + actor.name + "】旁敲侧击添油加醋，令【" + target.name + "】对【" + victim.name + "】生出猜忌嫌隙！", chk.tag);
+          LS.State.addLog(
+            "important",
+            isShopSlander
+              ? ("【职场进谗】【" + actor.name + "】在掌事【" + victim.name + "】面前添油加醋暗参一本，令其对【" + target.name + "】大生嫌恶（月底考评危殆）！")
+              : ("【挑拨离间】【" + actor.name + "】旁敲侧击添油加醋，令【" + target.name + "】与【" + victim.name + "】生出猜忌嫌隙！"),
+            chk.tag
+          );
         }
         var tvHat = LS.State.getRel(target, victim.id, victim.name).hatred || 0;
         if (victim.x === target.x && victim.y === target.y && victim.z === target.z && tvHat >= 40 && Math.random() < 0.22) {
