@@ -6,8 +6,9 @@
   // ===========================================================================
   LS.Dev = {
     help: function () {
+      var verStr = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.2.1_2";
       var msg = [
-        "=== 《乱世》EA v2.2.1 洛州界开发者控制台命令 (window.dev) ===",
+        "=== 《乱世》" + verStr + " 洛州界开发者控制台命令 (window.dev) ===",
         "dev.audit()                      -> ★ 一键打印五维生态、长线指标与 18项硬伤零容忍体检报表",
         "dev.destiny('破落书生', '男')    -> 重新抽取并落定指定出身/性别的同权开局命帖",
         "dev.skip(360, true)              -> 后台极速推演 N 天（第2参传 true 则主角中途意外殒命时自动轮回接续长线跑档）",
@@ -229,8 +230,9 @@
       var p = s.player;
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
+      var verAudit = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.2.1_2";
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.2.1 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
+      lines.push("【乱世 " + verAudit + " 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -636,7 +638,8 @@
     }
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.2.1 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
+      var bootVer = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.2.1_2";
+      console.info("《乱世》" + bootVer + " 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

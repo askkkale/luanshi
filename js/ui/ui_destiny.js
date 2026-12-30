@@ -165,7 +165,7 @@
 
       var body =
         "<div class='destiny-toolbar'>" +
-        "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>当世 <strong class='gold'>" + ((s && s.npcs) ? s.npcs.length : 320) + " 名</strong>具名活人与 <strong class='gold'>" + ((s && s.industries) ? s.industries.length : 27) + " 处</strong>百业字号已推演就位。择一张水墨命帖，以对等社会身份与真实活人恩怨踏入河洛：</div>" +
+        "<div class='muted' style='font-size:11.5px;margin-bottom:6px'>当世 <strong class='gold'>" + ((s && s.npcs) ? s.npcs.length : 320) + " 名</strong>具名活人与 <strong class='gold'>" + ((s && s.industries) ? s.industries.length : 27) + " 处</strong>百业字号已推演就位。择一张水墨命帖，携前尘际遇与人脉因果踏入河洛：</div>" +
         "<div class='btn-grid' style='margin-bottom:6px'>" + origChips + "</div>" +
         "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px'>" +
         "<div style='display:flex;align-items:center;gap:5px;flex-wrap:wrap'>" + genderBtns +
@@ -177,7 +177,7 @@
 
       var title = (isReincarnate || gen > 1)
         ? ("《乱世命册》· 第 " + gen + " 世新血入世择命")
-        : "《乱世命册》· 第 1 世同权开局命帖三选一";
+        : "《乱世命册》· 第 1 世入世择命";
       this.openModal(title, body);
       var box = document.querySelector("#modal-overlay .modal-box");
       if (box) box.classList.add("modal-wide");

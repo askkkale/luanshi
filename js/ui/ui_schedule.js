@@ -31,6 +31,18 @@
       }
       var passiveIn = (LS.Industry && LS.Industry.getExpectedDailyPassiveWen) ? LS.Industry.getExpectedDailyPassiveWen(p) : 0;
       var netFixed = passiveIn - dailyLodCost;
+      var netFixedStr = netFixed === 0 ? "0文" : ((netFixed > 0 ? "+" : "-") + LS.State.fmtWen(Math.abs(netFixed)));
+      var totalWallet = LS.State.getTotalWen(p);
+      var runwayHtml = "";
+      if (atMess) {
+        runwayHtml = "<span class='green'>山门公厨管饱 · 宿食无忧</span>";
+      } else if (netFixed >= 0) {
+        runwayHtml = "<span class='green'>进项足以抵支 · 衣食无虞</span>";
+      } else {
+        var coverDays = Math.floor(totalWallet / Math.max(1, -netFixed));
+        var covCls = coverDays <= 3 ? "red" : (coverDays <= 10 ? "gold" : "green");
+        runwayHtml = "现存钱钞约可支应 <strong class='" + covCls + "'>" + coverDays + " 日</strong> 食宿";
+      }
 
       var dutyPct = Math.min(100, Math.round((pv.duty.plannedCost / Math.max(1, pv.maxE)) * 100));
       var taskE = Math.max(0, pv.usedE - pv.duty.plannedCost);
@@ -54,15 +66,13 @@
         "<button class='btn btn-sm' onclick='LS.UI.schedClearAll()'>全留白自由闯荡</button>" +
         "</div></div>" +
         "<div class='sched-energy-bar'>" +
-        (dutyPct > 0 ? ("<div class='seb-seg duty' style='width:" + dutyPct + "%' title='身份必办 " + pv.duty.plannedCost + "精力'>当值 " + pv.duty.plannedCost + "</div>") : "") +
+        (dutyPct > 0 ? ("<div class='seb-seg duty' style='width:" + dutyPct + "%' title='当差本分 " + pv.duty.plannedCost + "精力'>当值 " + pv.duty.plannedCost + "</div>") : "") +
         (taskPct > 0 ? ("<div class='seb-seg plan' style='width:" + taskPct + "%' title='自选功课 " + taskE + "精力'>功课 " + taskE + "</div>") : "") +
         (freePct > 0 ? ("<div class='seb-seg free' style='width:" + freePct + "%' title='闲暇留白 " + pv.freeE + "精力'>留白 " + pv.freeE + "</div>") : "") +
         "</div>" +
         "<div class='kv-grid' style='margin-top:7px;font-size:11.5px'>" +
-        "<div>明面正课执行占比：<strong class='green'>约 " + Math.round(pv.sPlan * 100) + "%</strong></div>" +
-        "<div>街巷余暇自走占比：<strong class='blue'>约 " + Math.round(pv.sAuto * 100) + "%</strong> <span class='muted'>(随心义诊/交游/偶发小事/调息)</span></div>" +
-        "<div>固定日收支预估：<strong class='" + (netFixed >= 0 ? "green" : "gold") + "'>" + (netFixed >= 0 ? "+" : "") + LS.State.fmtWen(netFixed) + "/日</strong> <span class='muted'>(坐班恒产+" + passiveIn + "文 / 食宿-" + dailyLodCost + "文)</span></div>" +
-        "<div>行囊保护规则：<span class='gold'>🔒已锁珍藏常态绝不售卖</span> <span class='muted'>(唯临濒死绝境按心性取舍求生)</span></div>" +
+        "<div>日常固定收支：<strong class='" + (netFixed >= 0 ? "green" : "gold") + "'>" + netFixedStr + "/日</strong> <span class='muted'>(坐班恒产+" + LS.State.fmtWen(passiveIn) + " / 食宿-" + LS.State.fmtWen(dailyLodCost) + ")</span></div>" +
+        "<div>盘缠食宿余裕：" + runwayHtml + "</div>" +
         "</div>";
 
       // 2. 当前排程队列与专修方向卡
@@ -75,7 +85,7 @@
 
       var dutyRowHtml =
         "<div class='sched-row mandatory'>" +
-        "<div><span class='tag tag-gold'>身份占槽</span> <strong>" + esc(pv.duty.title) + "</strong>" + sectChkHtml + "</div>" +
+        "<div><span class='tag tag-gold'>当差本分</span> <strong>" + esc(pv.duty.title) + "</strong>" + sectChkHtml + "</div>" +
         "<span class='gold'>耗 " + pv.duty.plannedCost + " 精力</span></div>";
 
       var fittedMap = {};
@@ -104,7 +114,7 @@
           "<button class='btn btn-sm' " + (idx === sc.tasks.length - 1 ? "disabled" : "") + " onclick='LS.UI.schedMoveTask(" + idx + ",1)'>↓</button>" +
           "<button class='btn btn-sm btn-danger' onclick='LS.UI.schedRemTask(" + idx + ")'>×</button>" +
           "</div></div>";
-      }).join("") : "<div class='muted' style='padding:8px 4px;font-size:12px'>当前未排任何自选功课，剩余精力将全部化为街巷自走闯荡与静养调息。</div>";
+      }).join("") : "<div class='muted' style='padding:8px 4px;font-size:12px'>当前未排任何自选功课，闲余精力皆随性游历街巷、静养调息。</div>";
 
       // 武学与 18 项百工科目快捷选择器
       var craftItems = [];
@@ -163,7 +173,7 @@
         id: "mc_sched_overview",
         span: 12,
         badge: "每日精力",
-        title: "每日动态精力预算 · 明面功课与街巷呼吸占比",
+        title: "起居精力总览与日常收支",
         noFold: true,
         body: overviewBody
       }) +
@@ -171,7 +181,7 @@
         id: "mc_sched_queue",
         span: 6,
         badge: "今日课表",
-        title: "在职占槽与每日排程顺序 (" + (sc.tasks ? sc.tasks.length : 0) + "/5项)",
+        title: "当值本分与每日功课顺序 (" + (sc.tasks ? sc.tasks.length : 0) + "/5项)",
         noFold: true,
         body: queueCardBody
       }) +

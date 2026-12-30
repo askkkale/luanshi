@@ -148,7 +148,7 @@
 
       return "<div class='card' style='margin-bottom:6px'>" +
         "<div class='card-title'><span>(" + p.x + ", " + p.y + ", " + p.z + ") " + esc(LS.World.getZoneTitle(p.x, p.y, p.z)) + "</span>" +
-        "<div style='display:flex;gap:4px;align-items:center'>" +
+        "<div style='display:flex;gap:4px;align-items:center;flex-shrink:0;white-space:nowrap'>" +
         "<button class='btn btn-sm' onclick='LS.UI.promptAddMapNote()'>+ 记手札</button>" +
         "<span class='tag'>" + zLabel + " · 险" + effDanger + "</span></div></div>" +
         (p.autoDest ? ("<div class='gold' style='font-size:11.5px;margin-bottom:4px'>路引行旅中：正赶往 " + (p.autoDest.label ? ("【" + esc(p.autoDest.label) + "】") : "") + "(" + p.autoDest.x + "," + p.autoDest.y + "," + p.autoDest.z + ") <button class='btn btn-sm btn-danger' onclick='LS.UI.setAutoDest(null)'>停步</button></div>") : "") +
@@ -608,8 +608,8 @@
 
       if (mod === "schedule") {
         head.innerHTML =
-          "<div class='ch-left'><span class='mod-cat-tag'>日程挂机</span><strong class='taiwu-serif'>每日精力配额 · 明面正课与街巷余暇自走</strong></div>" +
-          "<div class='ch-right'><span class='muted' style='font-size:11.5px'>排满仍保有街巷呼吸感；留白越多偶发善举/闲趣/小事与调息越多</span></div>";
+          "<div class='ch-left'><span class='mod-cat-tag'>日常作息</span><strong class='taiwu-serif'>每日精力起居与功课编排</strong></div>" +
+          "<div class='ch-right'><span class='muted' style='font-size:11.5px'>起居与伤饥决定当日精力；闲暇留白越多，市井偶遇与静养调息越从容</span></div>";
         this.setHtmlKeepScroll("canvas-body", this.buildScheduleModuleHtml ? this.buildScheduleModuleHtml(s, p) : "");
         return;
       }
@@ -617,7 +617,7 @@
       if (mod === "martial") {
         head.innerHTML =
           "<div class='ch-left'><span class='mod-cat-tag'>自身模块</span><strong class='taiwu-serif'>六阶破境武道 · 九品兵甲与秘籍行囊</strong></div>" +
-          "<div class='ch-right'><span class='muted' style='font-size:11.5px'>满槽待破阶溢出经验按 20% 转化为冲关加成</span></div>";
+          "<div class='ch-right'><span class='muted' style='font-size:11.5px'>技艺修满关口后，苦修余功仍可沉淀为破境底蕴</span></div>";
         var focusCard = this.renderModCard({
           id: "mc_martial_focus",
           span: 12,
@@ -646,8 +646,8 @@
 
       if (mod === "board") {
         head.innerHTML =
-          "<div class='ch-left'><span class='mod-cat-tag'>世局模块</span><strong class='taiwu-serif'>洛州风云榜（半透明黑盒公榜）</strong></div>" +
-          "<div class='ch-right'><span class='muted' style='font-size:11.5px'>仅载坊间公认声名与重器归属，绝不透视后台私账与地底迷雾</span></div>";
+          "<div class='ch-left'><span class='mod-cat-tag'>世局模块</span><strong class='taiwu-serif'>洛州风云榜 · 坊间公论</strong></div>" +
+          "<div class='ch-right'><span class='muted' style='font-size:11.5px'>录河洛公认名器、巨室与名宿海捕，隐秘私财与地底行藏不入公榜</span></div>";
         this.setHtmlKeepScroll("canvas-body", this.buildLeaderboardsModuleHtml(s, p));
         return;
       }

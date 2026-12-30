@@ -59,7 +59,7 @@
           ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doBailSelf()'>纳银保释 (" + LS.State.fmtWen(bailFee) + ")</button>")
           : (isCorrupt ? "<button class='btn btn-sm btn-gold' onclick='LS.UI.doBribeDeathRow()'>散财22两买通贪官改判</button>" : "<span class='tag tag-red'>清官主政不准赎死罪</span>")) +
         "</div></div>" +
-        "<div class='card' style='border-color:var(--gold)'><div class='card-title'><span>三层立体【越狱小副本】（水牢直通 Z=-1 暗渠鬼市）</span><span>体力 " + p.stamina + "/100</span></div><div class='btn-grid'>" + breakBtns + "</div></div>" +
+        "<div class='card' style='border-color:var(--gold)'><div class='card-title'><span>州狱重牢 · 暗谋破狱（水牢直通城下暗渠）</span><span>体力 " + p.stamina + "/100</span></div><div class='btn-grid'>" + breakBtns + "</div></div>" +
         "<div class='card'><div class='card-title'><span>同监囚徒 (" + inmates.length + "人)</span></div>" + inmateHtml + "</div>";
     },
 
@@ -263,7 +263,7 @@
           var pr = Math.round(im.price * (dis ? 1.5 : 1));
           return "<button class='btn btn-sm' title='" + esc(im.desc) + "' onclick='LS.UI.buyShopItem(\"" + id + "\")'>" + esc(im.name) + " (" + LS.State.fmtWen(pr) + ")</button>";
         }).join("");
-        return "<div class='card'><div class='card-title'><span>官道驿站茶寮 · 歇脚补给</span><span class='tag'>极简驿站</span></div>" +
+        return "<div class='card'><div class='card-title'><span>官道驿站茶寮 · 歇脚补给</span><span class='tag'>官道急递</span></div>" +
           "<div class='btn-grid' style='margin-bottom:6px;border-bottom:1px dashed var(--border);padding-bottom:6px'>" +
           "<button class='btn btn-sm btn-gold' onclick='LS.UI.doTeahouseMingle()'>茶寮歇脚结交听风 (酒/80文)</button>" +
           "<button class='btn btn-sm' onclick='LS.UI.intel(\"enemy\")'>向驿卒打听仇家行踪 (1两500文)</button>" +

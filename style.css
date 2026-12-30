@@ -117,6 +117,12 @@ button, input, textarea, select {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
+}
+.card-title > .tag,
+.card-title > .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .kv-grid {
   display: grid;
@@ -145,6 +151,7 @@ button, input, textarea, select {
   border: 1px solid var(--border);
   background: #101319;
   margin: 2px 3px 2px 0;
+  white-space: nowrap;
 }
 .tag-gold { border-color: #69542b; color: var(--gold); }
 .tag-red { border-color: #6b2a2a; color: var(--red); }

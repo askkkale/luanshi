@@ -1042,7 +1042,8 @@ body.char-collapsed #col-char {
   .topbar .brand { gap: 3px !important; flex-shrink: 0 !important; }
   .topbar .brand-seal { width: 22px !important; height: 22px !important; font-size: 12.5px !important; }
   .topbar .brand-title { font-size: 15px !important; letter-spacing: 1px !important; }
-  .topbar .brand-ver, .topbar .brand-sub { display: none !important; }
+  .topbar .brand-ver { display: inline-block !important; }
+  .topbar .brand-sub { display: none !important; }
 
   .topbar #world-banner {
     display: block !important;

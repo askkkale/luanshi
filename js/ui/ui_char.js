@@ -185,12 +185,12 @@
       var canUnequipW = p.alive && !p.prison && p.weaponId && p.weaponId !== "w_dagger";
       var canUnequipA = p.alive && !p.prison && p.armorId && p.armorId !== "a_cloth";
       var equipCard =
-        "<div class='card'><div class='card-title'><span>随身兵甲（九品制·新装入囊不顶旧器）</span><span class='muted'>耐久 " + (p.weaponDur !== undefined ? p.weaponDur : 100) + "% / " + (p.armorDur !== undefined ? p.armorDur : 100) + "%</span></div>" +
+        "<div class='card'><div class='card-title'><span>随身兵甲</span><span class='muted'>耐久 " + (p.weaponDur !== undefined ? p.weaponDur : 100) + "% / " + (p.armorDur !== undefined ? p.armorDur : 100) + "%</span></div>" +
         "<div style='display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:12px;margin-bottom:4px'><div>兵刃：<span class='gold'>【" + wGradeStr + "】" + esc(p.weaponName || "徒手") + " (+" + (p.weaponBonus || 0) + "/上限+" + wForgeMax + ")</span>" +
         (p.weaponLegacyTag ? (" <span class='tag tag-purple'>" + esc(p.weaponLegacyTag) + "</span>") : "") +
         (wMeta ? (" <span class='muted'>[" + esc(wCompatStr) + "·" + (wMeta.style === "blunt" ? "重钝伤内" : "锋锐伤外") + "]</span>") : "") +
         (bestNowSk.matchRatio < 1 ? (" <span class='red' style='font-size:11px'>(主招有效锋芒+" + bestNowSk.effWeapon + ")</span>") : "") + "</div>" +
-        (canUnequipW ? ("<div style='display:flex;gap:3px;flex-shrink:0'><button class='btn btn-sm " + (wLocked ? "btn-gold" : "") + "' title='加锁后禁止误卖/寄拍，挂机绝境除外' onclick='LS.UI.toggleBagLock(\"equipped:weapon\",\"\")'>" + (wLocked ? "🔒已锁" : "🔓锁") + "</button><button class='btn btn-sm' onclick='LS.UI.doUnequipGear(false)'>卸下</button></div>") : "") +
+        (canUnequipW ? ("<div style='display:flex;gap:3px;flex-shrink:0'><button class='btn btn-sm " + (wLocked ? "btn-gold" : "") + "' title='上锁妥藏，防日常误卖或寄拍' onclick='LS.UI.toggleBagLock(\"equipped:weapon\",\"\")'>" + (wLocked ? "🔒已锁" : "🔓锁") + "</button><button class='btn btn-sm' onclick='LS.UI.doUnequipGear(false)'>卸下</button></div>") : "") +
         "</div>" +
         "<div style='display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:12px'><div>护甲：<span class='blue'>【" + aGradeStr + "】" + esc(p.armorName || (aMeta ? aMeta.name : "粗布短打")) + " (+" + (p.armorBonus || 0) + "/上限+" + aForgeMax + ")</span>" +
         (aMeta && aMeta.agiPen ? (" <span class='muted'>[身法-" + aMeta.agiPen + "]</span>") : "") + "</div>" +
@@ -221,7 +221,7 @@
       var bagListHtml = bagKeys.map(function (k) {
         var im = LS.Data.getItemMeta(k);
         var isLocked = !!(LS.Inventory && LS.Inventory.isItemLocked(p, "item:" + k));
-        var btns = "<button class='btn btn-sm " + (isLocked ? "btn-gold" : "") + "' title='上锁后防误卖与挂机变卖（仅濒死绝境触发求生取舍）' onclick='LS.UI.toggleBagLock(\"item:" + k + "\",\"\")'>" + (isLocked ? "🔒已锁" : "🔓锁") + "</button> ";
+        var btns = "<button class='btn btn-sm " + (isLocked ? "btn-gold" : "") + "' title='上锁妥藏，防日常误卖' onclick='LS.UI.toggleBagLock(\"item:" + k + "\",\"\")'>" + (isLocked ? "🔒已锁" : "🔓锁") + "</button> ";
         if (im.type === "med" && p.alive) {
           btns += "<button class='btn btn-sm' onclick='LS.UI.useMed(\"" + k + "\")'>服用</button> ";
         }
@@ -274,7 +274,7 @@
 
       return equipCard +
         "<div class='card'><div class='card-title'><span>随身行囊 · 兵甲细软 (" + (gearArr.length + bagKeys.length) + ")</span><button class='btn btn-sm' onclick='LS.UI.doOrganizeBag()'>一键整理</button></div>" + combinedBagHtml + "</div>" +
-        "<div class='card'><div class='card-title'><span>商货车担 (" + cargoUsed + "/" + cargoMax + "担 · 筋骨运力)</span><span class='muted'>" + esc(cartMeta.name) + "</span></div>" + cargoHtml + "</div>" +
+        "<div class='card'><div class='card-title'><span>商货车担 (" + cargoUsed + "/" + cargoMax + "担)</span><span class='muted'>" + esc(cartMeta.name) + "</span></div>" + cargoHtml + "</div>" +
         "<div class='card'><div class='card-title'><span>已习功法秘籍 (" + bookIds.length + ")</span></div><div>" + manualHtml + "</div></div>";
     },
 

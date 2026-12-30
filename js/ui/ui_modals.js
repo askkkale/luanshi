@@ -32,7 +32,7 @@
 
       var smithHeader =
         "<div class='card' style='border-color:var(--gold)'>" +
-        "<div class='card-title'><span>三路炉火精锻台（九品制·底胚胎骨封顶）</span>" +
+        "<div class='card-title'><span>炉火精锻台</span>" +
         "<span class='tag tag-gold'>当地匠艺 " + ctx.masterDuanzao + " 级 ｜ 自身锻造 " + ctx.selfDuanzao + " 级</span></div>" +
         "<div class='muted' style='font-size:11.5px;margin-bottom:5px'>可用钱钞：<span class='gold'>" + LS.State.fmtWen(LS.State.getTotalWen(p)) + "</span>" +
         " ｜ 货担【生铁矿炭】：<span class='" + (ironQty > 0 ? "green" : "muted") + "'>" + ironQty + "担</span>" +
@@ -337,7 +337,7 @@
 
         html +=
           partyGearHtml +
-          "<div class='card'><div class='card-title'><span>日常交际 · 行当问询</span><span class='muted'>泛交闲谈上限~28 · 同日连刷递减</span></div><div class='btn-grid'>" +
+          "<div class='card'><div class='card-title'><span>日常交际 · 行当问询</span><span class='muted'>点头泛交难入深情 · 同日絮语渐生倦意</span></div><div class='btn-grid'>" +
           "<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"chat\")'>闲聊打听风闻</button>" +
           "<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"drink\")'>" + drinkLabel + "</button>" +
           "<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"gift\")'>奉银 1 两结欢</button>" +
