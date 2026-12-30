@@ -877,7 +877,7 @@
       });
     },
 
-    tryAutoApplyLocalStaff: function (actor) {
+    tryAutoApplyLocalStaff: function (actor, opts) {
       if (!actor || !actor.alive || LS.State.isChild(actor) || actor.prison || actor.cangue || (actor.cangueDays || 0) > 0) return false;
       if (actor.jobSlotId || (actor.estates && actor.estates.length > 0) || actor.factionId || actor.partyLeaderId) return false;
       if (actor.roleTag === "四方行商" || actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠" || actor.roleTag === "隐世术士") return false;
@@ -887,6 +887,7 @@
 
       var self = this;
       var pool = [];
+      var formalOnly = !!(opts && opts.formalOnly);
       var postTypes = ["manager", "staff", "accountant", "guard"];
 
       var allowDisplace = !actor.isPlayer && Math.random() < 0.22;
@@ -896,10 +897,12 @@
           var pt = postTypes[i];
           var chk = self.checkPostEligibility(actor, ind, pt, { skipDisplace: !allowDisplace });
           if (chk.ok) {
-            var w = self.calcPostDailyWage(ind, actor, pt) * ownerBoost * (chk.isFull ? 0.55 : 1.35);
+            var mgrBoost = (pt === "manager" && !chk.isFull) ? 1.45 : 1.0;
+            var w = self.calcPostDailyWage(ind, actor, pt) * ownerBoost * (chk.isFull ? 0.55 : 1.35) * mgrBoost;
             pool.push({ ind: ind, pt: pt, sub: 0, w: w });
           }
         }
+        if (formalOnly) return;
         var chkA = self.checkApprenticeEligibility(actor, ind);
         if (chkA.ok) {
           var tMeta = LS.Data.getIndustryTypeMeta(ind.type);

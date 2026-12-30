@@ -6,7 +6,7 @@
   // ===========================================================================
   LS.Dev = {
     help: function () {
-      var verStr = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.2.1_2";
+      var verStr = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.2.1_3";
       var msg = [
         "=== 《乱世》" + verStr + " 洛州界开发者控制台命令 (window.dev) ===",
         "dev.audit()                      -> ★ 一键打印五维生态、长线指标与 18项硬伤零容忍体检报表",
@@ -230,7 +230,7 @@
       var p = s.player;
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
-      var verAudit = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.2.1_2";
+      var verAudit = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.2.1_3";
       lines.push("==================================================================");
       lines.push("【乱世 " + verAudit + " 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
@@ -638,7 +638,7 @@
     }
     LS.UI.init();
     if (window.console && console.info) {
-      var bootVer = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.2.1_2";
+      var bootVer = (LS.Data && LS.Data.VERSION) ? LS.Data.VERSION : "EA v2.2.1_3";
       console.info("《乱世》" + bootVer + " 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });

@@ -90,8 +90,9 @@
         if (Math.random() < 0.36) {
           intent = Math.random() < 0.55 ? "martial" : "social";
         }
-      } else if (!actor.isPlayer && actor.jobSlotId && t.hasMarket && actor.z === 0 && LS.State.getLiteracyPct(actor) < 26 &&
-                 LS.State.getTotalWen(actor) >= 650 && Math.random() < 0.24) {
+      } else if (!actor.isPlayer && actor.jobSlotId && t.hasMarket && actor.z === 0 &&
+                 LS.State.getLiteracyPct(actor) < (actor.jobRoleType === "laborer" ? 24 : 30) &&
+                 LS.State.getTotalWen(actor) >= 650 && Math.random() < 0.26) {
         this.studyLiteracy(actor, mult);
       } else if (!actor.isPlayer && actor.skills && actor.skills.duanzao && actor.skills.duanzao.lv >= 96 &&
                  ((t.hasMarket && actor.z === 0) || (actor.x === -4 && actor.y === 4 && actor.z === 0))) {
@@ -135,7 +136,12 @@
             if (actor.isPlayer && (actor.jobAbsentDays || 0) >= 1 && Math.random() < 0.35) {
               LS.State.addLog("normal", "【返城复工】外头风声稍定，你动身赶回 " + myIndSlot.cityName + "【" + myIndSlot.name + "】继续坐班当值。");
             }
-            LS.World.moveToward(actor, myIndSlot.x, myIndSlot.y, 0);
+            var retSteps = actor.isPlayer ? 1 : Math.min(mult, 3);
+            for (var rsi = 0; rsi < retSteps; rsi++) {
+              if (actor.x === myIndSlot.x && actor.y === myIndSlot.y && actor.z === 0) break;
+              if ((actor.stamina || 0) < 12) break;
+              if (!LS.World.moveToward(actor, myIndSlot.x, myIndSlot.y, 0)) break;
+            }
             return;
           }
         }
@@ -603,11 +609,11 @@
             LS.State.adjustRel(partner, actor, { favor: favGain }, null, { casual: true, note: "茶肆纵论天下风闻" });
             LS.State.adjustRel(actor, partner, { favor: Math.max(4, favGain - 2) }, null, { casual: true, note: "茶肆纵论天下风闻" });
             if (actor.isPlayer) {
-              LS.State.addLog("normal", style + "你与【" + partner.name + "】（" + partner.stance + "·" + partner.rank + "）茶肆纵论天下，相谈甚欢（好感提升）。", chkS.tag);
+              LS.State.addLog("social", style + "你与【" + partner.name + "】（" + partner.stance + "·" + partner.rank + "）茶肆纵论天下，相谈甚欢（好感提升）。", chkS.tag);
             }
           } else {
             if (actor.isPlayer) {
-              LS.State.addLog("normal", style + "你上前与【" + partner.name + "】攀谈，奈何话不投机，对方冷淡拱手别过。", chkS.tag);
+              LS.State.addLog("social", style + "你上前与【" + partner.name + "】攀谈，奈何话不投机，对方冷淡拱手别过。", chkS.tag);
             }
           }
         } else {
@@ -628,6 +634,12 @@
           var indepRole = !actor.isPlayer && (!!actor.outsideSect || actor.roleTag === "坐堂名医" || actor.roleTag === "铸兵名匠" || actor.roleTag === "隐世术士");
           if (indepRole && Math.random() < 0.94) {
             actor.intent = actor.outsideSect ? "wander" : "wealth";
+            return;
+          }
+          var seniorShopRole = !actor.isPlayer && ((Array.isArray(actor.estates) && actor.estates.length > 0) || actor.jobRoleType === "manager");
+          var formalShopRole = !actor.isPlayer && !!actor.jobSlotId && (actor.jobRoleType === "accountant" || actor.jobRoleType === "staff");
+          if ((seniorShopRole && Math.random() < 0.90) || (formalShopRole && Math.random() < 0.72)) {
+            actor.intent = Math.random() < 0.65 ? "wealth" : "martial";
             return;
           }
           var canJoinFac = function (f) {

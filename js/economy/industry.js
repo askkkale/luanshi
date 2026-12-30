@@ -747,6 +747,10 @@
                   : tMeta.staffSkill));
             if (Math.random() < 0.32) {
               LS.State.gainSkill(emp, pracSk, 0.85);
+              if (!emp.isPlayer && (postType === "staff" || postType === "accountant") && Math.random() < 0.42) {
+                var subPrac = (emp.skills && emp.skills.koucai && emp.skills.koucai.lv < 30) ? "koucai" : "shangjia";
+                LS.State.gainSkill(emp, subPrac, 0.55);
+              }
               if (!emp.isPlayer && LS.State.isAtBreakGate(emp, pracSk) && (!emp.breakCd || (emp.breakCd[pracSk] || 0) <= s.tick)) {
                 LS.State.trySkillBreakthrough(emp, pracSk, "craft_masterwork", { silentFail: true });
               }

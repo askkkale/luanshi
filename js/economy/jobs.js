@@ -162,7 +162,9 @@
         if (!forcedPrefix && (rawJobId === "auto_merchant" || rawJobId === "merchant_run" || actor.roleTag === "四方行商") && actor.stamina >= 10) {
           if (this.Commerce.runAutoMerchantStep(actor)) return;
         }
-        var fallbackId = this.pickBestAutoJob(actor, avail, !!forcedPrefix);
+        var disallowAutoCaravan = !!forcedPrefix ||
+          (!!actor.jobSlotId && actor.roleTag !== "四方行商" && (!actor.isPlayer || rawJobId === "auto") && LS.State.getCargoUsed(actor) === 0);
+        var fallbackId = this.pickBestAutoJob(actor, avail, disallowAutoCaravan);
         if (actor.isPlayer && !forcedPrefix && chosenId !== "auto" && chosenId !== fallbackId) {
           var oldMeta = LS.Data.getJobMeta(chosenId);
           var newMeta = LS.Data.getJobMeta(fallbackId);

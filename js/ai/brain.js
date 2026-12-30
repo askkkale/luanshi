@@ -32,8 +32,12 @@
         var isPoor = npcTotalW < 1200;
         var isAffluentWarrior = !isCraft && ((Array.isArray(npc.estates) && npc.estates.length > 0) || npcTotalW >= 25000);
         var hasIndepIdentity = !npc.factionId && (!!npc.outsideSect || npc.roleTag === "坐堂名医" || npc.roleTag === "铸兵名匠" || npc.roleTag === "隐世术士");
-        var powerJoinDamp = hasIndepIdentity ? (isPoor ? 0.12 : 0.025) : 1.0;
-        var staffWanderDamp = npc.jobSlotId ? 0.20 : 1.0;
+        var isShopSenior = !npc.factionId && ((Array.isArray(npc.estates) && npc.estates.length > 0) || npc.jobRoleType === "manager");
+        var isShopFormal = !npc.factionId && !!npc.jobSlotId && (npc.jobRoleType === "accountant" || npc.jobRoleType === "staff" || npc.jobRoleType === "guard");
+        var powerJoinDamp = hasIndepIdentity
+          ? (isPoor ? 0.12 : 0.025)
+          : (isShopSenior ? (isPoor ? 0.18 : 0.04) : (isShopFormal ? (isPoor ? 0.42 : 0.15) : 1.0));
+        var staffWanderDamp = npc.jobSlotId ? ((npc.jobRoleType === "manager" || npc.jobRoleType === "accountant") ? 0.08 : 0.20) : 1.0;
 
         var pool = [
           { id: "martial", w: 22 * prof.orderBias * (0.75 + 0.30 * prof.loneBias) * (pwr < 75 ? 1.45 : (isAffluentWarrior ? 1.35 : 0.88)) * (npc.factionId ? 1.2 : 1.0) * inertiaM("martial") },
@@ -837,10 +841,11 @@
       }
 
       if ((!actor.isPlayer || actor.intent !== "wealth" || actor.jobId === "auto") && !actor.factionId && !actor.jobSlotId &&
-          !(actor.estates && actor.estates.length) && !isCaravan && totalW < 6500 && LS.Industry && LS.Industry.tryAutoApplyLocalStaff) {
+          !(actor.estates && actor.estates.length) && !isCaravan && totalW < 45000 && LS.Industry && LS.Industry.tryAutoApplyLocalStaff) {
         var sProfU = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { orderBias: 1 };
-        if (Math.random() < LS.State.clamp(0.28 * sProfU.orderBias, 0.08, 0.55)) {
-          if (LS.Industry.tryAutoApplyLocalStaff(actor)) return;
+        var formalOnlyU = totalW >= 6500;
+        if (Math.random() < LS.State.clamp((formalOnlyU ? 0.34 : 0.28) * sProfU.orderBias, 0.08, 0.58)) {
+          if (LS.Industry.tryAutoApplyLocalStaff(actor, { formalOnly: formalOnlyU })) return;
         }
       }
 

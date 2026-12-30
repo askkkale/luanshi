@@ -767,12 +767,12 @@
           var peer = actor.isPlayer ? target : actor;
           var rNow = LS.State.getRel(peer, actor.isPlayer ? actor.id : target.id);
           var capHint = (rNow.favor || 0) >= 28 ? "（茶肆泛交已达点头熟人上限）" : "（好感提升）";
-          LS.State.addLog("normal", "【茶肆相交】你与【" + peer.name + "】（" + peer.stance + "·" + peer.rank + "）把酒纵谈江湖风闻，相谈甚欢" + capHint + "。", chk.tag);
+          LS.State.addLog("social", "【茶肆相交】你与【" + peer.name + "】（" + peer.stance + "·" + peer.rank + "）把酒纵谈江湖风闻，相谈甚欢" + capHint + "。", chk.tag);
         }
         return true;
       }
       if (actor.isPlayer) {
-        LS.State.addLog("normal", "你上前与【" + target.name + "】搭话闲谈，奈何投缘未深，只淡淡拱手别过。", chk.tag);
+        LS.State.addLog("social", "你上前与【" + target.name + "】搭话闲谈，奈何投缘未深，只淡淡拱手别过。", chk.tag);
       }
       return false;
     },

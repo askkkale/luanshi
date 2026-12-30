@@ -627,7 +627,7 @@
       }
       parsed.destinyConfirmed = parsed.destinyConfirmed !== undefined ? !!parsed.destinyConfirmed : true;
       this.current = prevCurrent;
-      parsed.version = "ea_v2_2_0";
+      parsed.version = "ea_v2_2_1";
     },
 
     // v2.1.4 无损脱水序列化（支持双名字 sn、关系积淀 l/m/k/c、玩家坐标手札 mapNotes 与探知 intelLocs）
