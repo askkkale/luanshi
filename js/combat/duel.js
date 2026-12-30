@@ -31,7 +31,6 @@
 
     // v2.1.5 实战选招与面板战力彻底合一：按「内功托底后有效武学等级 × 1.05 + 匹配兵刃有效锋芒」择优出招
     getBestCombatSkill: function (actor) {
-      var self = this;
       var bestId = "quanzhang";
       var bestLv = 0;
       var bestEffLv = 0;
@@ -39,20 +38,33 @@
       var bestEffW = 0;
       var bestRatio = 0;
 
-      LS.Data.COMBAT_SKILLS.forEach(function (id) {
-        var lv = (actor && actor.skills && actor.skills[id]) ? actor.skills[id].lv : 0;
-        var effLv = self.getQiSupportedSkillLv(actor, lv);
-        var wEff = self.getWeaponEffectForSkill(actor, id);
-        var score = effLv * 1.05 + wEff.effWeapon;
+      var sks = actor && actor.skills;
+      var ngLv = (sks && sks.neigong) ? (sks.neigong.lv || 0) : 0;
+      var qiSupport = ngLv * 1.45 + 28;
+      var D = LS.Data;
+      var wMeta = actor ? D.getWeaponMeta(actor.weaponId) : null;
+      var wBase = wMeta ? Math.max(actor.weaponBonus || 0, wMeta.power || 0) : 0;
+      var wDurRatio = (actor && actor.weaponDur !== undefined && actor.weaponDur <= 15) ? 0.5 : 1.0;
+      var hasMatchFn = !!D.getWeaponSkillMatchRatio;
+      var cList = D.COMBAT_SKILLS;
+
+      for (var i = 0; i < cList.length; i++) {
+        var id = cList[i];
+        var lv = (sks && sks[id]) ? sks[id].lv : 0;
+        var rawLv = Math.max(0, Number(lv) || 0);
+        var effLv = rawLv <= qiSupport ? rawLv : Math.round(qiSupport + (rawLv - qiSupport) * 0.48);
+        var ratio = wMeta ? (hasMatchFn ? D.getWeaponSkillMatchRatio(wMeta, id) : (wMeta.skill === id ? 1.0 : 0)) : 0;
+        var effW = ratio > 0 ? Math.round(wBase * ratio * wDurRatio) : 0;
+        var score = effLv * 1.05 + effW;
         if (score > bestScore || (score === bestScore && lv > bestLv)) {
           bestScore = score;
           bestId = id;
           bestLv = lv;
           bestEffLv = effLv;
-          bestEffW = wEff.effWeapon;
-          bestRatio = wEff.ratio;
+          bestEffW = effW;
+          bestRatio = ratio > 0 ? ratio : 0;
         }
-      });
+      }
 
       return {
         id: bestId,
@@ -742,6 +754,22 @@
 
       if (hitRes.fatalPending && loser.alive) {
         LS.State.killActor(loser, hitRes.fatalCause || ("与【" + winner.name + "】死斗重创不治"), winner);
+      } else if (loser && loser.alive && winner && winner.alive && LS.State.flipScornToRespect) {
+        // v2.2.1 正面击败曾轻慢自己之人（或同格旁观轻慢者见识实力），当场清零轻慢并翻转为畏惧（前倨后恭）
+        LS.State.flipScornToRespect(loser, winner, Math.min(36, 14 + Math.round(absDiff * 0.45)));
+        if (sCur) {
+          var myWinPow = this.calcPower(winner);
+          var peersWatch = ([sCur.player].concat(sCur.npcs || []));
+          for (var pwi = 0; pwi < peersWatch.length; pwi++) {
+            var pw = peersWatch[pwi];
+            if (!pw || !pw.alive || pw.prison || pw.id === winner.id || pw.id === loser.id) continue;
+            if (pw.x === winner.x && pw.y === winner.y && pw.z === winner.z && pw.relLedger && pw.relLedger[winner.id] && (pw.relLedger[winner.id].scorn || 0) >= 18) {
+              if (myWinPow >= this.calcPower(pw) * 0.92) {
+                LS.State.flipScornToRespect(pw, winner, 16);
+              }
+            }
+          }
+        }
       }
 
       [attacker, defender].forEach(function (ac) {

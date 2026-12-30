@@ -769,6 +769,191 @@
         LS.State.addLog("world", "此处的【" + res.name + "】已被彻底采掘枯竭。");
       }
       return true;
+    },
+
+    // v2.1.4 宗师级开山立派与筑坛称帝五大硬门槛校验（自 factions.js 无损迁入，玩家与 NPC 100% 同权）
+    checkFoundingRequirements: function (actor, asEmperor) {
+      var s = LS.State.current;
+      var reasons = [];
+      var needWen = asEmperor ? 320000 : 130000;
+      if (!s || !actor || !actor.alive) return { ok: false, reasons: ["角色未在世"], needWen: needWen };
+      var curFac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
+      var isLeader = !!(curFac && curFac.leaderId === actor.id);
+      var pwr = LS.Combat ? LS.Combat.calcPower(actor) : 0;
+      var totalW = LS.State.getTotalWen(actor);
+
+      if (asEmperor) {
+        if (!isLeader) reasons.push("须先执掌一方势力魁首");
+        if (pwr < 210) reasons.push("个人战力≥210(当前" + pwr + ")");
+        var tyLv = (actor.skills && actor.skills.tongyu) ? actor.skills.tongyu.lv : 0;
+        if (tyLv < 70) reasons.push("统御≥70(当前" + tyLv + ")");
+        if (!curFac || curFac.power < 450) reasons.push("麾下兵威≥450");
+        if (!curFac || (curFac.prestige || 0) < 260) reasons.push("势力威望≥260");
+        if (totalW < needWen) reasons.push("国库资粮≥320两");
+        return { ok: reasons.length === 0, reasons: reasons, needWen: needWen };
+      }
+
+      if (actor.factionId && !isLeader) reasons.push("须为无派自由之身");
+      if (!isLeader) {
+        if (actor.z < 0) reasons.push("须在地表或山巅(Z≥0)选址");
+        var cellOccupied = (s.factions || []).some(function (f) { return f.x === actor.x && f.y === actor.y; });
+        if (cellOccupied) reasons.push("此坐标已有现存势力驻地");
+        var customCnt = (s.factions || []).filter(function (f) { return /^player_fac_|^custom_fac_/.test(f.id); }).length;
+        if (customCnt >= 2 || (s.factions || []).length >= 9) reasons.push("洛州新兴自立山门已达格局上限");
+        var tHere = this.getTerrainAt ? this.getTerrainAt(actor.x, actor.y, actor.z) : null;
+        if (tHere && tHere.hasMarket && (actor.bounty || 0) >= 3) reasons.push("身背官府海捕不可在商埠立旗");
+      }
+      if (pwr < 175) reasons.push("宗师战力≥175(当前" + pwr + ")");
+      var maxSkLv = 0;
+      LS.Data.MARTIAL_ALL_SKILLS.forEach(function (sid) {
+        var lv = (actor.skills && actor.skills[sid]) ? actor.skills[sid].lv : 0;
+        if (lv > maxSkLv) maxSkLv = lv;
+      });
+      if (maxSkLv < 110) reasons.push("最高武学造诣≥110级(当前" + maxSkLv + ")");
+      var hasUpperManual = Object.keys(actor.bookProgress || {}).some(function (bid) {
+        var bm = LS.Data.getManualMeta(bid);
+        return bm && bm.grade <= 4 && LS.State.getBookPct(actor, bid) >= 60;
+      });
+      if (!hasUpperManual) reasons.push("须参悟至少1门四品以上绝学达60%");
+      if (Math.max(actor.fame || 0, actor.infamy || 0) < 100) reasons.push("声望或凶名≥100");
+      var adultMates = LS.State.getPartyMembers(actor, false).filter(function (m) { return !LS.State.isChild(m); }).length;
+      var hasLocalEstate = Array.isArray(actor.estates) && actor.estates.some(function (eid) {
+        var ind = LS.Industry && LS.Industry.getIndustryById ? LS.Industry.getIndustryById(eid) : null;
+        return ind && ind.x === actor.x && ind.y === actor.y;
+      });
+      if (adultMates < 1 && (actor.troops || 0) < 8 && !hasLocalEstate) {
+        reasons.push("需成年追随同道≥1人、部曲≥8人或当地恒产");
+      }
+      if (totalW < needWen) reasons.push("开山基业银≥130两");
+      return { ok: reasons.length === 0, reasons: reasons, needWen: needWen };
+    },
+
+    generateFoundedFactionName: function (actor, asEmperor) {
+      var rawBaseName = (actor.name && actor.name.charAt(0) !== "释")
+        ? actor.name
+        : (actor.secularName && actor.secularName.charAt(0) !== "释" ? actor.secularName : "");
+      var surname = rawBaseName ? rawBaseName.charAt(0) : "";
+      var lm = LS.Data.LANDMARKS && LS.Data.LANDMARKS[actor.x + "," + actor.y];
+      var geoPrefix = lm ? lm.name.slice(0, 2) : (actor.z > 0 ? "云峰" : (actor.y >= 3 ? "朔北" : (actor.y <= -3 ? "南津" : "河洛")));
+      if (asEmperor) {
+        return ((surname && Math.random() < 0.5 ? ("大" + surname) : geoPrefix) + "朝").slice(0, 8);
+      }
+      var bestC = LS.Combat.getBestCombatSkill(actor);
+      var styleMap = {
+        jianfa: "剑宗", daofa: "刀门", changbing: "枪会", zhongbing: "霸武堂",
+        quanzhang: "武馆", zhizhua: "玄指门", tuijiao: "神行堂", anqi: "影堂", gongnu: "神射营"
+      };
+      var suffix = styleMap[bestC.id] || "武院";
+      if (surname && Math.random() < 0.45) {
+        return (surname + "氏山庄").slice(0, 8);
+      }
+      return (geoPrefix + suffix).slice(0, 8);
+    },
+
+    foundOrClaimEmpire: function (actor, customName, asEmperor) {
+      var s = LS.State.current;
+      if (!actor || !actor.alive) return false;
+      var fac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
+      var isLeader = !!(fac && fac.leaderId === actor.id);
+
+      if (!(isLeader && !asEmperor && customName)) {
+        var req = this.checkFoundingRequirements(actor, !!asEmperor);
+        if (!req.ok) {
+          if (actor.isPlayer) {
+            LS.State.addLog("normal", "【立旗未果】尚缺开山建号之资望：" + req.reasons.join("；") + "。");
+          }
+          return false;
+        }
+        if (!LS.State.payWen(actor, req.needWen, true)) {
+          if (actor.isPlayer) LS.State.addLog("normal", "钱粮不足（需 " + LS.State.fmtWen(req.needWen) + "），难以聚众立旗。");
+          return false;
+        }
+      }
+
+      if (actor.name && actor.name.charAt(0) === "释" && actor.factionId !== "sect_shaolin" && LS.State.returnMonkToSecular) {
+        LS.State.returnMonkToSecular(actor, false);
+      }
+      if (actor.jobSlotId && LS.Industry && LS.Industry.resignStaff) {
+        LS.Industry.resignStaff(actor, true);
+      }
+      actor.outsideSect = "";
+      if (/游侠$/.test(actor.roleTag || "")) actor.roleTag = "";
+
+      if (!isLeader) {
+        var fName = (customName || this.generateFoundedFactionName(actor, !!asEmperor)).slice(0, 8);
+        var line = asEmperor ? "court" : "jianghu";
+        var bestC = LS.Combat.getBestCombatSkill(actor);
+        var dip = {};
+        (s.factions || []).forEach(function (ofac) {
+          dip[ofac.id] = "中立";
+          if (ofac.diplomacy) ofac.diplomacy["custom_fac_" + s.tick] = "中立";
+        });
+        fac = {
+          id: "custom_fac_" + s.tick,
+          name: fName,
+          line: line,
+          tag: asEmperor ? "自立皇朝" : "自立宗门",
+          isHQ: true,
+          maxRankLv: 5,
+          maleOnly: false,
+          righteous: (actor.hidden && actor.hidden.kindness >= 52 && (actor.infamy || 0) < 35),
+          coreSkills: [bestC.id, "neigong"],
+          inspectMonth: 0,
+          x: actor.x,
+          y: actor.y,
+          z: actor.z,
+          wealth: 65,
+          treasuryWen: 500,
+          power: Math.min(260, 130 + (actor.troops || 0) * 4 + Math.round(LS.Combat.calcPower(actor) * 0.45)),
+          prestige: Math.max(80, (actor.fame || 0) + (asEmperor ? 120 : 50)),
+          basePop: 80 + (actor.troops || 0) * 6,
+          desc: "由一代宗师【" + actor.name + "】于洛州开山立柜之新兴门庭。",
+          leaderId: actor.id,
+          diplomacy: dip,
+          unpaidMonths: 0,
+          taxRateMult: 1.0,
+          inspectorNpcId: null,
+          monthlyFlowWen: 0
+        };
+        s.factions.push(fac);
+        actor.factionId = fac.id;
+      } else if (customName) {
+        fac.name = customName.slice(0, 8);
+      }
+
+      if (asEmperor) {
+        fac.line = "court";
+        fac.tag = "称帝皇朝";
+        actor.rankLv = 5;
+        actor.rank = "开国皇帝";
+        var legit = fac.prestige + fac.power;
+        var hostileNames = [];
+        s.factions.forEach(function (other) {
+          if (other.id === fac.id) return;
+          if (other.line === "court" || legit < 620) {
+            other.diplomacy[fac.id] = "敌对";
+            fac.diplomacy[other.id] = "敌对";
+            hostileNames.push(other.name);
+          }
+        });
+        if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
+        LS.State.recordLife(actor, "于 (" + actor.x + "," + actor.y + "," + actor.z + ") 登基称帝，建国号【" + fac.name + "】", { explore: 8, discipline: -4 }, true);
+        LS.State.addLog(
+          "important",
+          "【登基称帝】你无视天下礼法，于 (" + actor.x + "," + actor.y + "," + actor.z + ") 筑坛称帝，定号【" + fac.name + "】！" +
+          (hostileNames.length ? ("大义未稳，【" + hostileNames.slice(0, 4).join("】【") + "】等势力斥你为僭越逆贼，宣布敌对讨伐！") : "威加海内，四方震慑！")
+        );
+      } else {
+        actor.rankLv = 5;
+        actor.rank = LS.Data.RANKS[fac.line][5].title;
+        if (LS.State.deriveOccupationId) actor.occupationId = LS.State.deriveOccupationId(actor);
+        LS.State.recordLife(actor, "于 (" + actor.x + "," + actor.y + "," + actor.z + ") 开山立柜，创建【" + fac.name + "】", { social: 6 }, true);
+        LS.State.pushRumor(actor.x + "," + actor.y, "【开宗立派】一代宗师【" + actor.name + "】豪掷百两于 (" + actor.x + "," + actor.y + ") 开山立柜创建【" + fac.name + "】，震动河洛武林！", "sect");
+        if (actor.isPlayer) {
+          LS.State.addLog("important", "【开宗立派】你在 (" + actor.x + "," + actor.y + "," + actor.z + ") 自立旗号创建【" + fac.name + "】，自任「" + actor.rank + "」！");
+        }
+      }
+      return true;
     }
   });
 })(window.LS = window.LS || {});

@@ -224,10 +224,16 @@
         ((myRel.title || theirRel.title) ? ("<span class='tag tag-gold'>名分：" + esc(myRel.title || theirRel.title) + "</span>") : "") + "</div>" +
         "<div style='font-size:12px;margin-bottom:5px'>渊源：<span class='gold'>" + esc(bondNote) + "</span> <span class='muted'>（累计交集 " + (Math.max(myRel.met || 0, theirRel.met || 0)) + " 回 ｜ 你对其好感 " + (myRel.favor || 0) + "）</span></div>" +
         "<div class='kv-grid'>" +
-        "<div>其对你态度 → 好感：<span class='green'>" + theirRel.favor + "</span></div>" +
+        "<div>其对你态度 → 好感：<span class='" + ((theirRel.favor || 0) < 0 ? "red" : "green") + "'>" + theirRel.favor + "</span></div>" +
         "<div>仇恨：<span class='red'>" + theirRel.hatred + "</span></div>" +
         "<div>畏惧：<span class='purple'>" + theirRel.fear + "</span></div>" +
         "<div>恩情：<span class='gold'>" + theirRel.grace + "</span></div>" +
+        ((LS.State.getDemeanorCueFromNpc && LS.State.getDemeanorCueFromNpc(n, p))
+          ? ("<div style='grid-column:1/-1'>神态气机：<span class='purple'>" + esc(LS.State.getDemeanorCueFromNpc(n, p).cue) + "</span></div>")
+          : "") +
+        ((myRel.leverage || 0) >= 16
+          ? ("<div style='grid-column:1/-1'>你握有其阴私：<span class='gold'>「" + esc(myRel.leverageNote || "街巷阴私") + "」</span></div>")
+          : "") +
         "</div></div>" +
         "<div class='card'><div class='card-title'><span>江湖过往与人脉因果</span></div>" +
         (npcTies ? ("<div style='margin-bottom:5px'>" + npcTies + "</div>") : "") +
@@ -235,7 +241,9 @@
         "</div>";
 
       if (sameCell) {
-        var giftItemBtns = Object.keys(p.bag || {}).filter(function (k) { return p.bag[k] > 0; }).map(function (k) {
+        var giftItemBtns = Object.keys(p.bag || {}).filter(function (k) {
+          return p.bag[k] > 0 && !(LS.Inventory && LS.Inventory.isItemLocked(p, "item:" + k));
+        }).map(function (k) {
           var im = LS.Data.getItemMeta(k);
           return "<button class='btn btn-sm' onclick='LS.UI.npcGiftItem(\"" + n.id + "\",\"" + k + "\")'>赠【" + esc(im.name) + "】</button>";
         }).join("");
@@ -337,6 +345,15 @@
           (!isKid && Object.keys(n.bookProgress || {}).length ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"trade\")'>询价求购抄本</button>") : "") +
           (canPulse ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"pulse\")'>请其诊脉 (600文)</button>") : "") +
           (canDivine ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"divine\")'>请其起卦 (650文)</button>") : "") +
+          ((p.skills.yishu && p.skills.yishu.lv >= 16 && (LS.State.totalWounds(n).sum >= 12 || LS.State.totalPoisons(n) >= 10))
+            ? ("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"charity_clinic\")'>悬壶义诊</button>")
+            : "") +
+          ((!isKid && (n.jobSlotId || n.factionId))
+            ? ("<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"praise_peer\")'>掌事跟前美言</button>")
+            : "") +
+          (((n.starveDays || 0) >= 1 || LS.State.getTotalWen(n) < 48) && p.wen >= 240
+            ? ("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"one_meal\")'>施予一饭之恩</button>")
+            : "") +
           "</div>" +
           (giftItemBtns ? ("<div class='btn-grid' style='margin-top:6px;border-top:1px dashed var(--border);padding-top:6px'>" + giftItemBtns + "</div>") : "") +
           "</div>" +
@@ -349,6 +366,7 @@
           html +=
             "<details class='fold-details'><summary>阴谋倾轧 · 夺宝结仇（点击展开恶行选项）</summary>" +
             "<div class='btn-grid' style='margin-top:7px'>" +
+            ((myRel.leverage || 0) >= 16 ? ("<button class='btn btn-gold' onclick='LS.UI.npcAction(\"" + n.id + "\",\"blackmail\")'>拿把柄索封口费</button>") : "") +
             "<button class='btn' onclick='LS.UI.npcAction(\"" + n.id + "\",\"discord\")'>巧言挑拨是非</button>" +
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"kill\")'>拔刃生死搏杀</button>" +
             "<button class='btn btn-danger' onclick='LS.UI.npcAction(\"" + n.id + "\",\"steal\")'>妙手暗窃财物</button>" +
@@ -533,6 +551,10 @@
       else if (type === "poison") LS.Combat.poisonNpc(p, n);
       else if (type === "torture") LS.Combat.tortureForManual(p, n, false);
       else if (type === "assassin") LS.Events.Economy.hireAssassin(p, n);
+      else if (type === "blackmail") LS.Events.Economy.blackmailByLeverage(p, n);
+      else if (type === "charity_clinic") LS.Events.Economy.charityClinic(p, n);
+      else if (type === "praise_peer") LS.Events.Economy.praiseToBoss(p, n);
+      else if (type === "one_meal") LS.Events.Economy.oneMealGrace(p, n);
 
       LS.State.save();
       this.closeModal();

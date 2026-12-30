@@ -6,7 +6,8 @@
   // T0 即时当面危机事件（未开急报暂停时当场按大五+战力差+伤势直决，绝不在信箱干等 30 天）
   var T0_URGENT_TYPES = [
     "nemesis_hunt", "npc_extort", "auction_ambush", "scheme_detected",
-    "orphan_truth", "dying_elder", "orphan_aftermath", "npc_peddle", "secret_map"
+    "orphan_truth", "dying_elder", "orphan_aftermath", "npc_peddle", "secret_map",
+    "leverage_blackmail", "scorn_bully"
   ];
 
   LS.extend(LS.Events, {
@@ -131,6 +132,17 @@
         pool = [
           { opt: 0, w: 19 * fightFitM * (0.5 * prof.orderBias + 0.5 * prof.evilBias) * prof.emoMult },
           { opt: 1, w: cashW >= (urg.fee || 500) ? (18 * evadeNeedM * (0.5 * prof.goodBias + 0.5 * (prof.calmBias || 1))) : 0 }
+        ];
+      } else if (urg.type === "leverage_blackmail") {
+        pool = [
+          { opt: 0, w: totalW >= (urg.fee || 400) ? (20 * evadeNeedM * (0.55 * (prof.calmBias || 1) + 0.45 * prof.orderBias)) : 0 },
+          { opt: 1, w: 16 * fightFitM * prof.evilBias * prof.emoMult },
+          { opt: 2, w: 11 * prof.chaosBias }
+        ];
+      } else if (urg.type === "scorn_bully") {
+        pool = [
+          { opt: 0, w: 21 * fightFitM * (0.5 + 0.5 * prof.emoMult) },
+          { opt: 1, w: cashW >= (urg.fee || 60) ? (14 * evadeNeedM * (prof.calmBias || 1)) : 0 }
         ];
       } else if (urg.type === "npc_peddle") {
         pool = [
@@ -552,6 +564,39 @@
         } else {
           LS.State.adjustRel(p, target, { hatred: 25, favor: -20 });
           LS.State.addLog("normal", prefix + "你不动声色借故泼去毒酒，暗中将【" + target.name + "】列入重点提防名册。");
+        }
+      } else if (urg.type === "leverage_blackmail" && target && target.alive) {
+        var hFee = urg.fee || 400;
+        LS.State.adjustRel(target, p, { leverage: -100 }, null, { leverageNote: "", noTouch: true });
+        if (optIdx === 0 && LS.State.payWen(p, hFee, true)) {
+          LS.State.addWen(target, hFee);
+          LS.State.addLog("social", prefix + "【买断阴私】你破财交付 " + LS.State.fmtWen(hFee) + " 封口银，【" + target.name + "】收钱颌首，焚毁字据不再提「" + (urg.secretStr || "旧事") + "」。");
+        } else if (optIdx === 1) {
+          LS.State.adjustRel(target, p, { hatred: 32, favor: -35 });
+          LS.State.addLog("combat", prefix + "你岂肯受小人拿捏，当即按刃上前与【" + target.name + "】翻脸搏杀！");
+          LS.Combat.resolveDuel(p, target, true, false);
+        } else {
+          p.infamy = (p.infamy || 0) + 8;
+          if (p.jobSlotId && LS.Industry && LS.Industry.getIndustryById) {
+            var pInd = LS.Industry.getIndustryById(p.jobSlotId);
+            var pBoss = pInd && LS.Industry.getShopExaminer ? LS.Industry.getShopExaminer(pInd) : null;
+            if (pBoss && pBoss.alive) {
+              LS.State.adjustRel(pBoss, p, { suspicion: 28, favor: -18, hatred: 12 }, null, { note: "听闻外人抖落其阴私劣迹" });
+            }
+          }
+          LS.State.addLog("combat", prefix + "你冷脸拒付封口钱，【" + target.name + "】怀恨将你「" + (urg.secretStr || "阴私") + "」四处张扬，令你恶名+8且招致掌事猜忌！");
+        }
+      } else if (urg.type === "scorn_bully" && target && target.alive) {
+        var bFee = urg.fee || 60;
+        if (optIdx === 1 && LS.State.payWen(p, bFee, false)) {
+          LS.State.addWen(target, bFee);
+          LS.State.addLog("normal", prefix + "你暂忍一时丢出 " + LS.State.fmtWen(bFee) + " 碎银，【" + target.name + "】嗤笑一声侧身放行。");
+        } else {
+          LS.State.addLog("combat", prefix + "人善被人骑！你沉喝一声挥兵迎向欺上门来的【" + target.name + "】！");
+          var bRes = LS.Combat.resolveDuel(p, target, false, false);
+          if (bRes.win && target.alive && LS.State.flipScornToRespect) {
+            LS.State.flipScornToRespect(target, p, 22);
+          }
         }
       }
     },

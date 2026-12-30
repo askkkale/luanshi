@@ -236,25 +236,36 @@
     },
 
     // v2.1.5_2 综合评估目标怀揣秘籍的黑市估值与对观察者主辅修/破阶的契合度（消除富豪或外系武人为九品烂大街杂书当街动刀摸包）
-    getBestStealableManualInfo: function (target, viewer) {
+    getBestStealableManualInfo: function (target, viewer, preSpec) {
       if (!target || !target.bookProgress) return { grade: 0, valueWen: 0, fitMult: 0, effVal: 0 };
+      var keys = Object.keys(target.bookProgress);
+      if (!keys.length) return { grade: 0, valueWen: 0, fitMult: 0, effVal: 0 };
       var gradeValMap = { 1: 140000, 2: 85000, 3: 46000, 4: 22000, 5: 10500, 6: 4800, 7: 2200, 8: 850, 9: 350 };
-      var vSpec = (viewer && this.pickSpecializedMartialPool) ? this.pickSpecializedMartialPool(viewer) : { main: "quanzhang", sub: "qinggong" };
+      var vSpec = preSpec || null;
       var isCivilian = !!(viewer && (viewer.roleTag === "四方行商" || viewer.roleTag === "坐堂名医" || viewer.roleTag === "铸兵名匠"));
       var best = { grade: 0, valueWen: 0, fitMult: 0, effVal: 0 };
-      var keys = Object.keys(target.bookProgress);
+      var vbp = viewer && viewer.bookProgress;
+      var vBestBySk = null;
       for (var i = 0; i < keys.length; i++) {
         var m = LS.Data.getManualMeta(keys[i]);
-        if (!m || (viewer && viewer.bookProgress && viewer.bookProgress[m.id])) continue;
-        var baseVal = gradeValMap[m.grade] || (m.price || 600);
-        var viewerBestG = 10;
-        if (viewer && viewer.bookProgress) {
-          var vks = Object.keys(viewer.bookProgress);
-          for (var j = 0; j < vks.length; j++) {
-            var vm = LS.Data.getManualMeta(vks[j]);
-            if (vm && vm.skill === m.skill && vm.grade < viewerBestG) viewerBestG = vm.grade;
+        if (!m || (vbp && vbp[m.id])) continue;
+        if (!vSpec) {
+          vSpec = (viewer && this.pickSpecializedMartialPool) ? this.pickSpecializedMartialPool(viewer) : { main: "quanzhang", sub: "qinggong" };
+        }
+        if (!vBestBySk) {
+          vBestBySk = {};
+          if (vbp) {
+            var vks = Object.keys(vbp);
+            for (var j = 0; j < vks.length; j++) {
+              var vm = LS.Data.getManualMeta(vks[j]);
+              if (vm && (!vBestBySk[vm.skill] || vm.grade < vBestBySk[vm.skill])) {
+                vBestBySk[vm.skill] = vm.grade;
+              }
+            }
           }
         }
+        var baseVal = gradeValMap[m.grade] || (m.price || 600);
+        var viewerBestG = vBestBySk[m.skill] || 10;
         var improvesGuide = m.grade < viewerBestG;
         var fitMult;
         if (isCivilian) {
@@ -473,14 +484,28 @@
       var poisonSrc = LS.Combat.getAttackPoisonType(actor) || (actor.skills.dushu.lv >= 18 ? "stagnant" : null);
 
       var pool = [];
-      var playerLockedLegal = !!(actor.isPlayer && actor.jobId && actor.jobId !== "auto");
+      // v2.2.1 取消玩家在职时的 0/1 道德空气墙，让明面排程之外的 S_auto 余暇自走自然涌现善举、闲趣与手痒小恶；同时用审慎度压住商埠有饭碗者无脑当街拔刀生死劫道
+      var playerLockedLegal = false;
       // v2.1.5_4 消除治安 turfDet 与身份包袱 statusBag 在 skipW 分母与 turfOpenM/turfCovertM 分子中的双重重复扣账
       var skipW = 24 * (0.55 + 0.55 * prof.d) * (0.65 + 0.50 * (prof.loneBias || 1)) * (0.65 + 0.45 * (prof.steadyBias || 1)) *
         (0.70 + 0.40 * (prof.calmBias || 1)) * (1 + turfDet / 280);
       pool.push({ act: "skip", target: null, w: skipW, cat: "skip" });
 
+      // 同格若存在挨饿孤童且自身散钱宽裕，纳入「一饭之恩」零和接济候选（孩童绝不进入攻击/偷窃池）
+      if (myCash >= 260) {
+        var hungryKids = (peers || []).filter(function (k) {
+          return k && k.alive && !k.prison && LS.State.isChild(k) && ((k.starveDays || 0) >= 1 || LS.State.getTotalWen(k) < 48);
+        });
+        if (hungryKids.length > 0) {
+          var kidPick = LS.State.pick(hungryKids);
+          var mealKidW = 8.2 * prof.goodBias * (0.65 + 0.35 * prof.socBias) * getCdM(kidPick.id, "one_meal");
+          pool.push({ act: "one_meal", target: kidPick, w: mealKidW, cat: "pos" });
+        }
+      }
+
       var peerNorm = 1 / Math.max(1, Math.pow(sample.length, 0.65));
       var crimePeerNorm = 1 / Math.max(1, Math.pow(sample.length, 0.85));
+      var actorStealSpec = null;
 
       sample.forEach(function (target) {
         var myRel = LS.State.getRel(actor, target.id, target.name);
@@ -499,7 +524,10 @@
         var tCangue = !!(target.cangue || (target.cangueDays || 0) > 0);
         var tCash = LS.State.getWen(target);
         var tTotalWen = LS.State.getTotalWen(target);
-        var bookInfo = self.getBestStealableManualInfo(target, actor);
+        if (!actorStealSpec && target.bookProgress && self.pickSpecializedMartialPool) {
+          actorStealSpec = self.pickSpecializedMartialPool(actor);
+        }
+        var bookInfo = self.getBestStealableManualInfo(target, actor, actorStealSpec);
         var bestStealGrade = bookInfo.grade;
         var hasBook = bestStealGrade > 0;
         var sameShop = !!(actor.jobSlotId && actor.jobSlotId === target.jobSlotId);
@@ -530,6 +558,33 @@
           pool.push({ act: "grace_help", target: target, w: helpW, cat: "pos" });
         }
 
+        // v2.2.1 五项市井善举（悬壶义诊 / 百工搭手 / 美言解围 / 喝止欺凌 / 一饭之恩）
+        if (hatred < 22 && actor.skills.yishu && actor.skills.yishu.lv >= 16 && (tWounds >= 14 || tPoisons >= 10)) {
+          var clinW = 8.4 * prof.goodBias * (0.60 + 0.45 * prof.orderBias) * (1 + actor.skills.yishu.lv / 80) *
+            getCdM(target.id, "charity_clinic") * peerNorm;
+          pool.push({ act: "charity_clinic", target: target, w: clinW, cat: "pos" });
+        }
+        if (hatred < 20 && (
+          ((actor.skills.duanzao.lv >= 16 || actor.skills.qiaogong.lv >= 16) && ((target.weaponDur || 100) < 88 || (target.armorDur || 100) < 88)) ||
+          ((actor.skills.suanchou && actor.skills.suanchou.lv >= 16) && LS.State.getLiteracyPct(target) < 22)
+        )) {
+          var crAstW = 6.2 * prof.goodBias * prof.socBias * colleagueBondM * getCdM(target.id, "craft_assist") * peerNorm;
+          pool.push({ act: "craft_assist", target: target, w: crAstW, cat: "pos" });
+        }
+        if (hatred < 15 && (favor >= 14 || sameShop || sameSect) && (target.jobSlotId || target.factionId)) {
+          var prPeerW = 5.4 * prof.goodBias * prof.socBias * colleagueBondM * getCdM(target.id, "praise_peer") * peerNorm;
+          pool.push({ act: "praise_peer", target: target, w: prPeerW, cat: "pos" });
+        }
+        if (hatred < 20 && (tCangue || (tWounds >= 24 && tTotalWen < 200))) {
+          var stBulW = 7.6 * prof.goodBias * (0.55 + 0.45 * prof.orderBias) * (0.7 + 0.3 * prof.emoMult) *
+            getCdM(target.id, "stop_bully") * peerNorm;
+          pool.push({ act: "stop_bully", target: target, w: stBulW, cat: "pos" });
+        }
+        if (hatred < 18 && myCash >= 260 && ((target.starveDays || 0) >= 1 || tTotalWen < 48)) {
+          var mealW = 7.8 * prof.goodBias * (0.6 + 0.4 * prof.socBias) * getCdM(target.id, "one_meal") * peerNorm;
+          pool.push({ act: "one_meal", target: target, w: mealW, cat: "pos" });
+        }
+
         var tSkLv = (target.skills && myBestSk && target.skills[myBestSk.id]) ? target.skills[myBestSk.id].lv : 0;
         if (myBestSk && myBestSk.lv >= 22 && myBestSk.lv >= tSkLv + 12 && hatred < 20) {
           var mentW = 4.6 * prof.goodBias * prof.socBias * colleagueBondM * (sameSect ? 1.85 : 0.72) *
@@ -546,8 +601,13 @@
         }
 
         if (!actor.isPlayer && !target.isPlayer) {
-          if (favor >= 50 && (theirRel.favor || 0) >= 40 && hatred < 15 && (theirRel.hatred || 0) < 15 && !myRel.title && !theirRel.title) {
-            var swW = 10 * prof.goodBias * prof.socBias * affM * getCdM(target.id, "npc_sworn") * peerNorm;
+          var tPartyLead = LS.State.getPartyLeader(target);
+          var deepBondOk = (grace >= 8 || (theirRel.grace || 0) >= 8 || sameSect || (actorPartyLead && tPartyLead && actorPartyLead.id === tPartyLead.id));
+          if (favor >= 62 && (theirRel.favor || 0) >= 54 && deepBondOk && hatred < 15 && (theirRel.hatred || 0) < 15 && !myRel.title && !theirRel.title) {
+            var swA = LS.State.countLivingSworn ? LS.State.countLivingSworn(actor) : 0;
+            var swB = LS.State.countLivingSworn ? LS.State.countLivingSworn(target) : 0;
+            var swDamp = 1 / (Math.pow(1 + swA, 2.1) * Math.pow(1 + swB, 2.1));
+            var swW = 5.2 * prof.goodBias * prof.socBias * affM * swDamp * getCdM(target.id, "npc_sworn") * peerNorm;
             pool.push({ act: "npc_sworn", target: target, w: swW, cat: "pos" });
           }
           if (!actorHasSpouse && favor >= 56 && (theirRel.favor || 0) >= 46 && hatred < 15 && (theirRel.hatred || 0) < 15 &&
@@ -593,18 +653,37 @@
         if (sameShop && myJobInd && LS.Industry && LS.Industry.getActorPostType) {
           var myPt = LS.Industry.getActorPostType(actor, myJobInd);
           var tgPt = LS.Industry.getActorPostType(target, myJobInd);
-          sameShopRival = (myPt === "apprentice" && (tgPt === "apprentice" || tgPt === "staff" || tgPt === "accountant" || tgPt === "guard")) ||
+          sameShopRival = ((myPt === "apprentice" || myPt === "laborer") && (tgPt === "apprentice" || tgPt === "staff" || tgPt === "accountant" || tgPt === "guard")) ||
             ((myPt === "staff" || myPt === "accountant") && tgPt === "manager");
         }
+
+        // v2.2.1 同格照面自然滋生五维单向暗恶意（觊觎/嫉恨/猜忌/轻慢）
+        if (LS.State.nurtureCoPresentMalice) {
+          LS.State.nurtureCoPresentMalice(actor, target, {
+            hasBook: hasBook,
+            bestStealGrade: bestStealGrade,
+            sameShopRival: sameShopRival,
+            sectRival: sectRival,
+            peerColleague: peerColleague,
+            myPow: myPow,
+            oppPow: oppPow
+          });
+        }
+        var myCovet = myRel.covet || 0;
+        var myEnvy = myRel.envy || 0;
+        var mySusp = myRel.suspicion || 0;
+        var myScorn = myRel.scorn || 0;
+        var myLev = myRel.leverage || 0;
 
         var revDrive = hatred >= 18
           ? ((0.42 + Math.pow(hatred / 25, 1.58)) * (0.72 + 0.48 * (prof.sensBias || 1)))
           : (0.008 + hatred * 0.009);
-        var rivDrive = sectRival
+        var baseRivDrive = sectRival
           ? (0.68 * prof.expBias * (0.65 + 0.45 * (prof.sensBias || 1)))
           : (sameShopRival
             ? (0.44 * prof.expBias * (0.55 + 0.45 * prof.greedBias) * (0.65 + 0.45 * (prof.sensBias || 1)))
             : (peerColleague ? (0.20 * prof.greedBias * (0.65 + 0.45 * (prof.sensBias || 1))) : 0.008));
+        var rivDrive = baseRivDrive + (myEnvy > 0 ? (myEnvy * 0.014 * (0.65 + 0.45 * (prof.sensBias || 1))) : 0);
 
         var stDays = actor.starveDays || 0;
         var severeWoundNeed = (myWoundSum >= 55 && myTotalWen < 450) ? 1.65 : 1.0;
@@ -638,8 +717,9 @@
             )
           : 0;
 
-        var openGreedDrive = Math.max(0.006, cashGreedDrive, (hasBook && bestStealGrade <= 5) ? bookGreedDrive * 0.45 : bookGreedDrive * 0.08);
-        var greedDrive = Math.max(0.006, cashGreedDrive, bookGreedDrive * 0.88);
+        var covetBoost = 1 + myCovet / 42;
+        var openGreedDrive = Math.max(0.006, cashGreedDrive * covetBoost, (hasBook && bestStealGrade <= 5) ? bookGreedDrive * covetBoost * 0.45 : bookGreedDrive * 0.08);
+        var greedDrive = Math.max(0.006, cashGreedDrive * covetBoost, bookGreedDrive * covetBoost * 0.88);
         var hostileDrive = Math.max(revDrive, rivDrive * 0.38, openGreedDrive);
 
         var inDesperation = hatred >= 58 || stDays >= 3;
@@ -679,18 +759,33 @@
         var hasPaved = (actor.schemingTargetId === target.id && (actor.schemingUntilTick || 0) >= tick);
 
         // 1) 戴枷落井下石
-        if (tCangue && !playerLockedLegal && (hatred >= 20 || sectRival || peerColleague)) {
-          var mockW = 8.5 * Math.max(revDrive, rivDrive) * prof.evilBias * (0.65 + 0.55 * (prof.sensBias || 1)) * moralResist * bondResist *
+        if (tCangue && !playerLockedLegal && (hatred >= 20 || myEnvy >= 20 || myScorn >= 20 || sectRival || peerColleague)) {
+          var mockW = 8.5 * Math.max(revDrive, rivDrive, myScorn * 0.015) * prof.evilBias * (0.65 + 0.55 * (prof.sensBias || 1)) * moralResist * bondResist *
             getCdM(target.id, "cangue_mock") * crimePeerNorm;
           pool.push({ act: "cangue_mock", target: target, w: mockW, cat: "scheme" });
         }
 
-        // 2) 明火执仗
+        // 1B) 捏把柄私下敲诈封口费（leverage >= 18）与恃强欺生敲诈（scorn >= 20）
+        if (myLev >= 18) {
+          var levW = 9.2 * (0.45 + myLev / 45) * prof.greedBias * (0.45 + 0.65 * prof.evilBias) * bondResist *
+            getCdM(target.id, "leverage_blackmail") * crimePeerNorm;
+          pool.push({ act: "leverage_blackmail", target: target, w: levW, cat: "scheme" });
+        }
+        if (myScorn >= 20 && myTeamPow >= oppTeamPow * 1.15) {
+          var scBulW = 7.4 * (0.35 + myScorn / 50) * prof.evilBias * prof.chaosBias * moralResist * bondResist *
+            getCdM(target.id, "scorn_bully") * crimePeerNorm;
+          pool.push({ act: "scorn_bully", target: target, w: scBulW, cat: "scheme" });
+        }
+
+        // 2) 明火执仗（v2.2.1 商埠闹市有稳当饭碗且非绝境/非血仇者叠加悟性定力审慎阻尼，恶念优先分流向暗窃进谗而非当街拔刀送死）
         if (LS.Combat.canInitiateCombat(actor) && (!playerLockedLegal || hatred >= 45)) {
           var openMotive = (revDrive >= openGreedDrive) ? "revenge" : "greed";
           var openHeatM = (hatred >= 65) ? 0.72 : heatCrimeDamp;
+          var urbanSettledDamp = (t.hasMarket && z === 0 && hasSteadyLivelihood && !inDesperation && hatred < 48)
+            ? LS.State.clamp(0.24 * (1.25 - prudence / 108), 0.025, 0.25)
+            : 1.0;
           var openW = 13.5 * hostileDrive * viciousUseBias * ruleUseBias * prof.emoMult *
-            moralResist * bondResist * turfOpenM * openPowM * vulnM * openHeatM *
+            moralResist * bondResist * turfOpenM * openPowM * vulnM * openHeatM * urbanSettledDamp *
             getCdM(target.id, "open_strike") * crimePeerNorm;
           pool.push({ act: "open_strike", target: target, motive: openMotive, w: openW, cat: "open" });
         }
@@ -743,7 +838,7 @@
             pool.push({ act: "tea_poison", target: target, w: tpW, cat: "scheme" });
           }
 
-          if (validPeers.length >= 2 && (hatred >= 15 || sectRival || peerColleague)) {
+          if (validPeers.length >= 2 && (hatred >= 15 || myEnvy >= 16 || mySusp >= 22 || sectRival || peerColleague)) {
             var disSkM = self.curve(actor.skills.koucai.lv * 0.70 + actor.attrs.int * 0.30, 0.18, 1.65, false);
             var colleagueGossipM = (peerColleague && hatred < 35) ? 1.75 : 1.0;
             var disW = 5.4 * Math.max(revDrive, rivDrive) * (hasPaved ? 2.8 : 0.85) * prof.evilBias * prof.socBias * colleagueGossipM *
@@ -825,6 +920,27 @@
       if (act === "mentor") {
         LS.Events.Economy.npcMentor(actor, target);
         return true;
+      }
+      if (act === "charity_clinic") {
+        return LS.Events.Economy.charityClinic(actor, target);
+      }
+      if (act === "craft_assist") {
+        return LS.Events.Economy.craftAssistPeer(actor, target);
+      }
+      if (act === "praise_peer") {
+        return LS.Events.Economy.praiseToBoss(actor, target);
+      }
+      if (act === "stop_bully") {
+        return LS.Events.Economy.stopStreetBully(actor, target);
+      }
+      if (act === "one_meal") {
+        return LS.Events.Economy.oneMealGrace(actor, target);
+      }
+      if (act === "leverage_blackmail") {
+        return LS.Events.Economy.blackmailByLeverage(actor, target);
+      }
+      if (act === "scorn_bully") {
+        return LS.Events.Economy.scornBullyExtort(actor, target);
       }
       if (act === "reconcile") {
         LS.Events.Economy.npcReconcile(actor, target);

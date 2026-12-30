@@ -330,7 +330,11 @@
           }
 
           if (nextBid <= maxWilling) {
-            var w = fitWeight * venueMult * (0.6 + Math.min(2.2, budget / Math.max(5000, nextBid * 1.5)));
+            var envyBoost = 1.0;
+            if (lot.bidderId && cand.relLedger && cand.relLedger[lot.bidderId] && (cand.relLedger[lot.bidderId].envy || 0) >= 22) {
+              envyBoost = 1.38;
+            }
+            var w = fitWeight * venueMult * envyBoost * (0.6 + Math.min(2.2, budget / Math.max(5000, nextBid * 1.5)));
             if (w > 0.0001) {
               candPool.push({ cand: cand, w: w });
             }
@@ -386,6 +390,10 @@
     },
 
     consignItem: function (actor, itemId) {
+      if (actor && actor.isPlayer && LS.Inventory && LS.Inventory.isItemLocked(actor, "item:" + itemId)) {
+        LS.State.addLog("normal", "该物品已在行囊中加锁保护，请先解锁后再委托寄拍。");
+        return false;
+      }
       var s = LS.State.current;
       if (!s || !s.auction) {
         LS.State.addLog("normal", "当前暂无正在征集拍品的商行雅拍。");
@@ -427,6 +435,10 @@
     },
 
     consignWeapon: function (actor) {
+      if (actor && actor.isPlayer && LS.Inventory && LS.Inventory.isItemLocked(actor, "equipped:weapon")) {
+        LS.State.addLog("normal", "当前随身兵刃已加锁保护，请先解锁后再寄拍。");
+        return false;
+      }
       var s = LS.State.current;
       if (!s || !s.auction) return false;
       var t = LS.World.getTerrainAt(actor.x, actor.y, actor.z);
@@ -634,8 +646,12 @@
         }
       } else if (lot.kind === "armor") {
         var am = LS.Data.getArmorMeta(lot.refId);
-        if (am && (lot.bonus || am.def) >= (winner.armorBonus || 0)) {
-          LS.State.equipArmor(winner, am, am.name, lot.bonus || am.def);
+        if (am) {
+          if (winner.isPlayer && LS.Inventory && LS.Inventory.receiveArmor) {
+            LS.Inventory.receiveArmor(winner, am, lot.customName || am.name, lot.bonus || am.def, {});
+          } else if ((lot.bonus || am.def) >= (winner.armorBonus || 0)) {
+            LS.State.equipArmor(winner, am, am.name, lot.bonus || am.def);
+          }
         }
       } else if (lot.kind === "item") {
         LS.State.addItem(winner, lot.refId, lot.count || 1);
@@ -724,14 +740,21 @@
             var uInd = LS.Industry.getIndustryById(lot.refId);
             if (uInd) {
               uInd.inAuction = false;
-              uInd.ownerId = null;
-              uInd.ownerName = "官府牙行";
+              if (seller && seller.alive) {
+                uInd.ownerId = seller.id;
+                uInd.ownerName = seller.name;
+                if (!Array.isArray(seller.estates)) seller.estates = [];
+                if (seller.estates.indexOf(uInd.id) === -1) seller.estates.push(uInd.id);
+              } else {
+                uInd.ownerId = null;
+                uInd.ownerName = "官府牙行";
+              }
             }
           }
           if (seller && seller.alive) {
-            self.deliverLot(seller, lot);
+            if (lot.kind !== "deed") self.deliverLot(seller, lot);
             if (seller.isPlayer) {
-              LS.State.addLog("normal", "【寄拍流拍】你寄售的" + lot.name + "无人应价（或买主违约），商行已将原物退回。");
+              LS.State.addLog("normal", "【寄拍流拍】你寄售的" + lot.name + "无人应价（或买主违约），商行已将原物/红契退回。");
             }
           }
         }

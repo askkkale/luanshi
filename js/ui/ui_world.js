@@ -312,12 +312,18 @@
         var edgeCls = "";
         if (rel) {
           if (rel.title) relBadge += "<span class='tag tag-gold'>" + esc(rel.title) + "</span>";
-          if (rel.hatred >= 30) { relBadge += "<span class='tag tag-red'>仇" + rel.hatred + "</span>"; edgeCls = "feud"; }
-          else if (rel.favor >= 35) { relBadge += "<span class='tag tag-green'>好" + rel.favor + "</span>"; edgeCls = "friend"; }
-          else if (rel.favor !== 0) relBadge += "<span class='tag tag-blue'>好" + rel.favor + "</span>";
+          if (rel.hatred >= 30) { relBadge += "<span class='tag tag-red'>仇恨" + rel.hatred + "</span>"; edgeCls = "feud"; }
+          else if (rel.hatred >= 10) { relBadge += "<span class='tag tag-red'>嫌隙" + rel.hatred + "</span>"; }
+          if (rel.favor >= 35) { relBadge += "<span class='tag tag-green'>好感" + rel.favor + "</span>"; if (!edgeCls) edgeCls = "friend"; }
+          else if (rel.favor > 0) { relBadge += "<span class='tag tag-blue'>好感" + rel.favor + "</span>"; }
+          else if (rel.favor < 0) { relBadge += "<span class='tag tag-red'>恶感" + rel.favor + "</span>"; }
         } else if (theirRel && (theirRel.hatred || 0) >= 30) {
           relBadge += "<span class='tag tag-red'>敌视" + theirRel.hatred + "</span>";
           edgeCls = "feud";
+        }
+        if ((sameHere || (rel && (rel.met || 0) > 0)) && LS.State.getDemeanorCueFromNpc) {
+          var cue = LS.State.getDemeanorCueFromNpc(n, p);
+          if (cue) relBadge += "<span class='tag " + cue.cls + "' title='" + esc(cue.cue) + "'>" + esc(cue.short) + "</span>";
         }
         var isKid = LS.State.isChild(n);
         var fog = self.getFogLocationInfo(p, n);
@@ -588,7 +594,7 @@
           { id: "market", label: "本地坊市(医/铁/茶)" },
           { id: "commerce", label: "四方商行跑货" },
           { id: "auction", label: "奇珍拍卖席" },
-          { id: "industry", label: "23处产业红契" },
+          { id: "industry", label: "27处产业红契" },
           { id: "factions", label: "宗门与朝堂" }
         ].map(function (tb) {
           return "<button class='chip " + (wTab === tb.id ? "active" : "") + "' onclick='LS.UI.setDeskWorkTab(\"" + tb.id + "\")'>" + esc(tb.label) + "</button>";
@@ -597,6 +603,14 @@
           "<div class='ch-left'><span class='mod-cat-tag'>百业模块</span><strong class='taiwu-serif'>多重职业工作台 · 坊市商贸</strong></div>" +
           "<div class='ch-tabs'>" + wTabs + "</div>";
         this.setHtmlKeepScroll("canvas-body", this.buildDesktopWorkCanvasHtml(s, p, wTab));
+        return;
+      }
+
+      if (mod === "schedule") {
+        head.innerHTML =
+          "<div class='ch-left'><span class='mod-cat-tag'>日程挂机</span><strong class='taiwu-serif'>每日精力配额 · 明面正课与街巷余暇自走</strong></div>" +
+          "<div class='ch-right'><span class='muted' style='font-size:11.5px'>排满仍保有街巷呼吸感；留白越多偶发善举/闲趣/小事与调息越多</span></div>";
+        this.setHtmlKeepScroll("canvas-body", this.buildScheduleModuleHtml ? this.buildScheduleModuleHtml(s, p) : "");
         return;
       }
 
@@ -616,7 +630,7 @@
           id: "mc_martial_matrix",
           span: 7,
           badge: "六阶技艺",
-          title: "26项武学与百工造诣总表",
+          title: "30项武学与百工造诣总表",
           body: this.buildSkillsMatrixHtml(s, p)
         });
         var bagCard = this.renderModCard({
@@ -664,6 +678,12 @@
       var head = document.getElementById("canvas-head");
       var body = document.getElementById("canvas-body");
       if (!head || !body) return;
+
+      if (scr === "schedule") {
+        head.innerHTML = "<div class='m-wb-tabs'><span class='gold' style='font-weight:700'>📅 每日精力日程与停表设置</span></div>";
+        this.setHtmlKeepScroll("canvas-body", this.buildScheduleModuleHtml ? this.buildScheduleModuleHtml(s, p) : "");
+        return;
+      }
 
       if (scr === "map") {
         var zoomBtns =

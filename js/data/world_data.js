@@ -14,9 +14,9 @@
   LS.Data = LS.Data || {};
 
   LS.extend(LS.Data, {
-    VERSION: "EA v2.2.0",
-    SAVE_KEY: "luanshi_ea_v2_2_0_save",
-    LEGACY_SAVE_KEYS: ["luanshi_ea_v2_1_6_save", "luanshi_ea_v2_1_5_save", "luanshi_ea_v2_1_4_save", "luanshi_ea_v2_1_3_save"],
+    VERSION: "EA v2.2.1",
+    SAVE_KEY: "luanshi_ea_v2_2_1_save",
+    LEGACY_SAVE_KEYS: ["luanshi_ea_v2_2_0_save", "luanshi_ea_v2_1_6_save", "luanshi_ea_v2_1_5_save", "luanshi_ea_v2_1_4_save", "luanshi_ea_v2_1_3_save"],
     SEASONS: ["春", "夏", "秋", "冬"],
     STANCES: ["刚正", "仁厚", "中庸", "叛逆", "唯我"],
 

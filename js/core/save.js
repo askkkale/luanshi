@@ -175,6 +175,11 @@
         }
         fullExp[cSid] = Math.max(0, Math.round(Number(rawExp[cSid]) || 0));
       }
+      if (a.skills.yishu && a.skills.dushu) {
+        var syncMedApt = Math.max(a.skills.yishu.apt || 28, a.skills.dushu.apt || 28);
+        a.skills.yishu.apt = syncMedApt;
+        a.skills.dushu.apt = syncMedApt;
+      }
       a.skillExp = fullExp;
 
       var rawBP = (a.bookProgress && typeof a.bookProgress === "object") ? a.bookProgress : {};
@@ -216,6 +221,11 @@
       if (!Array.isArray(a.chronics)) a.chronics = [];
       if (!Array.isArray(a.traits)) a.traits = [];
       if (!a.bag || typeof a.bag !== "object") a.bag = {};
+      if (a.isPlayer) {
+        if (!Array.isArray(a.gearBag)) a.gearBag = [];
+        if (!a.lockedItems || typeof a.lockedItems !== "object") a.lockedItems = {};
+        if (a.schedule === undefined) a.schedule = null;
+      }
 
       if (a.hidden && typeof a.hidden === "object") {
         if (a.hidden.greed !== undefined) delete a.hidden.greed;
@@ -246,10 +256,23 @@
           var hv = Number(rv.hatred !== undefined ? rv.hatred : rv.h) || 0;
           var ev = Number(rv.fear !== undefined ? rv.fear : rv.e) || 0;
           var gv = Number(rv.grace !== undefined ? rv.grace : rv.g) || 0;
+          var cv = Number(rv.covet !== undefined ? rv.covet : rv.cv) || 0;
+          var envV = Number(rv.envy !== undefined ? rv.envy : rv.ev2) || 0;
+          var spV = Number(rv.suspicion !== undefined ? rv.suspicion : rv.sp) || 0;
+          var scV = Number(rv.scorn !== undefined ? rv.scorn : rv.sc) || 0;
+          var lvV = Number(rv.leverage !== undefined ? rv.leverage : rv.lv) || 0;
+          var lnV = rv.leverageNote || rv.ln || "";
           var tv = rv.title || rv.t || "";
           var estMet = clamp(1 + Math.floor((Math.abs(fv) + hv + gv) / 12), 1, 8);
           var rawMet = Number(rv.met !== undefined ? rv.met : rv.m);
           var noteVal = rv.note || rv.k || (tv ? ("结下「" + tv + "」因果") : "");
+          if (!a.isPlayer && hv > 0 && !cv && !spV && !envV && /家藏旧谱.*暗起贪念/.test(noteVal)) {
+            cv = Math.max(36, hv || 36);
+            hv = 0;
+          } else if (!a.isPlayer && hv > 0 && !spV && /盘查盯梢/.test(noteVal)) {
+            spV = Math.max(36, hv || 36);
+            hv = 0;
+          }
           if (tv && /师徒|伴侣|义亲|结义/.test(tv) && /茶肆|点到为止|闲话/.test(noteVal)) {
             noteVal = "结下「" + tv + "」因果";
           } else if (hv === 0 && fv > 5 && /交恶|深隙/.test(noteVal)) {
@@ -262,6 +285,12 @@
             hatred: hv,
             fear: ev,
             grace: gv,
+            covet: cv,
+            envy: envV,
+            suspicion: spV,
+            scorn: scV,
+            leverage: lvV,
+            leverageNote: lnV,
             title: tv,
             lastTick: Number(rv.lastTick !== undefined ? rv.lastTick : rv.l) || defLastT,
             met: rawMet > 0 ? rawMet : (wasPacked ? 1 : estMet),
@@ -874,6 +903,18 @@
       if (Array.isArray(a.chronics) && a.chronics.length > 0) out.chronics = a.chronics;
       if (Array.isArray(a.traits) && a.traits.length > 0) out.traits = a.traits;
       if (a.bag && Object.keys(a.bag).length > 0) out.bag = a.bag;
+      if (a.isPlayer) {
+        if (Array.isArray(a.gearBag) && a.gearBag.length > 0) out.gearBag = a.gearBag;
+        if (a.lockedItems && Object.keys(a.lockedItems).length > 0) {
+          var pLocks = {};
+          var hasLock = false;
+          Object.keys(a.lockedItems).forEach(function (lk) {
+            if (a.lockedItems[lk]) { pLocks[lk] = 1; hasLock = true; }
+          });
+          if (hasLock) out.lockedItems = pLocks;
+        }
+        if (a.schedule && typeof a.schedule === "object") out.schedule = a.schedule;
+      }
 
       if (a.hidden && typeof a.hidden === "object") {
         var ph = {};
@@ -897,6 +938,7 @@
       }
 
       if (a.relLedger && typeof a.relLedger === "object") {
+        this.pruneRelLedger(a);
         var pRel = {};
         var hasRel = false;
         Object.keys(a.relLedger).forEach(function (rid) {
@@ -906,13 +948,24 @@
           var hv = rv.hatred || 0;
           var ev = rv.fear || 0;
           var gv = rv.grace || 0;
+          var cv = rv.covet || 0;
+          var envV = rv.envy || 0;
+          var spV = rv.suspicion || 0;
+          var scV = rv.scorn || 0;
+          var lvV = rv.leverage || 0;
           var tv = rv.title || "";
-          if (!fv && !hv && !ev && !gv && !tv) return;
+          if (!fv && !hv && !ev && !gv && !cv && !envV && !spV && !scV && !lvV && !tv) return;
           var item = {};
           if (fv) item.f = fv;
           if (hv) item.h = hv;
           if (ev) item.e = ev;
           if (gv) item.g = gv;
+          if (cv) item.cv = cv;
+          if (envV) item.ev2 = envV;
+          if (spV) item.sp = spV;
+          if (scV) item.sc = scV;
+          if (lvV) item.lv = lvV;
+          if (lvV && rv.leverageNote) item.ln = rv.leverageNote;
           if (tv) item.t = tv;
           if (rv.lastTick) item.l = rv.lastTick;
           if ((rv.met || 1) > 1) item.m = rv.met;
@@ -965,7 +1018,7 @@
       }).filter(Boolean);
 
       var packed = {
-        version: s.version || "ea_v2_2_0",
+        version: s.version || "ea_v2_2_1",
         _fmt: 1,
         _skIds: skIds,
         gen: s.gen || 1,

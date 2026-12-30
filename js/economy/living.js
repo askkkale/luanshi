@@ -43,6 +43,7 @@
 
     applyFedStamina: function (actor, baseStamAdd) {
       var sd = actor.starveDays || 0;
+      var maxE = (LS.Schedule && LS.Schedule.calcMaxEnergy) ? LS.Schedule.calcMaxEnergy(actor) : 100;
       var add = baseStamAdd;
       if (sd >= 9) {
         actor.stamina = Math.min(15, actor.stamina);
@@ -53,7 +54,12 @@
       } else if (sd >= 1) {
         add = Math.round(baseStamAdd * 0.5);
       }
-      actor.stamina = LS.State.clamp(actor.stamina + add, 0, 100);
+      // 玩家按起居档位清晨回满当日动态精力上限（住上房 120、通铺/公厨 100、破庙荒野 80，受饥伤微调）
+      if (actor.isPlayer && sd === 0 && add >= 12) {
+        actor.stamina = maxE;
+      } else {
+        actor.stamina = LS.State.clamp(actor.stamina + add, 0, maxE);
+      }
     },
 
     runDailyLiving: function () {
@@ -260,12 +266,18 @@
           });
         }
 
+        var isLiveInApprentice = !!(inMarketTown && a.jobSlotId && a.jobRoleType !== "laborer" &&
+          LS.Industry && LS.Industry.isWorkingRetainerToday && LS.Industry.isWorkingRetainerToday(a) &&
+          LS.Industry.getActorPostType && LS.Industry.getActorPostType(a, LS.Industry.getIndustryById(a.jobSlotId)) === "apprentice");
         var chosenTier = null;
         var chosenFoodCost = 0;
         var totalAssetsNow = LS.State.getTotalWen(a);
         for (var ti = 0; ti < tierOrder.length; ti++) {
           var tid = tierOrder[ti];
           var fc = Math.round(self.calcLodgingCost(tid, a.x, a.y, hasShelter) * partyMult);
+          if (isLiveInApprentice && tid === "inn") {
+            fc = Math.max(6, fc - 14);
+          }
           var needTotal = tid === "camp" ? fc : (fc + cartWen);
           if (totalAssetsNow >= needTotal) {
             chosenTier = tid;
@@ -301,7 +313,7 @@
           });
 
           if (a.isPlayer) {
-            var tierLabel = !hasShelter ? "行旅干粮折耗" : (inPostStation && chosenTier === "inn" ? "官驿通铺歇脚" : usedMeta.name);
+            var tierLabel = !hasShelter ? "行旅干粮折耗" : (inPostStation && chosenTier === "inn" ? "官驿通铺歇脚" : (isLiveInApprentice && chosenTier === "inn" ? "铺面后堂宿铺" : usedMeta.name));
             if (inMarketTown && chosenTier !== a.lodging) {
               tierLabel += a.seekingLivelihood ? "(谋生节流)" : "(余钱降级)";
             }
@@ -327,6 +339,16 @@
           var minFoodPrice = self.calcLodgingCost("camp", a.x, a.y, hasShelter);
           var needCampCost = Math.round(minFoodPrice * partyMult);
           var halfCost = Math.max(10, Math.ceil(needCampCost * 0.5));
+          // v2.2.1 断粮濒死前：困顿 NPC 东家自动卖铺换粮，玩家在饿殍险境下触发破锁典卖求生抽签
+          if (LS.State.getTotalWen(a) < halfCost) {
+            if (!a.isPlayer && prevStarve >= 2 && Array.isArray(a.estates) && a.estates.length > 0 &&
+                LS.Industry && LS.Industry.tryNpcDistressSellDeed) {
+              LS.Industry.tryNpcDistressSellDeed(a, needCampCost * 6, "断粮饥馑急售铺面换粮");
+            } else if (a.isPlayer && prevStarve >= Math.max(5, self.getMaxStarveDays(a) - 4) &&
+                       LS.Inventory && LS.Inventory.tryDesperateUnlockLiquidation) {
+              LS.Inventory.tryDesperateUnlockLiquidation(a, needCampCost * 4, "断粮垂死饥馑求生", 2.45);
+            }
+          }
           var curCash = LS.State.getTotalWen(a);
 
           if (curCash >= halfCost) {

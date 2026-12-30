@@ -408,6 +408,12 @@
         if (bChk.ok) {
           var bPay = LS.State.randInt(110, 185) * payMult;
           LS.State.addWen(actor, bPay);
+          var jqBou = LS.State.getFaction("sect_jieqing");
+          if (jqBou) {
+            var jqCutB = Math.round(bPay * 0.22);
+            jqBou.monthlyFlowWen = (jqBou.monthlyFlowWen || 0) + jqCutB;
+            LS.State.addFactionWen(jqBou, jqCutB);
+          }
           if (Math.random() < 0.25) actor.infamy += 2;
           if (actor.isPlayer) LS.State.addLog("normal", style + "你在暗渠鬼市替黑道坐馆看场分赃，分得黑钱 " + LS.State.fmtWen(bPay) + "。", bChk.tag);
         } else {
@@ -432,6 +438,12 @@
         if (pitChk.ok) {
           var pitWin = LS.State.randInt(125, 220) * payMult;
           LS.State.addWen(actor, pitWin);
+          var xhPit = LS.State.getFaction("sect_xuehou");
+          if (xhPit) {
+            var xhCutP = Math.round(pitWin * 0.35);
+            xhPit.monthlyFlowWen = (xhPit.monthlyFlowWen || 0) + xhCutP;
+            LS.State.addFactionWen(xhPit, xhCutP);
+          }
           LS.Combat.inflictWound(actor, null, LS.State.randInt(4, 9), 0, null);
           if (actor.isPlayer && actor.alive) LS.State.addLog("combat", style + "你在地下铁笼浴血搏倒对手，庄家抛下赏钱 " + LS.State.fmtWen(pitWin) + "！", pitChk.tag);
         } else {

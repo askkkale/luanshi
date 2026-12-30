@@ -46,7 +46,6 @@
         }
       }
       var sk = actor.skills || {};
-      var pwr = (LS.Combat && LS.Combat.calcPower) ? LS.Combat.calcPower(actor) : 30;
       if (sk.yishu && sk.yishu.lv >= 32) return "doctor_staff";
       if (sk.suanchou && sk.suanchou.lv >= 32) return "accountant";
       if (sk.jianshang && sk.jianshang.lv >= 32) return "appraiser";
@@ -58,8 +57,9 @@
           (sk.xuanshu && sk.xuanshu.lv >= 32)) {
         return "artisan";
       }
-      if (pwr >= 72 && actor.hidden && actor.hidden.discipline >= 42) {
-        return "escort_guard";
+      if (actor.hidden && actor.hidden.discipline >= 42) {
+        var pwr = (LS.Combat && LS.Combat.calcPower) ? LS.Combat.calcPower(actor) : 30;
+        if (pwr >= 72) return "escort_guard";
       }
       if (actor.hidden && actor.hidden.discipline < 30 && actor.hidden.kindness < 32) {
         return "vagabond";
@@ -457,10 +457,13 @@
             cleanApps.push(aid);
             validStaffSlot[aid] = ind.id;
             ap.jobSlotId = ind.id;
-            ap.jobRoleType = "apprentice";
+            ap.jobRoleType = ap.jobRoleType === "laborer" ? "laborer" : "apprentice";
           }
         });
         ind.apprenticeIds = cleanApps;
+        if (!ind.accountantId && (ind.embezzledPoolWen || 0) > 0) {
+          ind.embezzledPoolWen = 0;
+        }
       });
 
       allActors.forEach(function (a) {
@@ -528,6 +531,29 @@
         }
       });
       return guards;
+    },
+
+    // v2.2.1 根据护场人员在本地铺面的真实席位生成准确称谓（根除东家亲自护场被误播为「铺面护院」）
+    describeShopDefenderRole: function (defender, x, y) {
+      if (!defender) return { prefix: "铺面护院", cap: "护院捉贼" };
+      var inds = this.getIndustriesAt(x, y);
+      for (var i = 0; i < inds.length; i++) {
+        var ind = inds[i];
+        if (ind.ownerId === defender.id) {
+          return { prefix: "【" + ind.name + "】东家", cap: "东家护场" };
+        }
+        var tm = LS.Data.getIndustryTypeMeta(ind.type);
+        if (ind.managerId === defender.id) {
+          return { prefix: "【" + ind.name + "】" + (tm.managerRole || "大掌柜"), cap: (tm.managerRole || "掌柜") + "拿贼" };
+        }
+        if (Array.isArray(ind.staffIds) && ind.staffIds.indexOf(defender.id) !== -1) {
+          return { prefix: "【" + ind.name + "】" + (tm.staffRole || "镖师"), cap: (tm.staffRole || "镖师") + "护场" };
+        }
+        if (ind.guardId === defender.id) {
+          return { prefix: "【" + ind.name + "】" + (tm.guardRole || "护院"), cap: "护院捉贼" };
+        }
+      }
+      return { prefix: "铺面护院", cap: "护院捉贼" };
     },
 
     // v2.2.0 四维经营账本（招牌口碑 × 账目清明 × 堂口安靖 × 掌柜统筹）
@@ -688,16 +714,26 @@
           return false;
         }
         if (emp.x === ind.x && emp.y === ind.y && emp.z === 0 && !emp.travel) {
+          var effType = (postType === "apprentice" && emp.jobRoleType === "laborer") ? "laborer" : postType;
           emp.jobAbsentDays = 0;
           emp.jobTenureDays = (emp.jobTenureDays || 0) + 1;
-          var wage = self.calcPostDailyWage ? self.calcPostDailyWage(ind, emp, postType) : 45;
+          var wage = self.calcPostDailyWage ? self.calcPostDailyWage(ind, emp, effType) : 45;
           LS.State.addWen(emp, wage);
           emp._todayJobSlotWen = (emp._todayJobSlotWen || 0) + wage;
 
-          if (postType === "apprentice") {
+          if (effType === "laborer") {
+            var labSk = tMeta.laborerSkill || tMeta.apprenticeSkill || "zaxue";
+            if (Math.random() < 0.45) {
+              var labExp = LS.State.calcMultipliedSkillExp(emp, labSk, 1.8, { focusMult: 1.0, stepMult: 1 });
+              LS.State.gainSkillExp(emp, labSk, labExp);
+            }
+          } else if (effType === "apprentice") {
             var appSk = self.getApprenticePracticeSkill ? self.getApprenticePracticeSkill(emp, ind) : (tMeta.apprenticeSkill || "zaxue");
-            var appExp = LS.State.calcMultipliedSkillExp(emp, appSk, 5.6, { focusMult: 1.0, stepMult: 1 });
+            var appExp = LS.State.calcMultipliedSkillExp(emp, appSk, 8.2, { focusMult: 1.0, stepMult: 1 });
             LS.State.gainSkillExp(emp, appSk, appExp);
+            if (LS.State.getLiteracyPct(emp) < 26 && Math.random() < 0.45) {
+              LS.State.addLiteracyExp(emp, 9, 28);
+            }
             if (!emp.isPlayer && LS.State.isAtBreakGate(emp, appSk) && (!emp.breakCd || (emp.breakCd[appSk] || 0) <= s.tick)) {
               LS.State.trySkillBreakthrough(emp, appSk, "craft_practice", { silentFail: true });
             }
@@ -790,7 +826,13 @@
 
         var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
         if (ind.managerId && !settleSingleWorker(ind, ind.managerId, "manager", tMeta)) ind.managerId = null;
-        if (ind.accountantId && !settleSingleWorker(ind, ind.accountantId, "accountant", tMeta)) ind.accountantId = null;
+        if (ind.accountantId && !settleSingleWorker(ind, ind.accountantId, "accountant", tMeta)) {
+          ind.accountantId = null;
+          ind.embezzledPoolWen = 0;
+        }
+        if (!ind.accountantId && (ind.embezzledPoolWen || 0) > 0) {
+          ind.embezzledPoolWen = 0;
+        }
         if (ind.guardId && !settleSingleWorker(ind, ind.guardId, "guard", tMeta)) ind.guardId = null;
 
         var keptStaff = [];
@@ -805,209 +847,6 @@
         });
         ind.apprenticeIds = keptApps;
       });
-    },
-
-    buyDeed: function (actor, indId) {
-      var ind = this.getIndustryById(indId);
-      if (!actor || !actor.alive || !ind) return false;
-      if (actor.x !== ind.x || actor.y !== ind.y || actor.z !== 0) {
-        if (actor.isPlayer) LS.State.addLog("normal", "置办产业地契须亲赴 (" + ind.x + "," + ind.y + ",0) " + ind.cityName + " 官牙立契过户。");
-        return false;
-      }
-      if (ind.ownerId || ind.inAuction) {
-        if (actor.isPlayer) {
-          LS.State.addLog("normal", ind.inAuction
-            ? ("【" + ind.name + "】正由官牙移交【奇珍拍卖会】公开竞拍，请赴拍卖席举牌竞夺！")
-            : ("【" + ind.name + "】已有东家【" + ind.ownerName + "】执掌地契，暂非闲置官产。"));
-        }
-        return false;
-      }
-      if ((actor.bounty || 0) >= 10) {
-        if (actor.isPlayer) LS.State.addLog("normal", "你身背重案海捕文书，官府牙行岂敢为你办理红契过户！");
-        return false;
-      }
-      var costWen = (ind.deedPriceTaels || 30) * 1000;
-      if (!LS.State.payWen(actor, costWen, true)) {
-        if (actor.isPlayer) LS.State.addLog("normal", "认购【" + ind.name + "】红契需纹银 " + LS.State.fmtWen(costWen) + "（支持直扣钱庄银票），囊中不足。");
-        return false;
-      }
-
-      var gov = LS.State.getFaction("gov_luozhou");
-      if (gov) {
-        LS.State.addFactionWen(gov, Math.round(costWen * 0.45));
-      }
-      if (actor.jobSlotId === ind.id) {
-        this.resignStaff(actor, true);
-      }
-      ind.ownerId = actor.id;
-      ind.ownerName = actor.name;
-      if (!Array.isArray(actor.estates)) actor.estates = [];
-      if (actor.estates.indexOf(ind.id) === -1) actor.estates.push(ind.id);
-      actor.occupationId = this.deriveNpcOccupation(actor);
-
-      var estNet = this.calcEstateDailyNetWen(ind).netWen;
-      LS.State.recordLife(actor, "斥资" + LS.State.fmtWen(costWen) + "盘下" + ind.cityName + "【" + ind.name + "】红契，自立为东家", { social: 4 }, true);
-      if (LS.State.pushRumor) {
-        LS.State.pushRumor(ind.cityKey, "传闻【" + actor.name + "】在" + ind.cityName + "豪掷 " + (ind.deedPriceTaels || 30) + " 两纹银盘下【" + ind.name + "】，正式立号当起了东家。", "industry");
-      }
-      var sCurD = LS.State.current;
-      var plD = sCurD && sCurD.player;
-      if (!actor.isPlayer && plD && plD.alive) {
-        var peerSameCity = (Array.isArray(plD.estates) && plD.estates.some(function (eid) {
-          var pInd = LS.Industry.getIndustryById(eid);
-          return pInd && pInd.x === ind.x && pInd.y === ind.y && pInd.type === ind.type;
-        })) || (plD.jobSlotId && (function () {
-          var jInd = LS.Industry.getIndustryById(plD.jobSlotId);
-          return jInd && jInd.x === ind.x && jInd.y === ind.y && jInd.type === ind.type;
-        })());
-        if (peerSameCity) {
-          LS.State.addLog("wealth", "【同业风声】【" + actor.name + "】盘下了同城同行字号" + ind.cityName + "【" + ind.name + "】，日后客源与匠师招揽免不得一番同业较量！");
-        }
-      }
-      if (actor.isPlayer) {
-        LS.State.addLog(
-          "important",
-          "【置契当东家】你斥资 " + LS.State.fmtWen(costWen) + " 自官牙盘下" + ind.cityName + "【" + ind.name +
-          "】地契！今后无论闭关苦修或游历四方皆享 100% 满效率，铺面每晚自动汇入净利（当前行情约 " + LS.State.fmtWen(estNet) + "/日）" +
-          (ind.type === "smithy" ? "，且可在自家铁坊免租炉费亲手锻打高品兵甲" : "") + "！"
-        );
-      }
-      return true;
-    },
-
-    findValidHeirForActor: function (deadActor, preferredHeir) {
-      var s = LS.State.current;
-      if (!s || !deadActor) return preferredHeir || null;
-      var allAlive = ([s.player].concat(s.npcs || [])).filter(function (x) {
-        return x && x.alive && x.id !== deadActor.id;
-      });
-      var directChildren = allAlive.filter(function (x) {
-        if (x.birthParentId === deadActor.id || x.adoptedById === deadActor.id) return true;
-        var r = deadActor.relLedger && deadActor.relLedger[x.id];
-        return r && /亲子|义子/.test(r.title || "") && (r.hatred || 0) < 45;
-      });
-      if (directChildren.length > 0) {
-        directChildren.sort(function (a, b) { return (b.isPlayer ? 100 : b.age) - (a.isPlayer ? 100 : a.age); });
-        return directChildren[0];
-      }
-      if (preferredHeir && preferredHeir.alive) return preferredHeir;
-      var kin = allAlive.filter(function (x) {
-        var r = deadActor.relLedger && deadActor.relLedger[x.id];
-        return r && /伴侣|师徒|义亲/.test(r.title || "") && (r.hatred || 0) < 35;
-      });
-      if (!kin.length) return null;
-      kin.sort(function (a, b) { return (b.isPlayer ? 100 : 0) - (a.isPlayer ? 100 : 0); });
-      return kin[0];
-    },
-
-    transferEstatesOnDeath: function (deadActor, preferredHeir, forceConfiscateReason) {
-      var s = LS.State.current;
-      if (!s || !deadActor || !Array.isArray(s.industries)) return;
-
-      if (deadActor.jobSlotId) {
-        this.resignStaff(deadActor, true);
-      }
-
-      var owned = s.industries.filter(function (ind) {
-        return ind.ownerId === deadActor.id;
-      });
-      if (!owned.length) return;
-
-      var heir = forceConfiscateReason ? null : this.findValidHeirForActor(deadActor, preferredHeir);
-      if (heir) {
-        if (!Array.isArray(heir.estates)) heir.estates = [];
-        var names = [];
-        owned.forEach(function (ind) {
-          ind.ownerId = heir.id;
-          ind.ownerName = heir.name;
-          ind.inAuction = false;
-          if (heir.jobSlotId === ind.id) {
-            LS.Industry.resignStaff(heir, true);
-          }
-          if (heir.estates.indexOf(ind.id) === -1) heir.estates.push(ind.id);
-          names.push("【" + ind.name + "】");
-        });
-        deadActor.estates = [];
-        LS.State.recordLife(heir, "承继先人【" + deadActor.name + "】名下恒产" + names.join("、"), { social: 3 }, true);
-        if (deadActor.isPlayer || heir.isPlayer) {
-          LS.State.addLog("important", "【家族恒产承继】【" + deadActor.name + "】名下" + names.join("、") + "红契已由传人【" + heir.name + "】合法袭承！");
-        }
-      } else {
-        if (!Array.isArray(s.seizedMarketPool)) s.seizedMarketPool = [];
-        var cNames = [];
-        owned.forEach(function (ind) {
-          ind.ownerId = null;
-          ind.ownerName = "官府罚没待拍";
-          ind.inAuction = true;
-          var startW = Math.round((ind.deedPriceTaels || 35) * 1000 * 0.65);
-          var reasonDesc = forceConfiscateReason || ("原东家【" + deadActor.name + "】无嗣身故，官府罚没充公上拍");
-          var deedLot = {
-            id: "lot_deed_" + s.tick + "_" + ind.id,
-            kind: "deed",
-            refId: ind.id,
-            isBlackOnly: false,
-            name: "红契【" + ind.cityName + "·" + ind.name + "】",
-            originDesc: reasonDesc,
-            startWen: startW,
-            bidWen: startW,
-            stepWen: Math.max(800, Math.round(startW * 0.12)),
-            bidderId: null,
-            bidderName: "暂无举牌",
-            sellerId: null,
-            sellerName: "洛州官牙"
-          };
-          if (s.auction && !s.auction.isBlack && s.auction.lots.length < 6) {
-            s.auction.lots.push(deedLot);
-          } else {
-            s.seizedMarketPool.push(deedLot);
-          }
-          cNames.push(ind.cityName + "【" + ind.name + "】");
-        });
-        deadActor.estates = [];
-        var msg = deadActor.name + (forceConfiscateReason ? ("因「" + forceConfiscateReason + "」被抄没家产") : "无嗣身故") + "，名下" + cNames.join("、") + "已移交【奇珍拍卖会】公开竞拍";
-        if (LS.State.pushRumor) {
-          LS.State.pushRumor(owned[0].cityKey, "坊间传闻：" + msg + "！", "industry");
-        }
-        LS.State.addLog("world", "【无主产罚没】" + msg + "！");
-      }
-    },
-
-    tryNpcBuyVacantDeed: function (actor) {
-      var s = LS.State.current;
-      if (!s || !actor || actor.isPlayer || !actor.alive || LS.State.isChild(actor) || actor.prison) return false;
-      if (actor.factionId === "sect_shaolin" || actor.roleTag === "四方行商" || (actor.bounty || 0) >= 10 || actor.z !== 0) return false;
-      var curEstCnt = Array.isArray(actor.estates) ? actor.estates.length : 0;
-      var totalW = LS.State.getTotalWen(actor);
-      if (curEstCnt >= 2 || (curEstCnt === 1 && totalW < 110000) || totalW < 42000) return false;
-
-      var allInds = s.industries || [];
-      var allVacant = allInds.filter(function (ind) { return !ind.ownerId && !ind.inAuction; });
-      if (allVacant.length <= 2) return false;
-
-      var cityInds = this.getIndustriesAt(actor.x, actor.y);
-      var cityVacant = cityInds.filter(function (ind) { return !ind.ownerId && !ind.inAuction; });
-      if (!cityVacant.length) return false;
-      if (cityInds.length >= 5 && cityVacant.length <= 1) return false;
-
-      var pool = [];
-      cityVacant.forEach(function (ind) {
-        var costW = (ind.deedPriceTaels || 35) * 1000;
-        if (totalW < costW + 15000) return;
-        var fit = 1.0;
-        if (ind.type === "clinic" && actor.skills.yishu.lv >= 45) fit = 2.6;
-        else if (ind.type === "smithy" && actor.skills.duanzao.lv >= 45) fit = 2.6;
-        else if (ind.type === "pawn" && actor.skills.jianshang && actor.skills.jianshang.lv >= 42) fit = 2.5;
-        else if (ind.type === "escort" && LS.Combat.calcPower(actor) >= 135) fit = 2.4;
-        else if ((ind.type === "tavern" || ind.type === "trade_depot" || ind.type === "farm") && actor.skills.shangjia.lv >= 35) fit = 1.8;
-        pool.push({ ind: ind, w: 12 * fit });
-      });
-      if (!pool.length) return false;
-      var picked = (LS.Events && LS.Events.weightedPick) ? LS.Events.weightedPick(pool) : pool[0];
-      return picked && picked.ind ? this.buyDeed(actor, picked.ind.id) : false;
-    },
-
-    confiscateOrTransferEstates: function (actor, partyHeir, reason) {
-      return this.transferEstatesOnDeath(actor, partyHeir, reason);
     }
   });
   if (LS.State && !LS.State.deriveOccupationId) {

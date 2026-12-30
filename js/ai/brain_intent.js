@@ -942,23 +942,26 @@
         (!this.isAtFundedSectHQ(p) && ((p.starveDays || 0) >= 1 || (LS.State.getTotalWen(p) + pPassive) < LS.World.calcLodgingCost("inn", p.x, p.y, true)));
 
       var triggered = false;
-      if (!skipPlayerIntent && p.alive && !playerInSurvivalEmergency) {
-        triggered = this.runInternalTrigger(p, hereNpcs);
-        if (!triggered && p.alive) {
-          // v2.1.5_2 玩家与后台 NPC 4日步长时间守恒：非「结交」意图下主动发起人际推演压至 9.5%/日（年均~34次，对齐 NPC 的 30.6次/年），另保留 12.5%/日 被动奇遇/他人来访
-          var sRoll = Math.random();
-          if (p.intent === "social") {
-            if (sRoll < 0.30) triggered = this.runSocialTrigger(p, hereNpcs, false);
-          } else if (sRoll < 0.095) {
-            triggered = this.runSocialTrigger(p, hereNpcs, false);
-          } else if (sRoll < 0.22) {
-            triggered = this.runSocialTrigger(p, hereNpcs, true);
+      if (!skipPlayerIntent && p.alive && LS.Schedule && LS.Schedule.runPlayerScheduledDay) {
+        LS.Schedule.runPlayerScheduledDay(p, hereNpcs);
+      } else {
+        if (!skipPlayerIntent && p.alive && !playerInSurvivalEmergency) {
+          triggered = this.runInternalTrigger(p, hereNpcs);
+          if (!triggered && p.alive) {
+            var sRoll = Math.random();
+            if (p.intent === "social") {
+              if (sRoll < 0.30) triggered = this.runSocialTrigger(p, hereNpcs, false);
+            } else if (sRoll < 0.095) {
+              triggered = this.runSocialTrigger(p, hereNpcs, false);
+            } else if (sRoll < 0.22) {
+              triggered = this.runSocialTrigger(p, hereNpcs, true);
+            }
           }
+          if (!triggered && p.alive && !p.prison) triggered = this.runEnvironmentTrigger(p);
         }
-        if (!triggered && p.alive && !p.prison) triggered = this.runEnvironmentTrigger(p);
-      }
-      if (!skipPlayerIntent && p.alive && !triggered) {
-        this.runIntentBrain(p, hereNpcs);
+        if (!skipPlayerIntent && p.alive && !triggered) {
+          this.runIntentBrain(p, hereNpcs);
+        }
       }
       if (p.alive) {
         this.refreshResultTraits(p);
@@ -984,8 +987,9 @@
               this.tryEmitPlayerOmenWarning(npc, p, "scheme");
             } else {
               var nRelP = npc.relLedger && npc.relLedger[p.id];
-              if (nRelP && (nRelP.hatred || 0) >= 44 && Math.abs(npc.x - p.x) + Math.abs(npc.y - p.y) <= 2) {
-                this.tryEmitPlayerOmenWarning(npc, p, "hunt");
+              var hasHeavyMalice = nRelP && ((nRelP.hatred || 0) >= 44 || (nRelP.covet || 0) >= 46 || (nRelP.leverage || 0) >= 35);
+              if (hasHeavyMalice && Math.abs(npc.x - p.x) + Math.abs(npc.y - p.y) <= 2) {
+                this.tryEmitPlayerOmenWarning(npc, p, (nRelP.hatred || 0) >= 44 ? "hunt" : "scheme");
               }
             }
             this.tryEmitKinDistressLetter(npc, p);

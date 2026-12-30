@@ -465,34 +465,10 @@
     },
 
     toggleMobileIntentSheet: function () {
-      var sheet = document.getElementById("mobile-intent-sheet");
-      if (!sheet) return;
-      var willShow = sheet.classList.contains("hidden");
-      if (willShow) {
-        this.renderMobileIntentSheet();
-        sheet.classList.remove("hidden");
-      } else {
-        sheet.classList.add("hidden");
-      }
-      this.syncThumbDock();
+      this.setMobileScreen("schedule");
     },
 
-    renderMobileIntentSheet: function () {
-      var sheet = document.getElementById("mobile-intent-sheet");
-      var s = LS.State.current;
-      if (!sheet || !s || !s.player) return;
-      var p = s.player;
-      var curMeta = LS.Data.INTENTS.filter(function (x) { return x.id === p.intent; })[0] || LS.Data.INTENTS[0];
-      var btns = LS.Data.INTENTS.map(function (it) {
-        var act = p.intent === it.id;
-        return "<button class='btn " + (act ? "btn-gold active" : "") + "' onclick='LS.UI.pickMobileIntent(\"" + it.id + "\")'>" +
-          "<strong>" + esc(it.name) + "</strong><div class='muted' style='font-size:10.5px'>" + esc(it.desc) + "</div></button>";
-      }).join("");
-      sheet.innerHTML =
-        "<div class='mis-head'><span>切换日常挂机志向（当前：<strong class='gold'>" + esc(curMeta.name) + "</strong>）</span>" +
-        "<button class='btn btn-sm' onclick='LS.UI.toggleMobileIntentSheet()'>收起 ▾</button></div>" +
-        "<div class='mis-grid'>" + btns + "</div>";
-    },
+    renderMobileIntentSheet: function () {},
 
     pickMobileIntent: function (intentId) {
       var sheet = document.getElementById("mobile-intent-sheet");
@@ -526,9 +502,12 @@
         var dispSpd = s.speed > 0 ? s.speed : (this._lastRunSpeed || 1);
         spdBtn.textContent = (dispSpd >= 9 ? "极速" : (dispSpd + "x")) + " ▸";
       }
-      var itMeta = LS.Data.INTENTS.filter(function (x) { return x.id === p.intent; })[0] || LS.Data.INTENTS[0];
-      var open = sheet && !sheet.classList.contains("hidden");
-      intBtn.textContent = "志向：" + itMeta.name + (open ? " ▾" : " ▴");
+      if (LS.Schedule && LS.Schedule.getShortSummaryText) {
+        intBtn.textContent = "日程：" + LS.Schedule.getShortSummaryText(p);
+      } else {
+        var itMeta = LS.Data.INTENTS.filter(function (x) { return x.id === p.intent; })[0] || LS.Data.INTENTS[0];
+        intBtn.textContent = "日程：" + itMeta.name;
+      }
     },
 
     updateSpeedButtons: function () {
@@ -545,17 +524,10 @@
       if (!s || !s.player) return;
       var p = s.player;
       if (wrap) {
-        wrap.innerHTML = "";
-        LS.Data.INTENTS.forEach(function (it) {
-          var b = document.createElement("button");
-          b.className = "btn btn-sm" + (p.intent === it.id ? " active" : "");
-          b.textContent = it.name;
-          b.title = it.desc;
-          b.addEventListener("click", function () {
-            LS.UI.setIntent(it.id);
-          });
-          wrap.appendChild(b);
-        });
+        var sumTxt = (LS.Schedule && LS.Schedule.getShortSummaryText) ? LS.Schedule.getShortSummaryText(p) : "默认排程";
+        wrap.innerHTML =
+          "<span class='tag tag-gold' style='font-size:11.5px;padding:3px 7px'>" + esc(sumTxt) + "</span> " +
+          "<button class='btn btn-sm btn-gold' onclick='LS.UI.openSchedulePage()'>排定日程 ▸</button>";
       }
       this.syncThumbDock();
     },
@@ -564,6 +536,11 @@
       var s = LS.State.current;
       var p = s.player;
       p.intent = intentId;
+      if (LS.Schedule && LS.Schedule.ensureSchedule) {
+        var sc = LS.Schedule.ensureSchedule(p);
+        var mapType = intentId === "wealth" ? "work_job" : (intentId === "social" ? "social_tea" : (intentId === "power" ? "faction_merit" : (intentId === "survive" ? "detox_rest" : (intentId === "wander" ? "wander_survey" : "train_martial"))));
+        sc.tasks = [{ id: "st_q1", type: mapType }];
+      }
       LS.State.save();
       this.renderIntentBar();
       this.renderAll(true);
@@ -651,10 +628,11 @@
         statusRight = "<span class='muted' style='font-size:11px'>" + esc(p.name) + "·" + p.age + "岁 ▸</span>";
       }
 
+      var maxEMob = (LS.Schedule && LS.Schedule.calcMaxEnergy) ? LS.Schedule.calcMaxEnergy(p) : 100;
       bar.innerHTML =
         "<div class='ms-metrics'>" +
         "<span>生机 <strong class='" + hCls + "'>" + healthPct + "%</strong></span>" +
-        "<span>体力 <strong class='" + sCls + "'>" + p.stamina + "</strong></span>" +
+        "<span>精力 <strong class='" + sCls + "'>" + p.stamina + "/" + maxEMob + "</strong></span>" +
         "<span>现钱 <strong class='gold'>" + LS.State.fmtWen(p.wen) + "</strong></span>" +
         (p.bankWen > 0 ? ("<span class='muted'>票" + LS.State.fmtWen(p.bankWen) + "</span>") : "") +
         "</div>" +

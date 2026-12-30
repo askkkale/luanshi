@@ -215,12 +215,20 @@
       };
     },
 
-    // 货担容量与大宗实物货殖读写
+    // v2.2.1 货担容量与角色膂力(str)+体魄(con)深度挂钩
     getCargoMax: function (actor) {
       if (!actor) return 5;
-      var cart = LS.Data.getCartMeta(actor.cartId || "cart_none");
-      var strBonus = Math.max(0, Math.floor(((actor.attrs && actor.attrs.str) || 30) / 35));
-      return (cart ? cart.cap : 5) + strBonus;
+      if (LS.Inventory && LS.Inventory.calcCargoMax) {
+        return LS.Inventory.calcCargoMax(actor);
+      }
+      var strV = (actor.attrs && actor.attrs.str) || 35;
+      var conV = (actor.attrs && actor.attrs.con) || 35;
+      var bodyVal = strV * 0.55 + conV * 0.45;
+      var cid = actor.cartId || "cart_none";
+      if (cid === "cart_caravan") return 68 + Math.round(bodyVal / 8);
+      if (cid === "cart_mule") return 30 + Math.round(bodyVal / 9);
+      if (cid === "cart_barrow") return 10 + Math.round(bodyVal / 7);
+      return this.clamp(Math.round(1 + bodyVal / 11), 3, 9);
     },
 
     getCargoUsed: function (actor) {
@@ -348,7 +356,8 @@
         schemes: 0, dutyCompleted: 0,
         socialPositive: 0, socialSkip: 0, socialOpen: 0, socialScheme: 0,
         npcSworn: 0, npcRomance: 0, npcParty: 0, sectPurged: 0, vaultRedeemed: 0,
-        divineForged: 0, peacefulLeftSect: 0, allyAssists: 0, unmotivatedAssassins: 0
+        divineForged: 0, peacefulLeftSect: 0, allyAssists: 0, unmotivatedAssassins: 0,
+        naturalOldDeaths: 0, chronicDeaths: 0, birthsTotal: 0
       };
     },
 
@@ -903,7 +912,14 @@
             snapText = cUsed > 0 ? ("押运 " + cUsed + " 担商货行经" + locTitle + "贩运套利") : ("驻足" + locTitle + "打探五城货殖行情");
           } else if (Array.isArray(cn.estates) && cn.estates.length > 0) {
             var firstInd = (LS.Industry && LS.Industry.getIndustryById) ? LS.Industry.getIndustryById(cn.estates[0]) : null;
-            snapText = "坐镇" + locTitle + "打理名下" + (firstInd ? ("【" + firstInd.name + "】") : "字号") + (cn.estates.length > 1 ? ("等" + cn.estates.length + "处恒产") : "");
+            var moreEstStr = cn.estates.length > 1 ? ("等" + cn.estates.length + "处恒产") : "";
+            if (firstInd && cn.x === firstInd.x && cn.y === firstInd.y && (cn.z || 0) === 0) {
+              snapText = "坐镇" + firstInd.cityName + "打理名下【" + firstInd.name + "】" + moreEstStr;
+            } else if (firstInd) {
+              snapText = "现驻足" + locTitle + "（名下执掌" + firstInd.cityName + "【" + firstInd.name + "】" + moreEstStr + "）";
+            } else {
+              snapText = "坐镇" + locTitle + "打理名下字号" + moreEstStr;
+            }
           } else if (cn.jobSlotId && LS.Industry && LS.Industry.getIndustryById) {
             var cInd = LS.Industry.getIndustryById(cn.jobSlotId);
             var cRole = LS.Industry.getActorJobRoleTitle ? LS.Industry.getActorJobRoleTitle(cn) : "把式";
@@ -1057,13 +1073,13 @@
           /(交锋|拆招|拔刃|迎战|死战|外伤|内伤|逼毒|染毒|伤毒危及性命|敷上【|服下【|失足滑落|强行下潜.*受阻|误触毒弩)/.test(txt)) {
         cat = "combat";
       } else if (rawTag === "martial" ||
-          /(演武|破阶率)/.test(chk) ||
-          /【(触及破阶玄关|破阶晋境|冲阶未果|调息待冲|触及天赋上限|灵光顿悟|武道顿悟|研读秘籍|生死印证·破障|名师喂招|前辈指点|指点后进|坊市购书|书肆淘谱|鬼市淘经|藏经阁请书|私下求购)】/.test(txt) ||
-          /(演练「|苦练「|破阶关窍|识字进度升至|传功堂启蒙|私塾听学|蒙学字卷自修|当前无法认字|暂无法自修《|参悟进至|习得《)/.test(txt)) {
+          /(演武|破阶率|百工实务)/.test(chk) ||
+          /【(触及破阶玄关|破阶晋境|冲阶未果|调息待冲|触及天赋上限|灵光顿悟|武道顿悟|研读秘籍[^】]*|百工专修[^】]*|生死印证·破障|名师喂招|前辈指点|指点后进|坊市购书|书肆淘谱|鬼市淘经|藏经阁请书|私下求购)】/.test(txt) ||
+          /(演练「|苦练「|专修「|破阶关窍|识字进度升至|传功堂启蒙|私塾听学|蒙学字卷自修|当前无法认字|暂无法自修《|参悟进至|习得《)/.test(txt)) {
         cat = "martial";
       } else if (rawTag === "social" ||
-          /(口才结交|巧言离间)/.test(chk) ||
-          /【(江湖急报|茶肆相交|闲聊打听|把酒言欢|以茶代酒|清茶论禅|虚与委蛇|冷言谢绝|投其所好|赠礼结欢|故友赠药|仗义施药|雪中送炭|解囊接济|同道同行|雇为护卫|雇佣护镖|同道赐|同道授经|同道承遗|同道挡刀|义结金兰|磕头拜师|喜结连理|春宵一刻|孽缘缠绵|采花孽缘|珠胎暗结|喜得麟儿|少年及冠|收徒抚孤|飞鸽回音|眼线寻踪|茶肆眼线|挑拨离间|冰释前嫌|顺手牵羊|灵目瞥见|暗施奇毒|拷问夺经|买凶|招揽贤才|投效势力|剃度赐号|蓄发还俗|功勋晋升|夺席上位|逼宫夺位|踢馆夺权|执掌大权|开宗立派|买官捐职|贿赂销案|塞钱消灾|蓄养私兵|斋醮赈济|探监代赎|死罪活免|破财保释|立场翻面|词条显影|起卦问数)】/.test(txt) ||
+          /(口才结交|巧言离间|美言解围|封口要挟)/.test(chk) ||
+          /【(江湖急报|茶肆相交|闲聊打听|把酒言欢|以茶代酒|清茶论禅|虚与委蛇|冷言谢绝|投其所好|赠礼结欢|故友赠药|仗义施药|悬壶义诊|百工搭手|美言解围|喝止欺凌|一饭之恩|前倨后恭|把柄要挟|买断阴私|雪中送炭|解囊接济|同道同行|雇为护卫|雇佣护镖|同道赐|同道授经|同道承遗|同道挡刀|义结金兰|磕头拜师|喜结连理|春宵一刻|孽缘缠绵|采花孽缘|珠胎暗结|喜得麟儿|少年及冠|收徒抚孤|飞鸽回音|眼线寻踪|茶肆眼线|挑拨离间|冰释前嫌|顺手牵羊|灵目瞥见|暗施奇毒|拷问夺经|买凶|招揽贤才|投效势力|剃度赐号|蓄发还俗|功勋晋升|夺席上位|逼宫夺位|踢馆夺权|执掌大权|开宗立派|买官捐职|贿赂销案|塞钱消灾|蓄养私兵|斋醮赈济|探监代赎|死罪活免|破财保释|立场翻面|词条显影|起卦问数)】/.test(txt) ||
           /(茶肆纵论天下|话不投机|护卫期满|拱手作别|门派贡献|势力招揽|结拜之议|遗孤|叛出【)/.test(txt)) {
         cat = "social";
       } else {

@@ -227,6 +227,13 @@
     },
 
     sellItem: function (actor, itemId, silent) {
+      if (actor && actor.isPlayer && LS.Inventory && LS.Inventory.isItemLocked(actor, "item:" + itemId)) {
+        if (!silent) {
+          var lm = LS.Data.getItemMeta(itemId);
+          LS.State.addLog("normal", "【行囊已锁】【" + (lm ? lm.name : itemId) + "】已被你加锁保护，请先解锁后再出售。");
+        }
+        return false;
+      }
       if (!LS.State.consumeItem(actor, itemId, 1)) return false;
       var meta = LS.Data.getItemMeta(itemId);
       var price = Math.max(15, Math.round(meta.price * (0.68 + actor.skills.shangjia.lv * 0.0025)));
@@ -524,13 +531,19 @@
         if (actor.isPlayer) LS.State.addLog("normal", "你身上已装备着【" + meta.name + "】。");
         return false;
       }
+      var rawPrice = Math.round(meta.price * (dis ? 1.4 : 1));
+      // v2.2.1 玩家购置新兵甲严禁自动折抵吞掉旧装备（旧装备完整卸入行囊 gearBag 保留，后台 NPC 保持折抵精简）
+      var isPlayerBagMode = !!(actor.isPlayer && LS.Inventory && LS.Inventory.stashCurrentEquippedToBag);
       var oldMeta = isArmor ? LS.Data.getArmorMeta(actor.armorId) : LS.Data.getWeaponMeta(actor.weaponId);
       var oldDur = isArmor ? (actor.armorDur || 80) : (actor.weaponDur || 80);
-      var tradeIn = (oldMeta && oldMeta.price > 150) ? Math.max(40, Math.round(oldMeta.price * 0.4 * (oldDur / 100))) : 0;
-      var rawPrice = Math.round(meta.price * (dis ? 1.4 : 1));
+      var tradeIn = (!isPlayerBagMode && oldMeta && oldMeta.price > 150)
+        ? Math.max(40, Math.round(oldMeta.price * 0.4 * (oldDur / 100)))
+        : 0;
       var netCost = Math.max(50, rawPrice - tradeIn);
       if (!LS.State.payWen(actor, netCost, true)) {
-        if (actor.isPlayer) LS.State.addLog("normal", "换购【" + meta.name + "】需补 " + LS.State.fmtWen(netCost) + "（原价 " + LS.State.fmtWen(rawPrice) + "，旧物折抵 " + LS.State.fmtWen(tradeIn) + "），囊中羞涩。");
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", "购置【" + meta.name + "】需纹银 " + LS.State.fmtWen(netCost) + "（支持钱庄银票），囊中羞涩。");
+        }
         return false;
       }
       if (ctx.bestSmithNpc && ctx.bestSmithNpc.alive) {
@@ -543,11 +556,17 @@
         LS.State.addFactionWen(zhujian, cutZ);
       }
       if (isArmor) {
+        var stashedA = isPlayerBagMode ? LS.Inventory.stashCurrentEquippedToBag(actor, true) : null;
         LS.State.equipArmor(actor, meta);
-        if (actor.isPlayer) LS.State.addLog("important", "【购置护甲】以旧甲折抵 " + LS.State.fmtWen(tradeIn) + "，实付 " + LS.State.fmtWen(netCost) + " 换上【" + meta.name + "（防护+" + meta.def + (meta.agiPen ? "，身法-" + meta.agiPen : "") + "）】。");
+        if (actor.isPlayer) {
+          LS.State.addLog("important", "【购置护甲】耗资 " + LS.State.fmtWen(netCost) + " 购入并穿戴【" + meta.name + "（防护+" + meta.def + (meta.agiPen ? "，身法-" + meta.agiPen : "") + "）】" + (stashedA ? ("（原【" + stashedA.name + "】已收归行囊）") : "") + "。");
+        }
       } else {
+        var stashedW = isPlayerBagMode ? LS.Inventory.stashCurrentEquippedToBag(actor, false) : null;
         LS.State.equipWeapon(actor, meta);
-        if (actor.isPlayer) LS.State.addLog("important", "【购置兵刃】以旧兵折抵 " + LS.State.fmtWen(tradeIn) + "，实付 " + LS.State.fmtWen(netCost) + " 购入【" + meta.name + "（" + LS.Data.getSkillName(meta.skill) + "系·威力+" + meta.power + "）】。");
+        if (actor.isPlayer) {
+          LS.State.addLog("important", "【购置兵刃】耗资 " + LS.State.fmtWen(netCost) + " 购入并佩上【" + meta.name + "（" + LS.Data.getSkillName(meta.skill) + "系·威力+" + meta.power + "）】" + (stashedW ? ("（原【" + stashedW.name + "】已收归行囊）") : "") + "。");
+        }
       }
       return true;
     },
@@ -582,6 +601,10 @@
     },
 
     coatWeaponPoison: function (actor) {
+      if (actor && actor.isPlayer && LS.Inventory && LS.Inventory.isItemLocked(actor, "item:venom")) {
+        LS.State.addLog("normal", "【行囊已锁】【奇毒散包】已加锁，请先解锁后再涂抹兵刃。");
+        return false;
+      }
       if (!LS.State.consumeItem(actor, "venom", 1)) {
         LS.State.addLog("normal", "行囊中缺少【奇毒散包】，无法为兵刃喂毒。");
         return false;
@@ -648,7 +671,8 @@
       }
 
       // 材料门槛：<= +14 九~七品初锻仅需铜钱；+15 ~ +23 六~四品百炼深锻需 1担生铁矿炭 或 1块玄铁矿石；>= +24 三~一品重铸必耗玄铁矿石
-      var hasOre = (actor.bag && (actor.bag.ore || 0) > 0);
+      var oreLocked = !!(actor.isPlayer && LS.Inventory && LS.Inventory.isItemLocked(actor, "item:ore"));
+      var hasOre = !oreLocked && (actor.bag && (actor.bag.ore || 0) > 0);
       var hasIronCargo = (actor.cargo && actor.cargo.g_iron && actor.cargo.g_iron.qty > 0);
       var matType = "none";
       if (curLv >= 24) {
@@ -809,7 +833,10 @@
       var chk = LS.Events.rollCheck(smith, dlv + Math.round((smith.attrs.str || 45) * 0.20), 128, "宗师熔玄铁铸神兵");
       LS.State.gainSkill(smith, "duanzao", 2, "craft_masterwork");
       if (!chk.ok) return false;
-      s.nextDivineWeaponTick = s.tick + LS.State.randInt(110, 170);
+      var extantDiv = ([s.player].concat(s.npcs || [])).filter(function (a) {
+        return a && a.alive && (a.weaponBonus || 0) >= 25;
+      }).length;
+      s.nextDivineWeaponTick = s.tick + LS.State.randInt(135, 195) + extantDiv * 14;
 
       var divPool = LS.Data.WEAPONS.filter(function (w) { return w.tier === 3; });
       if (!divPool.length) return false;

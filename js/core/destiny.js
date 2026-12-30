@@ -46,7 +46,7 @@
     {
       id: "unruly",
       seal: "惊鸿狂客",
-      hiddenRange: { kindness: [28, 52], discipline: [20, 42], social: [40, 74], explore: [62, 88], sensitivity: [48, 74], luck: [28, 86] },
+      hiddenRange: { kindness: [40, 56], discipline: [25, 43], social: [44, 74], explore: [62, 88], sensitivity: [44, 68], luck: [30, 86] },
       omen: "傲骨疏狂，喜探绝险；奇遇破障与鬼市变现得心应手，然难耐门规考勤羁束。"
     },
     {
@@ -106,6 +106,9 @@
       s.graves = snap.graves;
       s.logs = snap.logs;
       LS.State.rebuildActorIndex(s);
+      if (LS.Industry && LS.Industry._rebuildIndustryFastIndex) {
+        LS.Industry._rebuildIndustryFastIndex(s);
+      }
     },
 
     _rollBalancedAttrs: function (originTitle) {
@@ -317,10 +320,10 @@
           (smShop && smShop.staffIds && smShop.staffIds[0] ? LS.State.findActor(smShop.staffIds[0]) : null) ||
           this._pickAliveNpc(s, function (n) { return !n.factionId && n.x === card.x && n.y === card.y; }, usedIds);
         if (smRival && smRival.alive && !usedIds[smRival.id]) {
-          card.rival = { id: smRival.id, name: smRival.name, role: smShop ? "同铺师兄" : "同行铁工", label: "争席对头", hatred: 24, favor: -20, note: "同铺争抢掌炉转正名额互生嫌隙" };
+          card.rival = { id: smRival.id, name: smRival.name, role: smShop ? "同铺师兄" : "同行铁工", label: "暗嫉师兄", unidirectional: true, envy: 44, scorn: 22, favor: -14, note: "忌惮你分薄掌炉出师机缘暗生嫉恨" };
         }
-        card.boonDesc = "实占【" + (card.shopName || "铁坊") + "】司炉小工席稳拿日薪，携【行军风箱铁砧】与铁矿手札";
-        card.baneDesc = "坐班日练武心神按 74% 折算；同铺师兄卡位，须攒满工龄手艺竞夺掌炉席";
+        card.boonDesc = "实占【" + (card.shopName || "铁坊") + "】司炉铁徒席全天随师学艺，携【行军风箱铁砧】与铁矿手札";
+        card.baneDesc = "全天浸淫炉火实务；同铺师兄暗怀嫉恨，须防其在掌事面前进谗排挤";
 
       } else if (originTitle === "药铺杂役") {
         var clinics = (s.industries || []).filter(function (ind) { return ind.type === "clinic"; });
@@ -349,10 +352,10 @@
         }
         var clRival = this._pickAliveNpc(s, function (n) { return n.roleTag === "江湖术医" || (clShop && n.jobSlotId === clShop.id); }, usedIds);
         if (clRival) {
-          card.rival = { id: clRival.id, name: clRival.name, role: clRival.roleTag || "同业药工", label: "同行冤家", hatred: 32, favor: -26, note: "曾揭穿其劣药假方结下梁子" };
+          card.rival = { id: clRival.id, name: clRival.name, role: clRival.roleTag || "同业药工", label: "暗嫉同行", unidirectional: true, envy: 42, covet: 24, favor: -14, note: "眼红你受药庐师长看重且身怀灵药" };
         }
-        card.boonDesc = "实占【" + (card.shopName || "药庐") + "】抓药小工席，携灵药丹散与云崖药圃坐标手札";
-        card.baneDesc = "坐班日练武 74% 分心；怀揣灵药且遭同行术医记恨，出城采药须防暗算";
+        card.boonDesc = "实占【" + (card.shopName || "药庐") + "】悬壶医徒席（医毒同源禀赋），携灵药丹散与云崖药圃手札";
+        card.baneDesc = "全天专修药庐实务；怀揣灵药且遭同行暗中眼红，出城采药须防暗算";
 
       } else if (originTitle === "破落书生") {
         var shHub = Math.random() < 0.55 ? { x: 0, y: 0, n: "洛州孤城" } : { x: 4, y: 3, n: "万金商镇" };
@@ -382,10 +385,10 @@
           card.ally = { id: shAlly.id, name: shAlly.name, role: shAlly.roleTag || "商界东家", label: "先父故交", favor: 36, grace: 14, note: "昔年曾受你书香先父恩惠" };
         }
         var shFoe = this._pickAliveNpc(s, function (n) {
-          return n.factionId === "sect_jieqing" || n.factionId === "sect_xuehou" || (!n.factionId && n.hidden && n.hidden.kindness <= 32);
+          return n.factionId === "sect_jieqing" || n.factionId === "sect_xuehou" || (!n.factionId && n.hidden && n.hidden.kindness <= 32 && n.hidden.discipline <= 44);
         }, usedIds);
         if (shFoe) {
-          card.rival = { id: shFoe.id, name: shFoe.name, role: shFoe.rank || "江湖恶徒", label: "觊觎恶客", hatred: 28, favor: -25, note: "风闻你家藏旧谱《" + famBook.name + "》暗起贪念" };
+          card.rival = { id: shFoe.id, name: shFoe.name, role: shFoe.rank || "江湖恶徒", label: "暗处觊觎", unidirectional: true, covet: 52, scorn: 24, favor: -12, note: "风闻你家藏旧谱《" + famBook.name + "》暗起觊觎" };
         }
         card.boonDesc = "高识字通算筹鉴宝，怀家传" + D.getGradeRule(famBook.grade).name + "《" + famBook.name + "》(参悟" + card.manualPct + "%，再读数日即满50%可手抄寄拍变现)";
         card.baneDesc = "肩不能挑体魄赢弱；匹夫无罪怀璧其罪，随身孤本极易引来同格恶徒盗书劫掠";
@@ -453,7 +456,7 @@
         }
         var rgFoe = this._pickAliveNpc(s, function (n) { return n.factionId === "gov_luozhou" && n.rankLv <= 2; }, usedIds);
         if (rgFoe) {
-          card.rival = { id: rgFoe.id, name: rgFoe.name, role: "洛州镇守府·" + rgFoe.rank, label: "盯梢捕快", hatred: 32, favor: -30, note: "早年街巷滋事屡被其盘查盯梢" };
+          card.rival = { id: rgFoe.id, name: rgFoe.name, role: "洛州镇守府·" + rgFoe.rank, label: "盯梢捕快", unidirectional: true, suspicion: 46, scorn: 18, favor: -14, note: "早年街巷滋事留有案底遭其公事盯梢" };
         }
         card.boonDesc = "熟门熟路直通洛州暗渠鬼市，备齐飞爪火折摸金铁锹，手握 1 处地底前朝古墓坐标";
         card.baneDesc = "初带坊间恶名(" + card.infamy + ")且被州衙捕快盯梢，街头犯事极易从重拿问，名门正派轻易不收";
@@ -514,7 +517,7 @@
         }
         var scRival = this._pickAliveNpc(s, function (n) { return n.factionId === pickedFid && n.rankLv <= 1; }, usedIds);
         if (scRival) {
-          card.rival = { id: scRival.id, name: scRival.name, role: card.locLabel + "·" + scRival.rank, label: "卡位师兄", hatred: 24, favor: -20, note: "忌惮你分薄外门晋升名额常加刁难" };
+          card.rival = { id: scRival.id, name: scRival.name, role: card.locLabel + "·" + scRival.rank, label: "欺生师兄", unidirectional: true, envy: 38, scorn: 28, favor: -14, note: "忌惮你分薄外门晋升名额暗怀嫉慢" };
         }
         var bkMeta = D.getManualMeta(card.manualId);
         card.boonDesc = "直占【" + (card.factionName || "名门") + "】外门实席享山门公厨管饱，授《" + (bkMeta ? bkMeta.name : "入门谱") + "》";
@@ -546,7 +549,7 @@
         }
         var mnFoe = this._pickAliveNpc(s, function (n) { return !n.factionId && n.hidden && n.hidden.kindness <= 32; }, usedIds);
         if (mnFoe) {
-          card.rival = { id: mnFoe.id, name: mnFoe.name, role: "恶霸把头", label: "黑矿恶头", hatred: 40, favor: -36, note: "克扣工钱遭你反抗逃离，怀恨在心" };
+          card.rival = { id: mnFoe.id, name: mnFoe.name, role: "恶霸把头", label: "黑矿恶头", unidirectional: true, scorn: 44, covet: 34, favor: -20, note: "视你为逃矿苦力欲敲诈你背出之矿" };
         }
         card.boonDesc = "筋骨强横落脚【朔风边集】，随身背 2 担生铁矿炭可当场变现，独握地底【玄铁富矿脉】秘道";
         card.baneDesc = "目不识丁(识字≤5%)，百工冲破30级玄关与参悟高品武谱前须先攒钱赴私塾启蒙扫盲";
@@ -602,6 +605,11 @@
           LS.State.ensureSkillLvWithAptFloor(p, sid, card.skillsBoost[sid]);
         }
       });
+      if (p.skills.yishu && p.skills.dushu) {
+        var pMedApt = Math.max(p.skills.yishu.apt, p.skills.dushu.apt);
+        p.skills.yishu.apt = pMedApt;
+        p.skills.dushu.apt = pMedApt;
+      }
 
       // 装备与行囊货担
       var wm = LS.Data.getWeaponMeta(card.weaponId || "w_dagger");
@@ -740,14 +748,35 @@
       if (card.rival) {
         var rivNpc = LS.State.findActor(card.rival.id);
         if (rivNpc && rivNpc.alive) {
-          LS.State.adjustRel(rivNpc, p, { hatred: card.rival.hatred, favor: card.rival.favor }, card.rival.hatred >= 45 ? "死仇" : null, { note: card.rival.note, heavyNote: true });
-          LS.State.adjustRel(p, rivNpc, { hatred: Math.round(card.rival.hatred * 0.9), favor: card.rival.favor }, card.rival.label, { note: card.rival.note, heavyNote: true });
-          tieNotes.push(card.rival.label + "【" + rivNpc.name + "】");
+          if (card.rival.unidirectional) {
+            LS.State.adjustRel(
+              rivNpc,
+              p,
+              {
+                favor: card.rival.favor || -12,
+                covet: card.rival.covet || 0,
+                envy: card.rival.envy || 0,
+                suspicion: card.rival.suspicion || 0,
+                scorn: card.rival.scorn || 0,
+                leverage: card.rival.leverage || 0
+              },
+              null,
+              { note: card.rival.note, heavyNote: true, noTouch: true }
+            );
+            tieNotes.push("暗流窥伺：" + card.rival.label);
+          } else {
+            LS.State.adjustRel(rivNpc, p, { hatred: card.rival.hatred, favor: card.rival.favor }, card.rival.hatred >= 45 ? "死仇" : null, { note: card.rival.note, heavyNote: true });
+            LS.State.adjustRel(p, rivNpc, { hatred: Math.round(card.rival.hatred * 0.9), favor: card.rival.favor }, card.rival.label, { note: card.rival.note, heavyNote: true });
+            tieNotes.push(card.rival.label + "【" + rivNpc.name + "】");
+          }
         }
       }
 
       if (LS.Industry && LS.Industry.reconcileIndustryLinks) {
         LS.Industry.reconcileIndustryLinks(s);
+      }
+      if (LS.Schedule && LS.Schedule.initDefaultSchedule) {
+        LS.Schedule.initDefaultSchedule(p);
       }
       if (LS.Events && LS.Events.refreshResultTraits) {
         LS.Events.refreshResultTraits(p);

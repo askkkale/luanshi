@@ -180,26 +180,52 @@
         : (wMeta ? LS.Data.getSkillName(wMeta.skill) : "外功");
       var bestNowSk = LS.Combat.getBestCombatSkill(p);
       var pMeta = p.weaponPoison ? LS.Data.POISONS.filter(function (x) { return x.id === p.weaponPoison; })[0] : null;
+      var wLocked = LS.Inventory && LS.Inventory.isItemLocked(p, "equipped:weapon");
+      var aLocked = LS.Inventory && LS.Inventory.isItemLocked(p, "equipped:armor");
+      var canUnequipW = p.alive && !p.prison && p.weaponId && p.weaponId !== "w_dagger";
+      var canUnequipA = p.alive && !p.prison && p.armorId && p.armorId !== "a_cloth";
       var equipCard =
-        "<div class='card'><div class='card-title'><span>随身兵甲（九品制·胎骨封顶）</span><span class='muted'>耐久 " + (p.weaponDur !== undefined ? p.weaponDur : 100) + "% / " + (p.armorDur !== undefined ? p.armorDur : 100) + "%</span></div>" +
-        "<div style='font-size:12px;margin-bottom:3px'>兵刃：<span class='gold'>【" + wGradeStr + "】" + esc(p.weaponName || "徒手") + " (+" + (p.weaponBonus || 0) + "/上限+" + wForgeMax + ")</span>" +
+        "<div class='card'><div class='card-title'><span>随身兵甲（九品制·新装入囊不顶旧器）</span><span class='muted'>耐久 " + (p.weaponDur !== undefined ? p.weaponDur : 100) + "% / " + (p.armorDur !== undefined ? p.armorDur : 100) + "%</span></div>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:12px;margin-bottom:4px'><div>兵刃：<span class='gold'>【" + wGradeStr + "】" + esc(p.weaponName || "徒手") + " (+" + (p.weaponBonus || 0) + "/上限+" + wForgeMax + ")</span>" +
         (p.weaponLegacyTag ? (" <span class='tag tag-purple'>" + esc(p.weaponLegacyTag) + "</span>") : "") +
         (wMeta ? (" <span class='muted'>[" + esc(wCompatStr) + "·" + (wMeta.style === "blunt" ? "重钝伤内" : "锋锐伤外") + "]</span>") : "") +
-        (bestNowSk.matchRatio < 1 ? (" <span class='red' style='font-size:11px'>(当前主招「" + esc(bestNowSk.name) + "」有效锋芒+" + bestNowSk.effWeapon + ")</span>") : "") +
-        (bestNowSk.effLv !== undefined && bestNowSk.effLv < bestNowSk.lv ? (" <span class='red' style='font-size:11px'>(内功托底招式折算 " + bestNowSk.effLv + "/" + bestNowSk.lv + "级)</span>") : "") + "</div>" +
-        "<div style='font-size:12px'>护甲：<span class='blue'>【" + aGradeStr + "】" + esc(p.armorName || (aMeta ? aMeta.name : "粗布短打")) + " (+" + (p.armorBonus || 0) + "/上限+" + aForgeMax + ")</span>" +
+        (bestNowSk.matchRatio < 1 ? (" <span class='red' style='font-size:11px'>(主招有效锋芒+" + bestNowSk.effWeapon + ")</span>") : "") + "</div>" +
+        (canUnequipW ? ("<div style='display:flex;gap:3px;flex-shrink:0'><button class='btn btn-sm " + (wLocked ? "btn-gold" : "") + "' title='加锁后禁止误卖/寄拍，挂机绝境除外' onclick='LS.UI.toggleBagLock(\"equipped:weapon\",\"\")'>" + (wLocked ? "🔒已锁" : "🔓锁") + "</button><button class='btn btn-sm' onclick='LS.UI.doUnequipGear(false)'>卸下</button></div>") : "") +
+        "</div>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:12px'><div>护甲：<span class='blue'>【" + aGradeStr + "】" + esc(p.armorName || (aMeta ? aMeta.name : "粗布短打")) + " (+" + (p.armorBonus || 0) + "/上限+" + aForgeMax + ")</span>" +
         (aMeta && aMeta.agiPen ? (" <span class='muted'>[身法-" + aMeta.agiPen + "]</span>") : "") + "</div>" +
+        (canUnequipA ? ("<div style='display:flex;gap:3px;flex-shrink:0'><button class='btn btn-sm " + (aLocked ? "btn-gold" : "") + "' onclick='LS.UI.toggleBagLock(\"equipped:armor\",\"\")'>" + (aLocked ? "🔒已锁" : "🔓锁") + "</button><button class='btn btn-sm' onclick='LS.UI.doUnequipGear(true)'>卸下</button></div>") : "") +
+        "</div>" +
         (pMeta ? ("<div class='purple' style='font-size:11.5px;margin-top:4px'>兵刃血槽：已喂【" + pMeta.name + "】</div>") : "") +
         "</div>";
 
+      var gearArr = Array.isArray(p.gearBag) ? p.gearBag : [];
+      var gearBagRows = gearArr.map(function (g) {
+        if (!g) return "";
+        var gGrade = LS.Data.getGearGradeNameByBonus(g.bonus || 4, !!g.isArmor);
+        var estSell = (LS.Inventory && LS.Inventory.estimateGearSellWen) ? LS.Inventory.estimateGearSellWen(p, g) : 120;
+        var canConsignG = !!(s.auction && t.hasMarket && p.z === 0 && (g.bonus || 0) >= 12);
+        return "<div class='list-row'>" +
+          "<div><span class='" + (g.isArmor ? "blue" : "gold") + "'>【" + gGrade + "】" + esc(g.name) + " (+" + g.bonus + ")</span>" +
+          (g.legacyTag ? (" <span class='tag tag-purple'>" + esc(g.legacyTag) + "</span>") : "") +
+          " <span class='muted' style='font-size:11px'>耐久" + (g.dur !== undefined ? g.dur : 100) + "%</span></div>" +
+          "<div style='display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end'>" +
+          "<button class='btn btn-sm " + (g.locked ? "btn-gold" : "") + "' onclick='LS.UI.toggleBagLock(\"\",\"" + g.uid + "\")'>" + (g.locked ? "🔒已锁" : "🔓锁") + "</button>" +
+          (p.alive && !p.prison ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doEquipFromBag(\"" + g.uid + "\")'>佩带</button>") : "") +
+          (canConsignG ? ("<button class='btn btn-sm' " + (g.locked ? "disabled title='已上锁保护'" : "") + " onclick='LS.UI.doConsignBagGear(\"" + g.uid + "\")'>寄拍</button>") : "") +
+          (t.hasMarket && p.alive ? ("<button class='btn btn-sm' " + (g.locked ? "disabled title='已上锁保护'" : "") + " onclick='LS.UI.doSellBagGear(\"" + g.uid + "\")'>售(" + LS.State.fmtWen(estSell) + ")</button>") : "") +
+          "</div></div>";
+      }).join("");
+
       var bagKeys = Object.keys(p.bag).filter(function (k) { return p.bag[k] > 0; });
-      var bagListHtml = bagKeys.length ? bagKeys.map(function (k) {
+      var bagListHtml = bagKeys.map(function (k) {
         var im = LS.Data.getItemMeta(k);
-        var btns = "";
+        var isLocked = !!(LS.Inventory && LS.Inventory.isItemLocked(p, "item:" + k));
+        var btns = "<button class='btn btn-sm " + (isLocked ? "btn-gold" : "") + "' title='上锁后防误卖与挂机变卖（仅濒死绝境触发求生取舍）' onclick='LS.UI.toggleBagLock(\"item:" + k + "\",\"\")'>" + (isLocked ? "🔒已锁" : "🔓锁") + "</button> ";
         if (im.type === "med" && p.alive) {
           btns += "<button class='btn btn-sm' onclick='LS.UI.useMed(\"" + k + "\")'>服用</button> ";
         }
-        if (k === "venom" && p.alive) {
+        if (k === "venom" && p.alive && !isLocked) {
           btns += "<button class='btn btn-sm' onclick='LS.UI.coatPoison()'>涂刃</button> ";
         }
         if (k === "anvil_kit" && p.alive && !p.prison) {
@@ -209,11 +235,14 @@
           }
         }
         if (t.hasMarket && p.alive) {
-          btns += "<button class='btn btn-sm' onclick='LS.UI.sellBagItem(\"" + k + "\")'>售卖</button>";
+          btns += "<button class='btn btn-sm' " + (isLocked ? "disabled title='已上锁保护'" : "") + " onclick='LS.UI.sellBagItem(\"" + k + "\")'>售卖</button>";
         }
         return "<div class='list-row'><div><span class='gold'>" + esc(im.name) + "</span> ×" + p.bag[k] +
-          "<div class='muted' style='font-size:11px'>" + esc(im.desc) + "</div></div><div>" + btns + "</div></div>";
-      }).join("") : "<div class='muted'>行囊空空如也</div>";
+          "<div class='muted' style='font-size:11px'>" + esc(im.desc) + "</div></div><div style='display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end'>" + btns + "</div></div>";
+      }).join("");
+      var combinedBagHtml = (gearBagRows || bagListHtml)
+        ? (gearBagRows + bagListHtml)
+        : "<div class='muted'>行囊空空如也</div>";
 
       var bookIds = Object.keys(p.bookProgress || {});
       var manualHtml = bookIds.length ? bookIds.map(function (bid) {
@@ -234,16 +263,19 @@
       var cargoHtml = cargoKeys.length ? cargoKeys.map(function (gid) {
         var gm = LS.Data.getGoodMeta(gid);
         var en = p.cargo[gid];
+        var cLocked = !!(LS.Inventory && LS.Inventory.isItemLocked(p, "cargo:" + gid));
         return "<div class='list-row'><div><span class='gold'>" + esc(gm ? gm.name : gid) + "</span> ×" + en.qty + "担" +
           "<span class='muted' style='font-size:11px'> (进货均价 " + (en.avgCost > 0 ? LS.State.fmtWen(en.avgCost) : "自采0本") + ")</span></div>" +
-          (t.hasMarket && p.z === 0 && p.alive ? ("<button class='btn btn-sm' onclick='LS.UI.tradeGood(\"" + gid + "\", -999)'>全售</button>") : "") +
-          "</div>";
-      }).join("") : "<div class='muted' style='font-size:11.5px'>货担空置（可在山野采猎刨矿，或于五大商埠「四方商行」购入特产跨城贩卖）</div>";
+          "<div style='display:flex;gap:3px'>" +
+          "<button class='btn btn-sm " + (cLocked ? "btn-gold" : "") + "' onclick='LS.UI.toggleBagLock(\"cargo:" + gid + "\",\"\")'>" + (cLocked ? "🔒已锁" : "🔓锁") + "</button>" +
+          (t.hasMarket && p.z === 0 && p.alive ? ("<button class='btn btn-sm' " + (cLocked ? "disabled" : "") + " onclick='LS.UI.tradeGood(\"" + gid + "\", -999)'>全售</button>") : "") +
+          "</div></div>";
+      }).join("") : "<div class='muted' style='font-size:11.5px'>货担空置（运力随膂力+体魄及车马增长；可在山野采猎刨矿或四方商行跨城贩货）</div>";
 
       return equipCard +
-        "<div class='card'><div class='card-title'><span>商货车担 (" + cargoUsed + "/" + cargoMax + "担)</span><span class='muted'>" + esc(cartMeta.name) + "</span></div>" + cargoHtml + "</div>" +
-        "<div class='card'><div class='card-title'><span>已习功法秘籍 (" + bookIds.length + ")</span></div><div>" + manualHtml + "</div></div>" +
-        "<div class='card'><div class='card-title'><span>随身行囊细软</span></div>" + bagListHtml + "</div>";
+        "<div class='card'><div class='card-title'><span>随身行囊 · 兵甲细软 (" + (gearArr.length + bagKeys.length) + ")</span><button class='btn btn-sm' onclick='LS.UI.doOrganizeBag()'>一键整理</button></div>" + combinedBagHtml + "</div>" +
+        "<div class='card'><div class='card-title'><span>商货车担 (" + cargoUsed + "/" + cargoMax + "担 · 筋骨运力)</span><span class='muted'>" + esc(cartMeta.name) + "</span></div>" + cargoHtml + "</div>" +
+        "<div class='card'><div class='card-title'><span>已习功法秘籍 (" + bookIds.length + ")</span></div><div>" + manualHtml + "</div></div>";
     },
 
     renderCharSidebar: function (s, p, includeMobileSubPanes) {
@@ -358,6 +390,8 @@
       var canExpelQi = p.alive && ((p.poisons.stagnant || 0) >= 10 || LS.State.totalPoisons(p) >= 12);
       var pinnedHtml = this.buildPinnedMonitorHtml(s, p);
       var idChipsHtml = this.buildIdentityChipsHtml(s, p);
+      var maxESide = (LS.Schedule && LS.Schedule.calcMaxEnergy) ? LS.Schedule.calcMaxEnergy(p) : 100;
+      var stamPct = Math.min(100, Math.round((p.stamina / Math.max(1, maxESide)) * 100));
 
       this.setHtmlKeepScroll("left-char",
         deadBanner +
@@ -381,10 +415,10 @@
         bgStr + custodyHtml + hungerHtml +
         "</div>" +
         (p.lastLivingStr ? ("<div class='muted' style='margin-top:4px;font-size:10.5px'>昨日：" + esc(p.lastLivingStr) + "</div>") : "") +
-        "<div style='margin-top:5px;font-size:11px' class='muted'>生机 (" + healthPct + "%) / 体力 (" + p.stamina + "/100)</div>" +
+        "<div style='margin-top:5px;font-size:11px' class='muted'>生机 (" + healthPct + "%) / 精力 (" + p.stamina + "/" + maxESide + ")</div>" +
         "<div style='display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:2px'>" +
         "<div class='bar-wrap'><div class='bar-fill " + healthCls + "' style='width:" + healthPct + "%'></div></div>" +
-        "<div class='bar-wrap'><div class='bar-fill " + stamCls + "' style='width:" + p.stamina + "%'></div></div>" +
+        "<div class='bar-wrap'><div class='bar-fill " + stamCls + "' style='width:" + stamPct + "%'></div></div>" +
         "</div></div>" +
         "<div class='card'><div class='card-title'><span>六维与容貌</span><span class='muted' style='font-size:10.5px'>决定武艺百工检定与气血</span></div><div class='kv-grid-3'>" + attrHtml + "</div></div>" +
         pinnedHtml +
@@ -411,6 +445,24 @@
     },
     sellBagItem: function (itemId) {
       this.act(function () { LS.Events.Economy.sellItem(LS.State.current.player, itemId); });
+    },
+    toggleBagLock: function (lockKey, gearUid) {
+      this.act(function () { LS.Inventory.toggleLock(LS.State.current.player, lockKey, gearUid); });
+    },
+    doOrganizeBag: function () {
+      this.act(function () { LS.Inventory.organizeBag(LS.State.current.player, false); });
+    },
+    doUnequipGear: function (isArmor) {
+      this.act(function () { LS.Inventory.unequipToBag(LS.State.current.player, !!isArmor); });
+    },
+    doEquipFromBag: function (uid) {
+      this.act(function () { LS.Inventory.equipFromBag(LS.State.current.player, uid); });
+    },
+    doSellBagGear: function (uid) {
+      this.act(function () { LS.Inventory.sellGearFromBag(LS.State.current.player, uid, false); });
+    },
+    doConsignBagGear: function (uid) {
+      this.act(function () { LS.Inventory.consignGearFromBag(LS.State.current.player, uid); });
     },
     coatPoison: function () {
       this.act(function () { LS.Events.Economy.coatWeaponPoison(LS.State.current.player); });

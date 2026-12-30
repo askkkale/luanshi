@@ -77,10 +77,16 @@
         actor.hidden.chronicProg = LS.State.clamp(actor.hidden.chronicProg + actor.chronics.length * 2, 0, 100);
       }
       if (actor.hidden.chronicProg >= 100) {
+        if (LS.State.current && LS.State.current.auditStats) {
+          LS.State.current.auditStats.chronicDeaths = (LS.State.current.auditStats.chronicDeaths || 0) + 1;
+        }
         LS.State.killActor(actor, "体内沉疴暗疾全面崩发，五脏枯竭", null);
         return;
       }
       if (actor.age >= actor.hidden.maxAge && Math.random() < 0.035) {
+        if (LS.State.current && LS.State.current.auditStats) {
+          LS.State.current.auditStats.naturalOldDeaths = (LS.State.current.auditStats.naturalOldDeaths || 0) + 1;
+        }
         LS.State.killActor(actor, "寿元耗尽，油尽灯枯而终", null);
         return;
       }

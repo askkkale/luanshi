@@ -207,6 +207,16 @@
       }
 
       var totalMoney = LS.State.getTotalWen(actor);
+      if (t.hasMarket && actor.z <= 0 && totalMoney < 1500) {
+        if (!actor.isPlayer && Array.isArray(actor.estates) && actor.estates.length > 0 && LS.Industry && LS.Industry.tryNpcDistressSellDeed) {
+          LS.Industry.tryNpcDistressSellDeed(actor, 2400, "重伤奇毒危及性命变卖恒产延医");
+          totalMoney = LS.State.getTotalWen(actor);
+        } else if (actor.isPlayer && (wTotals.sum >= 85 || pTotals >= 58 || actor.wounds.head.int >= 52 || actor.wounds.torso.int >= 52) &&
+                   LS.Inventory && LS.Inventory.tryDesperateUnlockLiquidation) {
+          LS.Inventory.tryDesperateUnlockLiquidation(actor, 1500, "重创奇毒垂死筹钱延医", 2.25);
+          totalMoney = LS.State.getTotalWen(actor);
+        }
+      }
       if (t.hasMarket && actor.z <= 0) {
         if (totalMoney >= 2200) {
           this.Economy.clinicTreat(actor, "all", !actor.isPlayer);
@@ -548,25 +558,40 @@
       var wMeta = LS.Data.getWeaponMeta(actor.weaponId);
       var wBonus = Math.max(actor.weaponBonus || 0, wMeta ? (wMeta.power || 0) : 0);
       var fac = actor.factionId ? LS.State.getFaction(actor.factionId) : null;
-      var scored = LS.Data.COMBAT_SKILLS.map(function (sid) {
-        var apt = LS.State.getTotalAptitude(actor, sid);
-        var curLv = (actor.skills[sid] && actor.skills[sid].lv) || 0;
-        var bookPot = 0;
-        if (actor.bookProgress) {
-          Object.keys(actor.bookProgress).forEach(function (bid) {
-            var m = LS.Data.getManualMeta(bid);
-            if (m && m.skill === sid) {
-              var b = LS.Data.getGradeRule(m.grade).bonuses[2];
-              if (b > bookPot) bookPot = b;
-            }
-          });
+      var bestBookBonusBySk = {};
+      var bestBookPotBySk = {};
+      var bp = actor.bookProgress;
+      if (bp) {
+        var bKeys = Object.keys(bp);
+        for (var bi = 0; bi < bKeys.length; bi++) {
+          var bid = bKeys[bi];
+          var m = LS.Data.getManualMeta(bid);
+          if (!m) continue;
+          var skId = m.skill;
+          var rule = LS.Data.getGradeRule(m.grade);
+          var pot = rule.bonuses[2];
+          if (pot > (bestBookPotBySk[skId] || 0)) bestBookPotBySk[skId] = pot;
+          var st = bp[bid];
+          var pct = st ? (Math.round(LS.State.clamp((st.exp / rule.expCap) * 100, 0, 100) * 10) / 10) : 0;
+          var unl = pct >= 100 ? rule.bonuses[2] : (pct >= 70 ? rule.bonuses[1] : (pct >= 30 ? rule.bonuses[0] : 0));
+          if (unl > (bestBookBonusBySk[skId] || 0)) bestBookBonusBySk[skId] = unl;
         }
+      }
+      var D = LS.Data;
+      var hasMatchFn = !!D.getWeaponSkillMatchRatio;
+      var cList = D.COMBAT_SKILLS;
+      var scored = new Array(cList.length);
+      for (var i = 0; i < cList.length; i++) {
+        var sid = cList[i];
+        var skObj = actor.skills && actor.skills[sid];
+        var apt = skObj ? ((skObj.apt || 20) + (bestBookBonusBySk[sid] || 0)) : 20;
+        var curLv = (skObj && skObj.lv) || 0;
+        var bookPot = bestBookPotBySk[sid] || 0;
         var sectAdd = (fac && Array.isArray(fac.coreSkills) && fac.coreSkills.indexOf(sid) !== -1) ? 14 : 0;
-        var wMatch = LS.Data.getWeaponSkillMatchRatio ? LS.Data.getWeaponSkillMatchRatio(wMeta, sid) : ((wMeta && wMeta.skill === sid) ? 1 : 0);
+        var wMatch = hasMatchFn ? D.getWeaponSkillMatchRatio(wMeta, sid) : ((wMeta && wMeta.skill === sid) ? 1 : 0);
         var wAdd = (wMatch >= 0.99 && actor.weaponId !== "w_dagger") ? (8 + Math.round(wBonus * 0.65)) : 0;
-        var score = apt + curLv * 0.65 + bookPot * 0.60 + sectAdd + wAdd;
-        return { id: sid, score: score };
-      });
+        scored[i] = { id: sid, score: apt + curLv * 0.65 + bookPot * 0.60 + sectAdd + wAdd };
+      }
       scored.sort(function (a, b) { return b.score - a.score; });
       return {
         main: scored[0].id,
@@ -728,6 +753,7 @@
       Object.keys(actor.cargo).forEach(function (gid) {
         var entry = actor.cargo[gid];
         if (!entry || entry.qty <= 0) return;
+        if (actor.isPlayer && LS.Inventory && LS.Inventory.isItemLocked(actor, "cargo:" + gid)) return;
         var isFreeForaged = (entry.avgCost || 0) === 0;
         var isStrandedNpcCargo = (!actor.isPlayer && actor.intent !== "wealth");
         if (!isFreeForaged && !isStrandedNpcCargo) return;
@@ -744,7 +770,7 @@
 
     // v2.1.3 两段式购置兵刃（900文先配对口九~八品入门粗器，宽裕后再换当地匠师解锁的七~六品良兵）
     tryWealthyUpgrade: function (actor) {
-      if (!actor || !actor.alive || LS.State.isChild(actor) || actor.seekingLivelihood) return;
+      if (!actor || !actor.alive || actor.isPlayer || LS.State.isChild(actor) || actor.seekingLivelihood) return;
       if (!actor.isPlayer && actor.x === 0 && actor.y === 0 && actor.z === -1) {
         var dkTotalW = LS.State.getTotalWen(actor);
         var dkProf = this.getPersonalityProfile ? this.getPersonalityProfile(actor) : { evilBias: 0.5, chaosBias: 0.5, greedBias: 1, lawBreakBias: 0.5 };

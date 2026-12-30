@@ -126,112 +126,126 @@
       { id: "grandmaster",      grade: 2, name: "宗师权贵", baseWen: 172, industryKind: "sect",  targetLodging: "deluxe", desc: "首座长老、方丈掌门、洛州镇守使，公库供养家资雄厚" }
     ],
 
-    // v2.2.0 7 大实体字号 × 五岗编制（大掌柜1 / 账房1 / 看家专席2 / 护院1 / 学徒小工3）配置表
+    // v2.2.1 7 大实体字号 × 五岗编制（大掌柜1 / 账房1 / 看家专席2 / 护院1 / 小工与三路学徒3）配置表
     INDUSTRY_TYPES: [
       {
         id: "clinic", name: "济世药庐", deedPriceTaels: 42, baseDailyWen: 168, maxStaff: 2, maxApprentices: 3,
         managerRole: "药庐掌柜", managerWageWen: 118,
         accountantRole: "药庐账房", accountantWageWen: 70,
-        staffRole: "坐堂大夫", staffSkill: "yishu", staffMinLv: 34, staffMinLit: 18, staffMinPower: 0, staffWageWen: 76, staffOccId: "doctor_staff",
+        staffRole: "坐堂大夫", staffSkill: "yishu", staffMinLv: 42, staffMinLit: 18, staffMinPower: 0, staffWageWen: 78, staffOccId: "doctor_staff",
         guardRole: "护堂武师", guardMinPower: 78, guardWageWen: 62,
-        apprenticeRole: "抓药小工", apprenticeSkill: "yishu", apprenticeWageWen: 31,
+        laborerRole: "药堂杂役", laborerSkill: "yishu", laborerWageWen: 33,
+        apprenticeRole: "悬壶医徒", apprenticeSkill: "yishu", apprenticeWageWen: 25,
         appRoles: [
-          { title: "抓药小工", skill: "yishu" },
-          { title: "煎药学徒", skill: "dushu" }
+          { title: "悬壶医徒", skill: "yishu" },
+          { title: "炙药毒徒", skill: "dushu" },
+          { title: "药房算徒", skill: "suanchou" }
         ],
-        appEntryReq: { skills: [{ id: "yishu", lv: 10 }, { id: "dushu", lv: 10 }], minLit: 10, label: "需医术≥10、毒术≥10或识字≥10%" },
+        appEntryReq: { skills: [{ id: "yishu", lv: 10 }, { id: "dushu", lv: 10 }, { id: "suanchou", lv: 10 }], minLit: 10, label: "需医术≥10、毒术≥10、算筹≥10或识字≥10%" },
         ownerRoles: ["doctor"], boomDis: ["plague"], slumpDis: [],
-        desc: "设掌柜、账房、坐堂大夫、护堂武师与抓药/煎药小工五岗；学徒可修医毒冲大夫，亦可在岗习算筹转账房；逢【瘴疫】流水翻倍"
+        desc: "设掌柜、账房、坐堂大夫、护堂武师及半日杂役/全天三路学徒；医毒同源分修，逢【瘴疫】流水翻倍"
       },
       {
         id: "smithy", name: "百炼铁坊", deedPriceTaels: 40, baseDailyWen: 162, maxStaff: 2, maxApprentices: 3,
         managerRole: "铁坊掌柜", managerWageWen: 116,
         accountantRole: "铁坊账房", accountantWageWen: 68,
-        staffRole: "掌炉匠师", staffSkill: "duanzao", staffMinLv: 34, staffMinLit: 12, staffMinAttr: { id: "str", val: 36 }, staffMinPower: 0, staffWageWen: 75, staffOccId: "artisan",
+        staffRole: "掌炉匠师", staffSkill: "duanzao", staffMinLv: 42, staffMinLit: 12, staffMinAttr: { id: "str", val: 36 }, staffMinPower: 0, staffWageWen: 77, staffOccId: "artisan",
         guardRole: "看炉护院", guardMinPower: 78, guardWageWen: 62,
-        apprenticeRole: "司炉小工", apprenticeSkill: "duanzao", apprenticeWageWen: 31,
+        laborerRole: "铁坊粗工", laborerSkill: "duanzao", laborerWageWen: 34,
+        apprenticeRole: "司炉铁徒", apprenticeSkill: "duanzao", apprenticeWageWen: 25,
         appRoles: [
-          { title: "司炉小工", skill: "duanzao" },
-          { title: "捶铁学徒", skill: "qiaogong" }
+          { title: "司炉铁徒", skill: "duanzao" },
+          { title: "捶铁巧徒", skill: "qiaogong" },
+          { title: "铁坊算徒", skill: "suanchou" }
         ],
-        appEntryReq: { skills: [{ id: "duanzao", lv: 10 }, { id: "qiaogong", lv: 10 }], attr: { id: "str", val: 40 }, label: "需锻造≥10、巧工≥10或气力≥40" },
+        appEntryReq: { skills: [{ id: "duanzao", lv: 10 }, { id: "qiaogong", lv: 10 }, { id: "suanchou", lv: 10 }], attr: { id: "str", val: 40 }, label: "需锻造≥10、巧工≥10或气力≥40" },
         ownerRoles: ["smith"], boomDis: ["war"], slumpDis: ["famine"],
-        desc: "设掌柜、账房、掌炉匠师、看炉护院与司炉/捶铁小工五岗；东家、掌柜与掌炉匠师享免租大炉；逢【兵祸】军械订单激增"
+        desc: "设掌柜、账房、掌炉匠师、看炉护院及半日粗工/全天三路学徒；东家、掌柜与掌炉享免租大炉；逢【兵祸】军械订单激增"
       },
       {
         id: "tavern", name: "客栈酒肆", deedPriceTaels: 35, baseDailyWen: 146, maxStaff: 2, maxApprentices: 3,
         managerRole: "酒楼掌柜", managerWageWen: 112,
         accountantRole: "酒楼账房", accountantWageWen: 66,
-        staffRole: "掌勺庖厨", staffSkill: "paochu", staffMinLv: 34, staffMinLit: 10, staffMinPower: 0, staffWageWen: 70, staffOccId: "chef_waiter",
+        staffRole: "掌勺庖厨", staffSkill: "paochu", staffMinLv: 42, staffMinLit: 10, staffMinPower: 0, staffWageWen: 72, staffOccId: "chef_waiter",
         guardRole: "镇店护院", guardMinPower: 78, guardWageWen: 62,
-        apprenticeRole: "跑堂伙计", apprenticeSkill: "koucai", apprenticeWageWen: 30,
+        laborerRole: "跑堂短工", laborerSkill: "koucai", laborerWageWen: 32,
+        apprenticeRole: "掌灶厨徒", apprenticeSkill: "paochu", apprenticeWageWen: 24,
         appRoles: [
-          { title: "跑堂伙计", skill: "koucai" },
-          { title: "灶台帮厨", skill: "paochu" }
+          { title: "掌灶厨徒", skill: "paochu" },
+          { title: "茶博士徒", skill: "koucai" },
+          { title: "柜房算徒", skill: "suanchou" }
         ],
-        appEntryReq: { skills: [{ id: "koucai", lv: 10 }, { id: "paochu", lv: 10 }], attr: { id: "agi", val: 38 }, label: "需口才≥10、庖厨≥10或敏捷≥38" },
+        appEntryReq: { skills: [{ id: "koucai", lv: 10 }, { id: "paochu", lv: 10 }, { id: "suanchou", lv: 10 }], attr: { id: "agi", val: 38 }, label: "需口才≥10、庖厨≥10或敏捷≥38" },
         ownerRoles: ["seer", "charlatan", null], boomDis: [], slumpDis: ["famine", "war"],
-        desc: "设掌柜、账房、掌勺庖厨、镇店护院与跑堂/帮厨五岗；名厨坐镇招徕八方酒客，兼通坊间茶肆耳目风声"
+        desc: "设掌柜、账房、掌勺庖厨、镇店护院及半日跑堂/全天三路学徒；名厨坐镇招徕八方酒客，兼通坊间茶肆耳目风声"
       },
       {
         id: "trade_depot", name: "货栈盐庄", deedPriceTaels: 33, baseDailyWen: 138, maxStaff: 2, maxApprentices: 3,
         managerRole: "栈房掌柜", managerWageWen: 110,
         accountantRole: "货栈账房", accountantWageWen: 68,
-        staffRole: "行商买办", staffSkill: "shangjia", staffMinLv: 34, staffMinLit: 16, staffMinPower: 0, staffWageWen: 70, staffOccId: "artisan",
+        staffRole: "行商买办", staffSkill: "shangjia", staffMinLv: 42, staffMinLit: 16, staffMinPower: 0, staffWageWen: 72, staffOccId: "artisan",
         guardRole: "押栈护院", guardMinPower: 78, guardWageWen: 62,
-        apprenticeRole: "栈房脚夫", apprenticeSkill: "shangjia", apprenticeWageWen: 30,
+        laborerRole: "栈房脚夫", laborerSkill: "shangjia", laborerWageWen: 33,
+        apprenticeRole: "商路学徒", apprenticeSkill: "shangjia", apprenticeWageWen: 25,
         appRoles: [
-          { title: "栈房脚夫", skill: "shangjia" },
-          { title: "理货学徒", skill: "suanchou" }
+          { title: "商路学徒", skill: "shangjia" },
+          { title: "理货算徒", skill: "suanchou" },
+          { title: "验货学徒", skill: "jianshang" }
         ],
-        appEntryReq: { skills: [{ id: "shangjia", lv: 10 }, { id: "suanchou", lv: 10 }], minLit: 8, label: "需商贾≥10、算筹≥10或识字≥8%" },
+        appEntryReq: { skills: [{ id: "shangjia", lv: 10 }, { id: "suanchou", lv: 10 }, { id: "jianshang", lv: 10 }], minLit: 8, label: "需商贾≥10、算筹≥10或识字≥8%" },
         ownerRoles: ["merchant", null], boomDis: ["blizzard"], slumpDis: ["war"],
-        desc: "设掌柜、账房、行商买办、押栈护院与脚夫/理货小工五岗；吞吐五城大宗盐粮百货，商旅往来抽成不断"
+        desc: "设掌柜、账房、行商买办、押栈护院及半日脚夫/全天三路学徒；吞吐五城大宗盐粮百货，商旅往来抽成不断"
       },
       {
         id: "farm", name: "城郊良田", deedPriceTaels: 28, baseDailyWen: 120, maxStaff: 2, maxApprentices: 3,
         managerRole: "总管庄头", managerWageWen: 105,
         accountantRole: "仓廪账房", accountantWageWen: 64,
-        staffRole: "农桑把式", staffSkill: "nongshi", staffMinLv: 34, staffMinSub: { id: "yingzao", val: 16 }, staffMinPower: 0, staffWageWen: 65, staffOccId: "artisan",
+        staffRole: "农桑把式", staffSkill: "nongshi", staffMinLv: 40, staffMinSub: { id: "yingzao", val: 16 }, staffMinPower: 0, staffWageWen: 68, staffOccId: "artisan",
         guardRole: "护庄武师", guardMinPower: 76, guardWageWen: 60,
-        apprenticeRole: "田庄佃工", apprenticeSkill: "nongshi", apprenticeWageWen: 29,
+        laborerRole: "田庄短工", laborerSkill: "nongshi", laborerWageWen: 31,
+        apprenticeRole: "农桑学徒", apprenticeSkill: "nongshi", apprenticeWageWen: 23,
         appRoles: [
-          { title: "田庄佃工", skill: "nongshi" },
-          { title: "修堰短工", skill: "yingzao" }
+          { title: "农桑学徒", skill: "nongshi" },
+          { title: "修堰匠徒", skill: "yingzao" },
+          { title: "仓廪算徒", skill: "suanchou" }
         ],
-        appEntryReq: { skills: [{ id: "nongshi", lv: 10 }, { id: "cailie", lv: 10 }], attr: { id: "con", val: 38 }, label: "需农桑≥10、采猎≥10或体魄≥38" },
+        appEntryReq: { skills: [{ id: "nongshi", lv: 10 }, { id: "cailie", lv: 10 }, { id: "yingzao", lv: 10 }], attr: { id: "con", val: 38 }, label: "需农桑≥10、采猎≥10或体魄≥38" },
         ownerRoles: ["merchant", null], boomDis: ["famine"], slumpDis: ["blizzard"],
-        desc: "设总管庄头、仓廪账房、农桑把式、护庄武师与佃工/修堰短工五岗；旱涝保收，逢【大饥荒】粮贵田租翻倍"
+        desc: "设总管庄头、仓廪账房、农桑把式、护庄武师及半日短工/全天三路学徒；旱涝保收，逢【大饥荒】粮贵田租翻倍"
       },
       {
         id: "escort", name: "威远镖局", deedPriceTaels: 40, baseDailyWen: 158, maxStaff: 2, maxApprentices: 3,
         managerRole: "坐镇总镖头", managerWageWen: 122,
         accountantRole: "镖局账房", accountantWageWen: 68,
-        staffRole: "走镖镖师", staffSkill: "combat", staffMinLv: 0, staffMinPower: 88, staffMinSub: { id: "tongyu", val: 18 }, staffWageWen: 78, staffOccId: "escort_guard",
+        staffRole: "走镖镖师", staffSkill: "combat", staffMinLv: 0, staffMinPower: 96, staffMinSub: { id: "tongyu", val: 20 }, staffWageWen: 80, staffOccId: "escort_guard",
         guardRole: "镇局武师", guardMinPower: 82, guardWageWen: 66,
-        apprenticeRole: "趟子手", apprenticeSkill: "tongyu", apprenticeWageWen: 32,
+        laborerRole: "喂马杂役", laborerSkill: "qinggong", laborerWageWen: 35,
+        apprenticeRole: "趟子学徒", apprenticeSkill: "tongyu", apprenticeWageWen: 26,
         appRoles: [
-          { title: "趟子手", skill: "tongyu" },
-          { title: "喂马小厮", skill: "qinggong" }
+          { title: "趟子学徒", skill: "tongyu" },
+          { title: "轻骑学徒", skill: "qinggong" },
+          { title: "镖账学徒", skill: "suanchou" }
         ],
-        appEntryReq: { skills: [{ id: "tongyu", lv: 10 }, { id: "qinggong", lv: 12 }], minPower: 52, label: "需战力≥52、统御≥10或轻功≥12" },
+        appEntryReq: { skills: [{ id: "tongyu", lv: 10 }, { id: "qinggong", lv: 12 }, { id: "suanchou", lv: 10 }], minPower: 52, label: "需战力≥52、统御≥10或轻功≥12" },
         ownerRoles: [null], boomDis: ["war", "blizzard"], slumpDis: ["famine"],
-        desc: "设坐镇总镖头、镖局账房、走镖镖师、镇局武师与趟子手/喂马小厮五岗；乱世兵祸商旅畏途时押镖红利飙升"
+        desc: "设坐镇总镖头、镖局账房、走镖镖师、镇局武师及半日杂役/全天三路学徒；乱世兵祸商旅畏途时押镖红利飙升"
       },
       {
         id: "pawn", name: "典当宝斋", deedPriceTaels: 41, baseDailyWen: 160, maxStaff: 2, maxApprentices: 3,
         managerRole: "大朝奉掌柜", managerWageWen: 118,
         accountantRole: "宝斋账房", accountantWageWen: 70,
-        staffRole: "鉴宝朝奉", staffSkill: "jianshang", staffMinLv: 34, staffMinLit: 22, staffMinPower: 0, staffWageWen: 74, staffOccId: "appraiser",
+        staffRole: "鉴宝朝奉", staffSkill: "jianshang", staffMinLv: 42, staffMinLit: 22, staffMinPower: 0, staffWageWen: 76, staffOccId: "appraiser",
         guardRole: "护库武师", guardMinPower: 80, guardWageWen: 64,
-        apprenticeRole: "柜台学徒", apprenticeSkill: "jianshang", apprenticeWageWen: 30,
+        laborerRole: "扫洒小工", laborerSkill: "jianshang", laborerWageWen: 32,
+        apprenticeRole: "鉴宝学徒", apprenticeSkill: "jianshang", apprenticeWageWen: 25,
         appRoles: [
-          { title: "柜台学徒", skill: "jianshang" },
-          { title: "抄书小工", skill: "suanchou" }
+          { title: "鉴宝学徒", skill: "jianshang" },
+          { title: "典契算徒", skill: "suanchou" },
+          { title: "修器学徒", skill: "qiaogong" }
         ],
-        appEntryReq: { skills: [{ id: "jianshang", lv: 10 }, { id: "suanchou", lv: 10 }], minLit: 16, label: "需识字≥16%、鉴宝≥10或算筹≥10" },
+        appEntryReq: { skills: [{ id: "jianshang", lv: 10 }, { id: "suanchou", lv: 10 }, { id: "qiaogong", lv: 10 }], minLit: 16, label: "需识字≥16%、鉴宝≥10或算筹≥10" },
         ownerRoles: ["seer", "merchant", null], boomDis: ["famine"], slumpDis: ["war"],
-        desc: "设大朝奉掌柜、宝斋账房、鉴宝朝奉、护库武师与柜台/抄书学徒五岗；专营器物古籍典当估鉴，荒年典当者众"
+        desc: "设大朝奉掌柜、宝斋账房、鉴宝朝奉、护库武师及半日小工/全天三路学徒；专营器物古籍典当估鉴，荒年典当者众"
       }
     ],
 

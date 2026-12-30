@@ -115,19 +115,21 @@
           var rTitle = LS.Industry.getActorJobRoleTitle(p);
           var sw = LS.Industry.calcStaffDailyWage(mySlot, p);
           var onSite = (p.x === mySlot.x && p.y === mySlot.y && p.z === 0);
-          var pracSk = myPt === "apprentice" && LS.Industry.getApprenticePracticeSkill ? LS.Industry.getApprenticePracticeSkill(p, mySlot) : "";
+          var pracSk = (myPt === "apprentice" || myPt === "laborer") && LS.Industry.getApprenticePracticeSkill ? LS.Industry.getApprenticePracticeSkill(p, mySlot) : "";
 
           var promoBtns = "";
           if (onSite) {
-            if (myPt === "apprentice") {
+            if (myPt === "apprentice" || myPt === "laborer") {
+              var labBtn = "<button class='btn btn-sm " + (myPt === "laborer" ? "btn-gold" : "") + "' onclick='LS.UI.doSetAppTrack(-1)'>半日·" + esc(sm.laborerRole || "杂役") + "(45精力)</button>";
               var trackBtns = (sm.appRoles || []).map(function (ar, idx) {
-                return "<button class='btn btn-sm " + ((p.jobSubIdx || 0) === idx ? "btn-gold" : "") + "' onclick='LS.UI.doSetAppTrack(" + idx + ")'>习" + esc(LS.Data.getSkillName(ar.skill)) + "(" + esc(ar.title) + ")</button>";
-              }).join("") + "<button class='btn btn-sm " + ((p.jobSubIdx || 0) === 2 ? "btn-gold" : "") + "' onclick='LS.UI.doSetAppTrack(2)'>夜习算筹(备考账房)</button>";
-              indBody += "<div class='btn-grid' style='margin-bottom:6px'>" + trackBtns + "</div>";
+                var actTr = (myPt === "apprentice" && (p.jobSubIdx || 0) === idx);
+                return "<button class='btn btn-sm " + (actTr ? "btn-gold" : "") + "' onclick='LS.UI.doSetAppTrack(" + idx + ")'>全天·" + esc(ar.title) + "(专攻" + esc(LS.Data.getSkillName(ar.skill)) + ")</button>";
+              }).join("");
+              indBody += "<div class='btn-grid' style='margin-bottom:6px'>" + labBtn + trackBtns + "</div>";
 
               [["staff", sm.staffRole], ["accountant", sm.accountantRole], ["guard", sm.guardRole]].forEach(function (pair) {
                 var el = LS.Industry.checkPostEligibility(p, mySlot, pair[0]);
-                promoBtns += "<button class='btn btn-sm " + (el.ok ? "btn-gold" : "") + "' " + (!el.ok ? ("disabled title='" + esc(el.reason) + "'") : ("title='" + esc(el.reason || "条件达标，点击竞聘晋升") + "'")) +
+                promoBtns += "<button class='btn btn-sm " + (el.ok ? "btn-gold" : "") + "' " + (!el.ok ? ("disabled title='" + esc(el.reason) + "'") : ("title='" + esc(el.reason || "手艺达标，随时竞聘晋升") + "'")) +
                   " onclick='LS.UI.doApplyPost(\"" + mySlot.id + "\",\"" + pair[0] + "\",0)'>" + (el.canDisplace ? "夺席·" : "转正·") + esc(pair[1]) + "</button>";
               });
             } else if (myPt !== "manager") {
@@ -162,7 +164,9 @@
                 "<div style='font-size:11px;margin:4px 0'>" + selfUI.buildShopRosterInlineHtml(es, p, true) + "</div>" +
                 "<div class='btn-grid'>" +
                 (onEsHere
-                  ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doAuditShop(\"" + es.id + "\")'>查核底账 (-8体力)</button>")
+                  ? ("<button class='btn btn-sm btn-gold' onclick='LS.UI.doAuditShop(\"" + es.id + "\")'>查核底账 (-8精力)</button>" +
+                     "<button class='btn btn-sm' onclick='LS.UI.doConsignDeed(\"" + es.id + "\")'>挂牌送交雅拍</button>" +
+                     "<button class='btn btn-sm btn-danger' onclick='LS.UI.doSellDeedBroker(\"" + es.id + "\")'>八二折急售官牙</button>")
                   : ("<button class='btn btn-sm' onclick='LS.UI.goIndustryCity(" + es.x + "," + es.y + ")'>巡视该铺 ▸</button>")) +
                 "</div></div>";
             }).join("") + "</div></div>";
@@ -368,12 +372,13 @@
       var inMarket = t.hasMarket && p.z === 0;
       var auc = s.auction;
       var consignBtns = Object.keys(p.bag || {}).filter(function (k) {
-        return p.bag[k] > 0 && k !== "anvil_kit" && LS.Data.getItemMeta(k).price >= 600;
+        var locked = LS.Inventory && LS.Inventory.isItemLocked(p, "item:" + k);
+        return !locked && p.bag[k] > 0 && k !== "anvil_kit" && LS.Data.getItemMeta(k).price >= 600;
       }).map(function (k) {
         var im = LS.Data.getItemMeta(k);
         return "<button class='btn btn-sm' onclick='LS.UI.consignBagItem(\"" + k + "\")'>寄拍【" + esc(im.name) + "】</button>";
       }).join("");
-      var canConsignWep = p.weaponId && p.weaponId !== "w_dagger";
+      var canConsignWep = p.weaponId && p.weaponId !== "w_dagger" && !(LS.Inventory && LS.Inventory.isItemLocked(p, "equipped:weapon"));
       var canConsignManualHere = auc
         ? (auc.isBlack ? ((p.x === auc.x && p.y === auc.y && p.z === auc.z) || (p.x === 0 && p.y === 0 && p.z === -1)) : inMarket)
         : false;
@@ -480,7 +485,9 @@
         var eligG = LS.Industry.checkPostEligibility(p, ind, "guard");
         var eligM = LS.Industry.checkPostEligibility(p, ind, "manager");
         var eligA = LS.Industry.checkApprenticeEligibility(p, ind);
+        var eligL = LS.Industry.checkLaborerEligibility ? LS.Industry.checkLaborerEligibility(p, ind) : eligA;
         var wageEstF = LS.Industry.calcFormalDailyWageEst(ind, p);
+        var wageEstL = LS.Industry.calcLaborerDailyWage ? LS.Industry.calcLaborerDailyWage(ind, p) : 33;
         var wageEstA = LS.Industry.calcApprenticeDailyWage(ind, p);
         var hereNow = (p.x === ind.x && p.y === ind.y && p.z === 0);
         var ownerTag = isMyDeed
@@ -493,7 +500,7 @@
           actionBtns = "<button class='btn btn-sm' onclick='LS.UI.goIndustryCity(" + ind.x + "," + ind.y + ")'>赶赴该城 ▸</button>";
         } else {
           if (isMyJob) {
-            if (myPt === "apprentice") {
+            if (myPt === "apprentice" || myPt === "laborer") {
               if (eligS.ok) actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"staff\",0)'>晋升" + esc(tm.staffRole) + "</button>";
               if (eligAcc.ok) actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"accountant\",0)'>晋升" + esc(tm.accountantRole) + "</button>";
               if (eligG.ok) actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"guard\",0)'>晋升" + esc(tm.guardRole) + "</button>";
@@ -505,10 +512,24 @@
             actionBtns += "<button class='btn btn-sm " + (eligS.ok ? "btn-gold" : "") + "' " + (!eligS.ok ? ("disabled title='" + esc(eligS.reason) + "'") : ("title='" + esc(eligS.reason || "应聘专席") + "'")) + " onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"staff\",0)'>" + (eligS.canDisplace ? "夺·" : "聘·") + esc(tm.staffRole) + "</button>";
             actionBtns += "<button class='btn btn-sm " + (eligAcc.ok ? "btn-gold" : "") + "' " + (!eligAcc.ok ? ("disabled title='" + esc(eligAcc.reason) + "'") : ("title='" + esc(eligAcc.reason || "应聘账房") + "'")) + " onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"accountant\",0)'>" + (eligAcc.canDisplace ? "夺·" : "聘·") + esc(tm.accountantRole) + "</button>";
             actionBtns += "<button class='btn btn-sm " + (eligG.ok ? "btn-gold" : "") + "' " + (!eligG.ok ? ("disabled title='" + esc(eligG.reason) + "'") : ("title='" + esc(eligG.reason || "应聘护院") + "'")) + " onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"guard\",0)'>" + (eligG.canDisplace ? "夺·" : "聘·") + esc(tm.guardRole) + "</button>";
-            actionBtns += "<button class='btn btn-sm' " + (!eligA.ok ? ("disabled title='" + esc(eligA.reason) + "'") : "") + " onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"apprentice\",0)'>当" + esc(tm.apprenticeRole) + "</button>";
+            // v2.2.1 底层明牌拆开「半日杂役小工（零手艺门槛，45精力）」与「三路全天入室学徒（85%精力专修对应手艺）」一键直选
+            actionBtns += "<button class='btn btn-sm' " + (!eligL.ok ? ("disabled title='" + esc(eligL.reason) + "'") : "title='半日干杂活占45精力，日薪" + wageEstL + "文，余下精力自由练武读书'") +
+              " onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"laborer\",0)'>小工·" + esc(tm.laborerRole || "杂役") + "</button>";
+            (tm.appRoles || []).forEach(function (ar, aIdx) {
+              var elSub = LS.Industry.checkApprenticeEligibility(p, ind, { subIdx: aIdx });
+              actionBtns += "<button class='btn btn-sm' " + (!elSub.ok ? ("disabled title='" + esc(elSub.reason) + "'") : ("title='全天随师专修" + esc(LS.Data.getSkillName(ar.skill)) + "（占85%精力，津贴" + wageEstA + "文）'")) +
+                " onclick='LS.UI.doApplyPost(\"" + ind.id + "\",\"apprentice\"," + aIdx + ")'>拜徒·" + esc(ar.title) + "</button>";
+            });
           }
           if (!ind.ownerId && !ind.inAuction) {
             actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.doBuyDeed(\"" + ind.id + "\")'>认购红契 (" + ind.deedPriceTaels + "两)</button>";
+          } else if (ind.ownerId && !isMyDeed && !ind.inAuction && LS.Industry.calcOwnerDeedAskPrice) {
+            var askQ = LS.Industry.calcOwnerDeedAskPrice(ind, p);
+            actionBtns += "<button class='btn btn-sm " + (askQ.ok ? "btn-gold" : "") + "' " + (!askQ.ok ? ("disabled title='" + esc(askQ.reason) + "'") : ("title='向现任东家协议盘入红契（原班伙计留用）'")) +
+              " onclick='LS.UI.doBuyOwnedDeed(\"" + ind.id + "\")'>" + (askQ.ok ? ("议价盘契 (" + LS.State.fmtWen(askQ.askWen) + ")") : "东家拒售") + "</button>";
+          } else if (isMyDeed && !ind.inAuction) {
+            actionBtns += "<button class='btn btn-sm' onclick='LS.UI.doConsignDeed(\"" + ind.id + "\")'>送交雅拍</button>";
+            actionBtns += "<button class='btn btn-sm btn-danger' onclick='LS.UI.doSellDeedBroker(\"" + ind.id + "\")'>急售官牙</button>";
           } else if (ind.inAuction) {
             actionBtns += "<button class='btn btn-sm btn-gold' onclick='LS.UI.jumpToAuction()'>赴拍卖席</button>";
           }
@@ -516,7 +537,7 @@
         return "<div class='job-card " + ((isMyDeed || isMyJob) ? "selected" : "") + "'>" +
           "<div><div style='display:flex;justify-content:space-between;align-items:center;gap:4px'>" +
           "<strong class='" + (isMyDeed ? "gold" : "") + "'>[" + esc(ind.cityName) + "] " + esc(ind.name) + "</strong>" + ownerTag + "</div>" +
-          "<div class='muted' style='font-size:11px;margin-top:3px'>东家日净 <span class='gold'>" + LS.State.fmtWen(div.netWen) + "</span> ｜ 专席(" + (ind.staffIds || []).length + "/" + ind.maxStaff + "·" + wageEstF + "文) ｜ 小工(" + (ind.apprenticeIds || []).length + "/3·" + wageEstA + "文)</div>" +
+          "<div class='muted' style='font-size:11px;margin-top:3px'>东家日净 <span class='gold'>" + LS.State.fmtWen(div.netWen) + "</span> ｜ 专席(" + (ind.staffIds || []).length + "/" + ind.maxStaff + "·" + wageEstF + "文) ｜ 徒工(" + (ind.apprenticeIds || []).length + "/3·小工" + wageEstL + "/徒" + wageEstA + "文)</div>" +
           selfUI.buildShopRosterInlineHtml(ind, p, isMyDeed && hereNow) +
           "</div>" +
           "<div class='btn-grid' style='justify-content:flex-end;margin-top:5px'>" + actionBtns + "</div></div>";
@@ -531,8 +552,11 @@
 
       var cartBtns = LS.Data.CARTS.map(function (ct) {
         var active = (p.cartId || "cart_none") === ct.id;
+        var previewCap = (LS.Inventory && LS.Inventory.calcCargoMax)
+          ? LS.Inventory.calcCargoMax({ attrs: p.attrs, cartId: ct.id })
+          : ct.cap;
         return "<button class='btn btn-sm " + (active ? "btn-gold" : "") + "' " + (active || !inMarket ? "disabled" : "") +
-          " onclick='LS.UI.buyCartUI(\"" + ct.id + "\")'>" + esc(ct.name) + " (" + ct.cap + "担·" + (ct.price > 0 ? LS.State.fmtWen(ct.price) : "自带") + ")</button>";
+          " onclick='LS.UI.buyCartUI(\"" + ct.id + "\")'>" + esc(ct.name) + " (" + previewCap + "担·" + (ct.price > 0 ? LS.State.fmtWen(ct.price) : "徒步") + ")</button>";
       }).join("");
 
       return "<div class='wb-grid' style='margin-bottom:8px'>" + indCards + "</div>" +
@@ -701,6 +725,15 @@
     },
     doBuyDeed: function (indId) {
       this.act(function () { LS.Industry.buyDeed(LS.State.current.player, indId); });
+    },
+    doBuyOwnedDeed: function (indId) {
+      this.act(function () { LS.Industry.buyOwnedDeed(LS.State.current.player, indId); });
+    },
+    doSellDeedBroker: function (indId) {
+      this.act(function () { LS.Industry.sellDeedToBroker(LS.State.current.player, indId, false); });
+    },
+    doConsignDeed: function (indId) {
+      this.act(function () { LS.Industry.consignDeedToAuction(LS.State.current.player, indId); });
     },
     goIndustryCity: function (x, y) {
       this.navToCoord(x, y, 0, "商埠铺面");

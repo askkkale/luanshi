@@ -7,7 +7,7 @@
   LS.Dev = {
     help: function () {
       var msg = [
-        "=== 《乱世》EA v2.2.0 洛州界开发者控制台命令 (window.dev) ===",
+        "=== 《乱世》EA v2.2.1 洛州界开发者控制台命令 (window.dev) ===",
         "dev.audit()                      -> ★ 一键打印五维生态、长线指标与 18项硬伤零容忍体检报表",
         "dev.destiny('破落书生', '男')    -> 重新抽取并落定指定出身/性别的同权开局命帖",
         "dev.skip(360, true)              -> 后台极速推演 N 天（第2参传 true 则主角中途意外殒命时自动轮回接续长线跑档）",
@@ -230,7 +230,7 @@
       var alive = s.npcs.filter(function (n) { return n && n.alive; });
       var lines = [];
       lines.push("==================================================================");
-      lines.push("【乱世 EA v2.2.0 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
+      lines.push("【乱世 EA v2.2.1 生态体检探针报告】 " + LS.State.formatDate(s) + " (Tick " + s.tick + " · 第" + s.gen + "世)");
       lines.push("==================================================================");
 
       // 1. 九品身份收支与破产率表
@@ -298,6 +298,17 @@
       lines.push(
         " · 城镇交锋: " + (ast.townDuels || 0) + "场 | 城镇命案: " + (ast.townKills || 0) + "人 | 荒野/暗渠命案: " + (ast.wildKills || 0) + "人" +
         " | 东家/巨富行窃记录人数: " + richThiefCnt + "人 | 现存遗冢: " + s.graves.length + "座"
+      );
+      var sumHouseholds = Object.keys(LS.Data.LANDMARKS || {}).reduce(function (accH, xy) {
+        var ndH = s.nodes && s.nodes[xy + ",0"];
+        return accH + ((ndH && ndH.households !== undefined) ? ndH.households : (LS.Data.LANDMARKS[xy].baseHouseholds || 300));
+      }, 0);
+      var sumBasePop = (s.factions || []).reduce(function (accP, f) { return accP + (f.basePop || 0); }, 0);
+      var namedAliveTotal = alive.length + (p && p.alive ? 1 : 0);
+      lines.push(
+        " · 人口与生死总账(无封顶): 全图具名活人 " + namedAliveTotal + "人(NPC " + alive.length + "+主角" + (p && p.alive ? 1 : 0) + ")" +
+        " | 城池总民户: " + sumHouseholds + "户 | 门派外院总丁口: " + sumBasePop + "人" +
+        " | 累计新生降世: " + (ast.birthsTotal || 0) + "人 | 累计寿终正寝: " + (ast.naturalOldDeaths || 0) + "人 | 沉疴崩发: " + (ast.chronicDeaths || 0) + "人"
       );
 
       // 3. 五大商埠收敛、定额铺面与神兵出世健康度
@@ -574,13 +585,24 @@
       var passerEdges = 0;
       var friendEdges = 0;
       var bondFeudEdges = 0;
+      var malCnt = { covet: 0, envy: 0, suspicion: 0, scorn: 0, leverage: 0 };
+      var medToxDesyncCnt = 0;
       ([p].concat(s.npcs || [])).forEach(function (ac) {
+        if (ac && ac.alive && ac.skills && ac.skills.yishu && ac.skills.dushu && ac.skills.yishu.apt !== ac.skills.dushu.apt) {
+          medToxDesyncCnt++;
+        }
         if (!ac || !ac.relLedger) return;
         if (!ac.isPlayer) totalRelEdges += Object.keys(ac.relLedger).length;
         Object.keys(ac.relLedger).forEach(function (rk) {
           var rv = ac.relLedger[rk];
           if (!rv) return;
-          if (!rv.favor && !rv.hatred && !rv.fear && !rv.grace && !rv.title) zeroRelEdges++;
+          if ((rv.covet || 0) > 0) malCnt.covet++;
+          if ((rv.envy || 0) > 0) malCnt.envy++;
+          if ((rv.suspicion || 0) > 0) malCnt.suspicion++;
+          if ((rv.scorn || 0) > 0) malCnt.scorn++;
+          if ((rv.leverage || 0) > 0) malCnt.leverage++;
+          var anyVal = LS.State.hasAnyRelValue ? LS.State.hasAnyRelValue(rv) : !!(rv.favor || rv.hatred || rv.fear || rv.grace || rv.title);
+          if (!anyVal) zeroRelEdges++;
           else if (rv.title || (rv.grace || 0) >= 10 || (rv.favor || 0) >= 60 || (rv.hatred || 0) > 0) bondFeudEdges++;
           else if ((rv.favor || 0) >= 15) friendEdges++;
           else passerEdges++;
@@ -590,10 +612,11 @@
       var repCnt = Array.isArray(s.monthlyReports) ? s.monthlyReports.length : 0;
       var chronCnt = Array.isArray(s.dynastyChronicles) ? s.dynastyChronicles.length : 0;
       var legacyWepCnt = allAliveWithP.filter(function (a) { return !!(a && a.weaponLegacyTag); }).length;
+      lines.push(" · 五维单向暗恶意边数: 觊觎:" + malCnt.covet + " | 嫉恨:" + malCnt.envy + " | 猜忌:" + malCnt.suspicion + " | 轻慢:" + malCnt.scorn + " | 把柄:" + malCnt.leverage + " | 医毒资质失步:" + medToxDesyncCnt);
       lines.push(" · 最高死仇靶心监控: " + maxNemName + " (账本死仇数: " + maxNemCnt + ")");
       lines.push(" · 月报与跨世家史: 月报归档 " + repCnt + "/12 期 | 历世《本纪》 " + chronCnt + " 卷 | 现世佩带先人遗兵 " + legacyWepCnt + " 柄 | 主角常业ID: " + (p ? p.occupationId : "无"));
       var storeMode = (LS.Storage && LS.Storage.mode) ? LS.Storage.mode : "localstorage";
-      lines.push(" · 存档体积与关系代谢: 脱水紧凑 " + (packedStrLen / 1024).toFixed(1) + " KB (" + storeMode + ") | 关系总边数 " + totalRelEdges + " 条 (过客:" + passerEdges + " / 熟人:" + friendEdges + " / 羁绊恩仇:" + bondFeudEdges + " / 零空壳:" + zeroRelEdges + ")");
+      lines.push(" · 存档体积与关系代谢: 脱水紧凑 " + (packedStrLen / 1024).toFixed(1) + " KB (" + storeMode + ") | 关系总边数 " + totalRelEdges + " 条 (过客/暗流:" + passerEdges + " / 熟人:" + friendEdges + " / 羁绊恩仇:" + bondFeudEdges + " / 零空壳:" + zeroRelEdges + ")");
 
       var report = lines.join("\n");
       console.log(report);
@@ -613,7 +636,7 @@
     }
     LS.UI.init();
     if (window.console && console.info) {
-      console.info("《乱世》EA v2.2.0 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
+      console.info("《乱世》EA v2.2.1 洛州界已就绪。按 F12 在控制台输入 dev.help() 或 dev.audit() 可查看调试与五维生态体检报表。");
     }
   });
 })(window.LS = window.LS || {});

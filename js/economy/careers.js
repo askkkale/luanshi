@@ -13,23 +13,28 @@
       if (ind.accountantId === actor.id) return "accountant";
       if (Array.isArray(ind.staffIds) && ind.staffIds.indexOf(actor.id) !== -1) return "staff";
       if (ind.guardId === actor.id) return "guard";
-      if (Array.isArray(ind.apprenticeIds) && ind.apprenticeIds.indexOf(actor.id) !== -1) return "apprentice";
+      if (Array.isArray(ind.apprenticeIds) && ind.apprenticeIds.indexOf(actor.id) !== -1) {
+        return actor.jobRoleType === "laborer" ? "laborer" : "apprentice";
+      }
       return "";
     },
 
     getActorStaffTier: function (actor, ind) {
       var pt = this.getActorPostType(actor, ind);
       if (!pt) return "";
-      return pt === "apprentice" ? "apprentice" : "formal";
+      return (pt === "apprentice" || pt === "laborer") ? "apprentice" : "formal";
     },
 
     getApprenticePracticeSkill: function (actor, ind) {
       var tMeta = LS.Data.getIndustryTypeMeta(ind ? ind.type : "clinic");
+      if (actor && actor.jobRoleType === "laborer") {
+        return tMeta.laborerSkill || tMeta.apprenticeSkill || "zaxue";
+      }
       var sub = (actor && actor.jobSubIdx) || 0;
-      if (sub === 2) return "suanchou";
       if (Array.isArray(tMeta.appRoles) && tMeta.appRoles[sub]) {
         return tMeta.appRoles[sub].skill || tMeta.apprenticeSkill || "zaxue";
       }
+      if (sub === 2) return "suanchou";
       return tMeta.apprenticeSkill || "zaxue";
     },
 
@@ -43,13 +48,13 @@
       if (pt === "accountant") return tMeta.accountantRole || "账房先生";
       if (pt === "staff") return tMeta.staffRole || "铺面把式";
       if (pt === "guard") return tMeta.guardRole || "护院武师";
+      if (pt === "laborer") return tMeta.laborerRole || "杂役小工";
       if (pt === "apprentice") {
         var sub = actor.jobSubIdx || 0;
-        if (sub === 2) return (tMeta.apprenticeRole || "小工") + "(习账)";
         if (Array.isArray(tMeta.appRoles) && tMeta.appRoles[sub]) {
           return tMeta.appRoles[sub].title;
         }
-        return tMeta.apprenticeRole || "铺面小工";
+        return tMeta.apprenticeRole || "入室学徒";
       }
       return "";
     },
@@ -61,16 +66,26 @@
       if (pt === "manager") return 0.85;
       if (pt === "accountant" || pt === "guard") return 0.80;
       if (pt === "staff") return 0.78;
+      if (pt === "apprentice") return 0.25;
       return 0.74;
+    },
+
+    calcLaborerDailyWage: function (ind, actor) {
+      var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
+      var base = tMeta.laborerWageWen || 33;
+      var tenureB = actor ? Math.min(5, Math.floor((actor.jobTenureDays || 0) / 60)) : 0;
+      var dis = LS.World.getDisasterAt(ind.x, ind.y);
+      var disMult = (dis && tMeta.boomDis && tMeta.boomDis.indexOf(dis.id) !== -1) ? 1.15 : 1.0;
+      return Math.round((base + tenureB) * disMult);
     },
 
     calcApprenticeDailyWage: function (ind, actor) {
       var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
-      var base = tMeta.apprenticeWageWen || 30;
+      var base = tMeta.apprenticeWageWen || 25;
       var skId = this.getApprenticePracticeSkill(actor, ind);
       var skLv = (actor && actor.skills && actor.skills[skId]) ? actor.skills[skId].lv : 0;
-      var tenureB = actor ? Math.min(5, Math.floor((actor.jobTenureDays || 0) / 45)) : 0;
-      var bonus = Math.min(8, Math.floor(skLv / 6)) + tenureB;
+      var tenureB = actor ? Math.min(6, Math.floor((actor.jobTenureDays || 0) / 60)) : 0;
+      var bonus = Math.min(7, Math.floor(skLv / 7)) + tenureB;
       var dis = LS.World.getDisasterAt(ind.x, ind.y);
       var disMult = (dis && tMeta.boomDis && tMeta.boomDis.indexOf(dis.id) !== -1) ? 1.15 : 1.0;
       return Math.round((base + bonus) * disMult);
@@ -79,6 +94,7 @@
     calcPostDailyWage: function (ind, actor, postType) {
       var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
       var pt = postType || this.getActorPostType(actor, ind) || "staff";
+      if (pt === "laborer") return this.calcLaborerDailyWage(ind, actor);
       if (pt === "apprentice") return this.calcApprenticeDailyWage(ind, actor);
       var dis = LS.World.getDisasterAt(ind.x, ind.y);
       var disMult = (dis && tMeta.boomDis && tMeta.boomDis.indexOf(dis.id) !== -1) ? 1.22 : 1.0;
@@ -142,13 +158,32 @@
       return { ok: true, reason: "" };
     },
 
+    checkLaborerEligibility: function (actor, ind) {
+      var base = this._checkBaseCommonEligibility(actor, ind);
+      if (!base.ok) return base;
+      var curPt = this.getActorPostType(actor, ind);
+      if (curPt === "laborer") return { ok: false, reason: "已在此当杂役小工" };
+      if (curPt && curPt !== "apprentice") return { ok: false, reason: "已是本铺正式席位" };
+      var alreadyInSlot = (curPt === "apprentice");
+      if (!alreadyInSlot && (ind.apprenticeIds || []).length >= (ind.maxApprentices || 3)) {
+        return { ok: false, reason: "小工/学徒额满(3/3)" };
+      }
+      return { ok: true, reason: "" };
+    },
+
     checkApprenticeEligibility: function (actor, ind, opts) {
       var base = this._checkBaseCommonEligibility(actor, ind);
       if (!base.ok) return base;
       var curPt = this.getActorPostType(actor, ind);
-      if (curPt === "apprentice") return { ok: false, reason: "已在此当小工/学徒" };
-      if (curPt) return { ok: false, reason: "已是本铺正式席位" };
-      if ((ind.apprenticeIds || []).length >= (ind.maxApprentices || 3)) return { ok: false, reason: "小工/学徒席已满" };
+      var reqSub = (opts && opts.subIdx !== undefined) ? Number(opts.subIdx) : -1;
+      if (curPt === "apprentice" && (reqSub === -1 || (actor.jobSubIdx || 0) === reqSub)) {
+        return { ok: false, reason: "已在此专修该学徒分支" };
+      }
+      if (curPt && curPt !== "laborer" && curPt !== "apprentice") return { ok: false, reason: "已是本铺正式席位" };
+      var alreadyInSlot = (curPt === "laborer" || curPt === "apprentice");
+      if (!alreadyInSlot && (ind.apprenticeIds || []).length >= (ind.maxApprentices || 3)) {
+        return { ok: false, reason: "小工/学徒额满(3/3)" };
+      }
 
       if (opts && opts.bypassSkillReq) return { ok: true, reason: "" };
       var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
@@ -157,10 +192,12 @@
 
       var pass = false;
       var litPct = LS.State.getLiteracyPct(actor);
-      var pwr = LS.Combat ? LS.Combat.calcPower(actor) : 30;
       if (req.minLit && litPct >= req.minLit) pass = true;
-      if (req.minPower && pwr >= req.minPower) pass = true;
-      if (req.attr && actor.attrs && (actor.attrs[req.attr.id] || 0) >= req.attr.val) pass = true;
+      if (!pass && req.minPower) {
+        var pwr = LS.Combat ? LS.Combat.calcPower(actor) : 30;
+        if (pwr >= req.minPower) pass = true;
+      }
+      if (!pass && req.attr && actor.attrs && (actor.attrs[req.attr.id] || 0) >= req.attr.val) pass = true;
       if (!pass && Array.isArray(req.skills)) {
         for (var i = 0; i < req.skills.length; i++) {
           var sr = req.skills[i];
@@ -171,23 +208,15 @@
         }
       }
       if (!pass) {
-        return { ok: false, reason: req.label || "初阶根基未达学徒录用线" };
+        return { ok: false, reason: req.label || "初阶根基未达入室学徒录用线（可先当半日杂役小工）" };
       }
       return { ok: true, reason: "" };
     },
 
-    getRequiredPromoTenure: function (actor, ind, targetPost) {
-      var baseDays = targetPost === "manager" ? 300 : 150;
-      var ex = this.getShopExaminer(ind);
-      if (!ex || ex.id === actor.id) return baseDays;
-      var rel = LS.State.getRel(ex, actor.id, actor.name);
-      var fav = rel.favor || 0;
-      var discount = fav >= 50 ? 60 : (fav >= 30 ? 35 : (fav >= 15 ? 15 : 0));
-      return Math.max(targetPost === "manager" ? 180 : 90, baseDays - discount);
-    },
-
+    // v2.2.1 废除 150/300 日死工龄硬锁！三年全天实务仅作造诣等级标尺（专席/账房 40~42级二阶熟手，大掌柜商贾52或看家技65三阶），工龄化为掌事考评信任加分
     checkPostEligibility: function (actor, ind, postType, opts) {
       var pt = postType || "staff";
+      if (pt === "laborer") return this.checkLaborerEligibility(actor, ind);
       if (pt === "apprentice") return this.checkApprenticeEligibility(actor, ind, opts);
       var base = this._checkBaseCommonEligibility(actor, ind);
       if (!base.ok) return base;
@@ -195,12 +224,24 @@
       var curPt = this.getActorPostType(actor, ind);
       if (curPt === pt) return { ok: false, reason: "已居此席" };
 
+      var curCnt = pt === "staff"
+        ? ((ind.staffIds && ind.staffIds.length) || 0)
+        : (pt === "manager" ? (ind.managerId ? 1 : 0) : (pt === "accountant" ? (ind.accountantId ? 1 : 0) : (ind.guardId ? 1 : 0)));
+      var cap = pt === "staff" ? (ind.maxStaff || 2) : 1;
+      if (curCnt >= cap && opts && opts.skipDisplace) {
+        return { ok: false, isFull: true, reason: "席位已满" };
+      }
+
       var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
       var isInternal = (actor.jobSlotId === ind.id && !!curPt);
       var litPct = LS.State.getLiteracyPct(actor);
-      var pwr = LS.Combat ? LS.Combat.calcPower(actor) : 30;
       var sk = actor.skills || {};
-      var extExtra = isInternal ? 0 : 4;
+      var extExtra = isInternal ? 0 : 3;
+      var pwr = -1;
+      var getPwr = function () {
+        if (pwr < 0) pwr = LS.Combat ? LS.Combat.calcPower(actor) : 30;
+        return pwr;
+      };
 
       // 校验主考厌恶封锁
       var ex = this.getShopExaminer(ind);
@@ -212,49 +253,33 @@
       }
 
       if (pt === "manager") {
-        var needTenureM = isInternal ? this.getRequiredPromoTenure(actor, ind, "manager") : 0;
-        if (isInternal && (actor.jobTenureDays || 0) < needTenureM && !(opts && opts.ownerDirect)) {
-          return { ok: false, reason: "升任掌柜须本铺资历≥" + needTenureM + "日(现" + (actor.jobTenureDays || 0) + "日)" };
-        }
-        var sjReq = isInternal ? 46 : 54;
+        var sjReq = isInternal ? 50 : 54;
         var craftOk = (sk.shangjia && sk.shangjia.lv >= sjReq) ||
-          (tMeta.staffSkill !== "combat" && sk[tMeta.staffSkill] && sk[tMeta.staffSkill].lv >= (isInternal ? 62 : 68)) ||
-          (tMeta.staffSkill === "combat" && pwr >= (isInternal ? 142 : 155));
+          (tMeta.staffSkill !== "combat" && sk[tMeta.staffSkill] && sk[tMeta.staffSkill].lv >= (isInternal ? 64 : 68)) ||
+          (tMeta.staffSkill === "combat" && getPwr() >= (isInternal ? 146 : 158));
         if (!craftOk) {
           return { ok: false, reason: "需商贾≥" + sjReq + "或看家造诣达三阶良师" };
         }
-        if ((sk.koucai ? sk.koucai.lv : 0) < 26 || litPct < 28) {
-          return { ok: false, reason: "掌柜需口才≥26且识字≥28%" };
+        if ((sk.koucai ? sk.koucai.lv : 0) < 28 || litPct < 28) {
+          return { ok: false, reason: "掌柜需口才≥28且识字≥28%" };
         }
       } else if (pt === "accountant") {
-        var needSc = 32 + extExtra;
+        var needSc = 42 + extExtra;
         if ((sk.suanchou ? sk.suanchou.lv : 0) < needSc || litPct < 24) {
           return { ok: false, reason: "需算筹≥" + needSc + "且识字≥24%" };
         }
-        if (isInternal && curPt === "apprentice") {
-          var reqTenA = this.getRequiredPromoTenure(actor, ind, "accountant");
-          if ((actor.jobTenureDays || 0) < reqTenA) {
-            return { ok: false, reason: "学徒转账房需在铺满" + reqTenA + "日(现" + (actor.jobTenureDays || 0) + "日)" };
-          }
-        }
       } else if (pt === "guard") {
-        var needGP = (tMeta.guardMinPower || 78) + (isInternal ? 0 : 8);
-        if (pwr < needGP) {
+        var needGP = (tMeta.guardMinPower || 78) + (isInternal ? 0 : 6);
+        if (getPwr() < needGP) {
           return { ok: false, reason: "需综合战力≥" + needGP };
-        }
-        if (isInternal && curPt === "apprentice") {
-          var reqTenG = this.getRequiredPromoTenure(actor, ind, "guard");
-          if ((actor.jobTenureDays || 0) < reqTenG) {
-            return { ok: false, reason: "小工转护院需在铺满" + reqTenG + "日(现" + (actor.jobTenureDays || 0) + "日)" };
-          }
         }
       } else {
         // staff (看家专席)
         if (tMeta.staffSkill === "combat") {
-          var needSP = (tMeta.staffMinPower || 88) + (isInternal ? 0 : 8);
-          if (pwr < needSP) return { ok: false, reason: "需战力≥" + needSP };
+          var needSP = (tMeta.staffMinPower || 96) + (isInternal ? 0 : 6);
+          if (getPwr() < needSP) return { ok: false, reason: "需战力≥" + needSP };
         } else {
-          var needLv = (tMeta.staffMinLv || 34) + extExtra;
+          var needLv = (tMeta.staffMinLv || 42) + extExtra;
           if (!sk[tMeta.staffSkill] || sk[tMeta.staffSkill].lv < needLv) {
             return { ok: false, reason: "需" + LS.Data.getSkillName(tMeta.staffSkill) + "≥" + needLv };
           }
@@ -268,19 +293,9 @@
         if (tMeta.staffMinSub && (!sk[tMeta.staffMinSub.id] || sk[tMeta.staffMinSub.id].lv < tMeta.staffMinSub.val)) {
           return { ok: false, reason: "需" + LS.Data.getSkillName(tMeta.staffMinSub.id) + "≥" + tMeta.staffMinSub.val };
         }
-        if (isInternal && curPt === "apprentice") {
-          var reqTenS = this.getRequiredPromoTenure(actor, ind, "staff");
-          if ((actor.jobTenureDays || 0) < reqTenS) {
-            return { ok: false, reason: "学徒转正需在铺满" + reqTenS + "日(现" + (actor.jobTenureDays || 0) + "日)" };
-          }
-        }
       }
 
-      // 检查编制是否已满，若已满则计算是否具备竞聘挤位资格（快速空位探测 skipDisplace 时直接短路）
-      var curCnt = pt === "staff"
-        ? ((ind.staffIds && ind.staffIds.length) || 0)
-        : (pt === "manager" ? (ind.managerId ? 1 : 0) : (pt === "accountant" ? (ind.accountantId ? 1 : 0) : (ind.guardId ? 1 : 0)));
-      var cap = pt === "staff" ? (ind.maxStaff || 2) : 1;
+      // 检查编制是否已满，若已满则计算是否具备竞聘挤位资格（快速空位探测 skipDisplace 已前置短路）
       if (curCnt >= cap) {
         if (opts && opts.skipDisplace) {
           return { ok: false, isFull: true, reason: "席位已满" };
@@ -307,6 +322,7 @@
     },
 
     hasVacantEligiblePost: function (actor, ind) {
+      if (this.checkLaborerEligibility(actor, ind).ok) return true;
       if (this.checkApprenticeEligibility(actor, ind).ok) return true;
       var pts = ["staff", "accountant", "guard", "manager"];
       for (var i = 0; i < pts.length; i++) {
@@ -362,7 +378,9 @@
           : { chaosBias: 1, greedBias: 1, sensBias: 1 };
         var rl = LS.State.getRel(examiner, actor.id, actor.name);
         var favWeight = 0.16 + 0.18 * ((exProf.chaosBias || 1) * 0.5 + (exProf.greedBias || 1) * 0.5);
-        relScore = (rl.favor || 0) * favWeight + (rl.grace || 0) * 0.30 - (rl.hatred || 0) * (0.42 + 0.20 * (exProf.sensBias || 1));
+        relScore = (rl.favor || 0) * favWeight + (rl.grace || 0) * 0.30 -
+          (rl.hatred || 0) * (0.42 + 0.20 * (exProf.sensBias || 1)) -
+          (rl.suspicion || 0) * 0.28 - (rl.scorn || 0) * 0.18;
       }
 
       var wPen = Math.round(LS.State.totalWounds(actor).sum * 0.16 + LS.State.totalPoisons(actor) * 0.15);
@@ -411,16 +429,22 @@
 
       actor.jobSlotId = ind.id;
       actor.jobRoleType = postType;
-      actor.jobSubIdx = postType === "apprentice" ? (Number(subIdx) || 0) : 0;
+      actor.jobSubIdx = postType === "apprentice" ? LS.State.clamp(Number(subIdx) || 0, 0, 2) : 0;
       actor.jobTenureDays = keepTenure;
       actor.jobAbsentDays = 0;
       actor.occupationId = this.deriveNpcOccupation(actor);
+      if (actor.isPlayer && LS.Schedule && LS.Schedule.onCareerChanged) {
+        LS.Schedule.onCareerChanged(actor);
+      }
     },
 
     _detachFromShopArrays: function (ind, actorId) {
       if (!ind) return;
       if (ind.managerId === actorId) ind.managerId = null;
-      if (ind.accountantId === actorId) ind.accountantId = null;
+      if (ind.accountantId === actorId) {
+        ind.accountantId = null;
+        ind.embezzledPoolWen = 0;
+      }
       if (ind.guardId === actorId) ind.guardId = null;
       if (Array.isArray(ind.staffIds)) {
         var si = ind.staffIds.indexOf(actorId);
@@ -441,12 +465,12 @@
         return false;
       }
       var s = LS.State.current;
-      if (pt !== "apprentice" && s && (actor.promoteCdTick || 0) > s.tick && actor.jobSlotId === ind.id) {
+      if (pt !== "apprentice" && pt !== "laborer" && s && (actor.promoteCdTick || 0) > s.tick && actor.jobSlotId === ind.id) {
         if (actor.isPlayer) LS.State.addLog("normal", "距上次铺内竞聘考评未满二十日，请先踏实当值。");
         return false;
       }
 
-      var chk = this.checkPostEligibility(actor, ind, pt);
+      var chk = this.checkPostEligibility(actor, ind, pt, { subIdx: subIdx });
       if (!chk.ok) {
         if (actor.isPlayer) LS.State.addLog("normal", "【应聘未果】【" + ind.name + "】掌事拱手婉拒：" + chk.reason + "。");
         return false;
@@ -497,13 +521,21 @@
       this._assignActorToPost(ind, actor, pt, subIdx);
       var newRole = this.getActorJobRoleTitle(actor);
       var wage = this.calcPostDailyWage(ind, actor, pt);
-      if (pt === "apprentice") {
-        var pracSk = this.getApprenticePracticeSkill(actor, ind);
-        LS.State.recordLife(actor, "入" + ind.cityName + "【" + ind.name + "】充任「" + newRole + "」学艺谋生", null, false);
+      if (pt === "laborer") {
+        LS.State.recordLife(actor, "入" + ind.cityName + "【" + ind.name + "】受雇为半日「" + newRole + "」糊口习武", null, false);
         if (actor.isPlayer) {
           LS.State.addLog(
             "important",
-            "【入铺学艺】你受雇为【" + ind.name + "】的「" + newRole + "」（日例约 " + LS.State.fmtWen(wage) + "，当值日习练「" + LS.Data.getSkillName(pracSk) + "」并攒工龄，满期可在晦日考评中竞夺专席或账房）！"
+            "【入铺当小工】你受雇为【" + ind.name + "】的「" + newRole + "」（半日干杂活占 45 精力，日薪约 " + LS.State.fmtWen(wage) + "，余下半天精力可在【日程】自由排练武读书）！"
+          );
+        }
+      } else if (pt === "apprentice") {
+        var pracSk = this.getApprenticePracticeSkill(actor, ind);
+        LS.State.recordLife(actor, "入" + ind.cityName + "【" + ind.name + "】拜入「" + newRole + "」全天随师学艺", null, false);
+        if (actor.isPlayer) {
+          LS.State.addLog(
+            "important",
+            "【拜入入室学徒】你正式入【" + ind.name + "】任「" + newRole + "」（全天随师浸淫「" + LS.Data.getSkillName(pracSk) + "」实务与随堂识字，占当日 85% 精力，食宿津贴约 " + LS.State.fmtWen(wage) + "/日，手艺成材即可随时竞聘专席）！"
           );
         }
       } else {
@@ -533,11 +565,26 @@
     setApprenticeTrack: function (actor, subIdx) {
       if (!actor || !actor.jobSlotId) return false;
       var ind = this.getIndustryById(actor.jobSlotId);
-      if (!ind || this.getActorPostType(actor, ind) !== "apprentice") return false;
+      var pt = ind ? this.getActorPostType(actor, ind) : "";
+      if (!ind || (pt !== "apprentice" && pt !== "laborer")) return false;
+      if (subIdx === -1) {
+        actor.jobRoleType = "laborer";
+        actor.jobSubIdx = 0;
+        if (actor.isPlayer) {
+          LS.State.addLog("normal", "【转任半日小工】你在【" + ind.name + "】改为「" + this.getActorJobRoleTitle(actor) + "」（半日占 45 精力糊口，腾出余力演武读书）。");
+        }
+        return true;
+      }
+      var chk = this.checkApprenticeEligibility(actor, ind, { subIdx: subIdx });
+      if (!chk.ok && pt === "laborer") {
+        if (actor.isPlayer) LS.State.addLog("normal", "【转学徒未果】" + chk.reason + "。");
+        return false;
+      }
+      actor.jobRoleType = "apprentice";
       actor.jobSubIdx = LS.State.clamp(Number(subIdx) || 0, 0, 2);
       var prac = this.getApprenticePracticeSkill(actor, ind);
       if (actor.isPlayer) {
-        LS.State.addLog("normal", "【帮工习艺切换】你在【" + ind.name + "】改任「" + this.getActorJobRoleTitle(actor) + "」，晚间随堂专攻「" + LS.Data.getSkillName(prac) + "」。");
+        LS.State.addLog("normal", "【学徒专修切换】你在【" + ind.name + "】改任全天「" + this.getActorJobRoleTitle(actor) + "」，随堂专攻「" + LS.Data.getSkillName(prac) + "」。");
       }
       return true;
     },
@@ -665,6 +712,10 @@
       LS.State.gainSkill(actor, "suanchou", 1.5);
 
       var acc = ind.accountantId ? LS.State.findActor(ind.accountantId) : null;
+      if (!acc || !acc.alive) {
+        ind.accountantId = null;
+        ind.embezzledPoolWen = 0;
+      }
       var owner = ind.ownerId ? LS.State.findActor(ind.ownerId) : actor;
       if (acc && acc.alive && (ind.embezzledPoolWen || 0) >= 60) {
         var audVal = Math.round((actor.skills.suanchou.lv || 0) * 0.85 + (actor.attrs.int || 40) * 0.48 + Math.min(18, (ind.embezzledPoolWen || 0) / 35));
@@ -730,10 +781,21 @@
       if (!s || !Array.isArray(s.industries)) return;
 
       s.industries.forEach(function (ind) {
+        if (!ind.accountantId && (ind.embezzledPoolWen || 0) > 0) {
+          ind.embezzledPoolWen = 0;
+        }
         var ex = self.getShopExaminer(ind);
-        // 1. 东家/大掌柜月度例行查账
-        if (ex && (ind.embezzledPoolWen || 0) >= 160 && Math.random() < 0.65) {
-          self.auditShopBooks(ex, ind.id, true);
+        // 1. 东家/大掌柜月度查账（若对账房已起猜忌 suspicion>=22，亏空满 60 文即高概率突击查核底账）
+        if (ex && ind.accountantId) {
+          var accRel = LS.State.getRel(ex, ind.accountantId, "");
+          var suspVal = (accRel && accRel.suspicion) || 0;
+          var minEmb = suspVal >= 22 ? 60 : 160;
+          var audP = suspVal >= 22 ? LS.State.clamp(0.55 + suspVal * 0.008, 0.55, 0.94) : 0.65;
+          if ((ind.embezzledPoolWen || 0) >= minEmb && Math.random() < audP) {
+            self.auditShopBooks(ex, ind.id, true);
+          } else if (suspVal > 0 && (ind.embezzledPoolWen || 0) === 0) {
+            LS.State.adjustRel(ex, LS.State.findActor(ind.accountantId), { suspicion: -10 }, null, { noTouch: true });
+          }
         }
 
         // 2. 遭东家/大掌柜深恶痛绝者（如被同僚进谗挑拨成功）按连续概率被开革腾位
@@ -766,12 +828,21 @@
           return ap.x === ind.x && ap.y === ind.y && ap.z === 0 && !ap.travel;
         });
         if (apps.length > 0) {
+          if (!ind.accountantId && (ind.staffIds || []).length >= 1) {
+            apps.forEach(function (ap) {
+              if (!ap.isPlayer && ap.jobRoleType === "apprentice" && (ap.jobSubIdx || 0) !== 2 &&
+                  ap.skills && ap.skills.suanchou && ap.skills.suanchou.apt >= 54 && Math.random() < 0.35) {
+                ap.jobSubIdx = 2;
+              }
+            });
+          }
           var targetPosts = ["staff", "accountant", "guard"];
           for (var pi = 0; pi < targetPosts.length; pi++) {
             var tPost = targetPosts[pi];
             var cands = [];
             apps.forEach(function (ap) {
-              if (ap.jobSlotId !== ind.id || self.getActorPostType(ap, ind) !== "apprentice") return;
+              var apPt = self.getActorPostType(ap, ind);
+              if (ap.jobSlotId !== ind.id || (apPt !== "apprentice" && apPt !== "laborer")) return;
               var el = self.checkPostEligibility(ap, ind, tPost);
               if (el.ok) {
                 cands.push({ actor: ap, score: self.calcShopEvalScore(ap, ind, tPost, ex, false), el: el });
@@ -832,12 +903,22 @@
         var chkA = self.checkApprenticeEligibility(actor, ind);
         if (chkA.ok) {
           var tMeta = LS.Data.getIndustryTypeMeta(ind.type);
-          var subPick = (actor.skills.suanchou && actor.skills.suanchou.apt >= 68 && LS.State.getLiteracyPct(actor) >= 18)
+          var needAcc = !ind.accountantId;
+          var wantAccTrack = actor.skills.suanchou &&
+            ((needAcc && actor.skills.suanchou.apt >= 54 && LS.State.getLiteracyPct(actor) >= 14) ||
+             (actor.skills.suanchou.apt >= 68 && LS.State.getLiteracyPct(actor) >= 18));
+          var subPick = wantAccTrack
             ? 2
             : ((Array.isArray(tMeta.appRoles) && tMeta.appRoles[1] && actor.skills[tMeta.appRoles[1].skill] &&
                 actor.skills[tMeta.appRoles[1].skill].apt > actor.skills[tMeta.appRoles[0].skill].apt) ? 1 : 0);
-          var appW = self.calcApprenticeDailyWage(ind, actor) * (ind.ownerId ? 1.15 : 0.85);
+          var appW = self.calcApprenticeDailyWage(ind, actor) * (ind.ownerId ? 1.25 : 0.90) *
+            (actor.age <= 26 ? 1.35 : 0.85) * (needAcc && subPick === 2 ? 1.65 : 1.0);
           pool.push({ ind: ind, pt: "apprentice", sub: subPick, w: appW });
+        }
+        var chkL = self.checkLaborerEligibility(actor, ind);
+        if (chkL.ok) {
+          var labW = self.calcLaborerDailyWage(ind, actor) * (ind.ownerId ? 1.10 : 0.85) * (chkA.ok ? 0.45 : 1.15);
+          pool.push({ ind: ind, pt: "laborer", sub: 0, w: labW });
         }
       });
       if (!pool.length) return false;

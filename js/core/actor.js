@@ -4,9 +4,7 @@
   LS.State = LS.State || {};
 
   LS.extend(LS.State, {
-    // =========================================================================
     // 1. 识字文理熟练度系统（literacyExp -> 0.0% ~ 100.0%）
-    // =========================================================================
     getLiteracyPct: function (actor) {
       if (!actor) return 0;
       var exp = Math.max(0, Number(actor.literacyExp) || 0);
@@ -58,9 +56,7 @@
       return { prevPct: prevPct, nextPct: nextPct, gained: Math.round((nextPct - prevPct) * 10) / 10 };
     },
 
-    // =========================================================================
     // 2. 太吾九品秘籍参悟与三段后天天赋加成（同系只取最高一本，不叠加）
-    // =========================================================================
     getBookState: function (actor, manualId) {
       if (!actor) return null;
       if (!actor.bookProgress) actor.bookProgress = {};
@@ -136,6 +132,14 @@
       var bookB = isMartial ? this.getBestBookBonus(actor, skillId) : 0;
       var minApt = Math.max(18, Math.ceil(Math.max(0, targetLv - 18) / ratio) - bookB + 2);
       if (sk.apt < minApt) sk.apt = this.clamp(minApt, 18, 99);
+      if (skillId === "yishu" || skillId === "dushu") {
+        var twin = skillId === "yishu" ? "dushu" : "yishu";
+        if (actor.skills[twin]) {
+          var syncApt = Math.max(sk.apt, actor.skills[twin].apt || 18);
+          sk.apt = syncApt;
+          actor.skills[twin].apt = syncApt;
+        }
+      }
       var cap = this.getEffectiveSkillCap(actor, skillId);
       sk.lv = this.clamp(targetLv, 0, cap);
     },
@@ -322,9 +326,7 @@
       return { prevPct: prevPct, nextPct: nextPct, stageUnlocked: stageUnlocked };
     },
 
-    // =========================================================================
     // 3. 统一兵甲原子替换接口、去自锁兵刃适配评分与佛门钝器偏好
-    // =========================================================================
     equipWeapon: function (actor, weaponMetaOrId, customName, customBonus, legacyTag) {
       if (!actor) return;
       var meta = typeof weaponMetaOrId === "string" ? LS.Data.getWeaponMeta(weaponMetaOrId) : weaponMetaOrId;
@@ -457,6 +459,9 @@
       var curScore = this.calcWeaponFitScore(actor, actor.weaponId || "w_dagger", actor.weaponBonus || 0);
       var newScore = this.calcWeaponFitScore(actor, meta, bonus);
       var incomingLegacy = (opts && opts.legacyTag) ? opts.legacyTag : "";
+      if (actor.isPlayer && LS.Inventory && LS.Inventory.receiveWeapon) {
+        return LS.Inventory.receiveWeapon(actor, meta, labelName, bonus, opts);
+      }
       if (!monkForbidden && newScore > curScore + 1) {
         this.equipWeapon(actor, meta, labelName, bonus, incomingLegacy);
         return { equipped: true, soldWen: 0, label: "兵刃【" + labelName + "(+" + bonus + ")】" };
@@ -485,9 +490,7 @@
       actor.armorDur = 100;
     },
 
-    // =========================================================================
     // 4. 五人同道队伍系统（玩家与NPC同权，每队上限5人含队长）
-    // =========================================================================
     getPartyLeader: function (actor) {
       if (!actor) return null;
       if (!actor.partyLeaderId) return actor;
@@ -646,7 +649,15 @@
     },
 
     calibrateRighteousHidden: function (actor, fac) {
-      if (!actor || !actor.hidden || !fac || !fac.righteous) return;
+      if (!actor || !actor.hidden || !fac) return;
+      if (!fac.righteous) {
+        if (fac.id === "sect_xuehou" || fac.id === "sect_jieqing") {
+          if (actor.hidden.kindness > 56) actor.hidden.kindness = this.randInt(15, 50);
+          if (fac.id === "sect_xuehou" && actor.hidden.discipline > 60) actor.hidden.discipline = this.randInt(16, 52);
+          actor.stance = this.deriveStanceFromHidden(actor.hidden, null);
+        }
+        return;
+      }
       if (fac.line === "court" && Math.random() < 0.35) {
         actor.stance = this.deriveStanceFromHidden(actor.hidden, null);
         return;
@@ -655,6 +666,34 @@
       else if (actor.hidden.kindness > 88) actor.hidden.kindness = 88;
       if (actor.hidden.discipline < 30) actor.hidden.discipline = this.randInt(34, 76);
       actor.stance = this.deriveStanceFromHidden(actor.hidden, null);
+    },
+
+    countLivingSworn: function (actor) {
+      if (!actor || !actor.relLedger) return 0;
+      var cnt = 0;
+      var keys = Object.keys(actor.relLedger);
+      for (var i = 0; i < keys.length; i++) {
+        var r = actor.relLedger[keys[i]];
+        if (r && r.title && r.title.indexOf("义亲") !== -1) {
+          var peer = this.findActor(keys[i]);
+          if (peer && peer.alive) cnt++;
+        }
+      }
+      return cnt;
+    },
+
+    countLivingChildren: function (actor) {
+      if (!actor || !actor.relLedger) return 0;
+      var cnt = 0;
+      var keys = Object.keys(actor.relLedger);
+      for (var i = 0; i < keys.length; i++) {
+        var r = actor.relLedger[keys[i]];
+        if (r && r.title && r.title.indexOf("亲子") !== -1) {
+          var ch = this.findActor(keys[i]);
+          if (ch && ch.alive) cnt++;
+        }
+      }
+      return cnt;
     },
 
     deriveOccupationId: function (actor) {
@@ -674,30 +713,6 @@
       var okA = a.orientation === "双性恋" || (sameSex ? a.orientation === "同性恋" : a.orientation === "异性恋");
       var okB = b.orientation === "双性恋" || (sameSex ? b.orientation === "同性恋" : b.orientation === "异性恋");
       return okA && okB;
-    },
-
-    pruneRelLedger: function (actor) {
-      if (!actor || !actor.relLedger) return;
-      var s = this.current;
-      var keys = Object.keys(actor.relLedger);
-      for (var i = 0; i < keys.length; i++) {
-        var rid = keys[i];
-        var r = actor.relLedger[rid];
-        if (!r) { delete actor.relLedger[rid]; continue; }
-        var isZero = (r.favor || 0) === 0 && (r.hatred || 0) === 0 && (r.fear || 0) === 0 && (r.grace || 0) === 0 && !r.title;
-        if (isZero) {
-          delete actor.relLedger[rid];
-          continue;
-        }
-        if (s) {
-          var ref = this.findActor(rid);
-          var isDead = !ref || ref.alive === false;
-          var keepTitle = r.title && /亲|结义|伴侣|师|徒|仇|孽缘|子|父|母|恩/.test(r.title);
-          if (isDead && !keepTitle && (r.hatred || 0) < 50 && (r.favor || 0) < 60 && (r.grace || 0) < 15) {
-            delete actor.relLedger[rid];
-          }
-        }
-      }
     },
 
     // 创建角色（v2.1.3 清理 WEAPONS.slice 硬编码、过滤名宿违和出身、预设技能资质托底）
@@ -759,6 +774,12 @@
           skillExp[s.id] = 0;
         });
       });
+      // v2.2.1 医毒不分家：先天医毒禀赋同源合一，后天修行分支独立
+      if (skills.yishu && skills.dushu) {
+        var medToxApt = Math.max(skills.yishu.apt, skills.dushu.apt);
+        skills.yishu.apt = medToxApt;
+        skills.dushu.apt = medToxApt;
+      }
 
       var initLitPct = isMinor
         ? randInt(0, 12)
@@ -778,9 +799,9 @@
       var hidden = {
         luck: randInt(12, 90),
         explore: randInt(20, 80),
-        discipline: randInt(20, 80),
-        social: randInt(20, 80),
-        kindness: randInt(20, 80),
+        discipline: randInt(14, 78),
+        social: randInt(18, 78),
+        kindness: randInt(14, 78),
         sensitivity: randInt(15, 75),
         maxAge: clamp(54 + Math.round((attrs.bon + attrs.con) * 0.25) + randInt(-8, 14), 48, 98),
         chronicProg: 0,
@@ -909,6 +930,9 @@
         traits: [],
         manuals: [],
         bag: isPlayer ? { hook: 1, torch: 1, salve: 1, wine: 1 } : {},
+        gearBag: isPlayer ? [] : undefined,
+        lockedItems: isPlayer ? {} : undefined,
+        schedule: isPlayer ? null : undefined,
         hidden: hidden,
         lifeLedger: [],
         relLedger: {},
@@ -950,6 +974,7 @@
         actor.intent = "wealth";
         actor.jobId = "master_doctor";
         actor.skills.yishu.apt = isGrandDoc ? randInt(82, 98) : randInt(60, 84);
+        if (actor.skills.dushu) actor.skills.dushu.apt = actor.skills.yishu.apt;
         this.ensureSkillLvWithAptFloor(actor, "yishu", isGrandDoc ? randInt(98, 112) : randInt(52, 78));
         actor.literacyExp = this.literacyPctToExp(isGrandDoc ? randInt(58, 82) : randInt(32, 54));
         actor.hidden.kindness = clamp(actor.hidden.kindness + 18, 45, 95);
@@ -1105,130 +1130,6 @@
           }
           actor.lifeLedger = kept;
         }
-      }
-    },
-
-    // v2.1.4 只读查询关系不污染 relLedger，并补充 lastTick/met/note 默认字段
-    getRel: function (actor, targetId, targetName) {
-      if (actor && actor.relLedger && actor.relLedger[targetId]) {
-        if (targetName) actor.relLedger[targetId].name = targetName;
-        return actor.relLedger[targetId];
-      }
-      return {
-        id: targetId,
-        name: targetName || "无名氏",
-        favor: 0,
-        hatred: 0,
-        fear: 0,
-        grace: 0,
-        title: "",
-        lastTick: 0,
-        met: 0,
-        note: "",
-        loc: null
-      };
-    },
-
-    ensureRel: function (actor, targetId, targetName) {
-      if (!actor.relLedger) actor.relLedger = {};
-      var curTick = (this.current && this.current.tick) ? this.current.tick : 1;
-      if (!actor.relLedger[targetId]) {
-        actor.relLedger[targetId] = {
-          id: targetId,
-          name: targetName || "无名氏",
-          favor: 0,
-          hatred: 0,
-          fear: 0,
-          grace: 0,
-          title: "",
-          lastTick: curTick,
-          met: 0,
-          note: "",
-          loc: null
-        };
-      } else if (targetName) {
-        actor.relLedger[targetId].name = targetName;
-      }
-      return actor.relLedger[targetId];
-    },
-
-    updateRelNote: function (r, noteStr, forceHigh) {
-      if (!r || !noteStr) return;
-      var clean = String(noteStr).slice(0, 18);
-      var staleFeudNote = ((r.hatred || 0) === 0 && (r.favor || 0) > 0 && /交恶|深隙|结怨|芥蒂/.test(r.note || ""));
-      if (!r.note || forceHigh || staleFeudNote) {
-        r.note = clean;
-        return;
-      }
-      var heavyRe = /救命|代赎|劫狱|血仇|杀父|死仇|叛徒|结义|白首|拜师|授徒|师徒|伴侣|同门|赐兵|赐甲|传功|赠药|接济|因果/;
-      if (!heavyRe.test(r.note) || heavyRe.test(clean)) {
-        r.note = clean;
-      }
-    },
-
-    // v2.1.4 泛交 ~28 软上限阻尼 + 活跃照面 lastTick/met 记录 + 结缘印记自动演进
-    adjustRel: function (actor, target, delta, newTitle, opts) {
-      if (!actor || !target || actor.id === target.id) return;
-      var clamp = this.clamp;
-      var s = this.current;
-      var curTick = (s && s.tick) ? s.tick : 1;
-      var r = this.ensureRel(actor, target.id, target.name);
-      var emo = (s && s.tick > 1 && actor.hidden)
-        ? (0.65 + 0.70 * (clamp(actor.hidden.sensitivity !== undefined ? actor.hidden.sensitivity : 45, 0, 100) / 100))
-        : 1.0;
-
-      if (!(opts && opts.noTouch)) {
-        r.lastTick = curTick;
-        r.met = clamp((r.met || 0) + 1, 1, 20);
-        if (actor.isPlayer && actor.x === target.x && actor.y === target.y && actor.z === target.z && !target.prison) {
-          r.loc = [target.x, target.y, target.z];
-        }
-      }
-
-      if (delta && delta.favor) {
-        var rawFav = delta.favor;
-        if (opts && opts.casual && rawFav > 0) {
-          var curF = r.favor || 0;
-          if (curF >= 28) {
-            rawFav = 0;
-          } else if (curF >= 20) {
-            rawFav = Math.max(1, Math.round(rawFav * 0.45));
-          }
-        }
-        if (rawFav !== 0) {
-          var fAdj = Math.round(rawFav * emo);
-          if (fAdj === 0) fAdj = rawFav > 0 ? 1 : -1;
-          if (opts && opts.casual && rawFav > 0 && (r.favor || 0) < 28) {
-            r.favor = clamp(Math.min(29, (r.favor || 0) + fAdj), -100, 100);
-          } else {
-            r.favor = clamp((r.favor || 0) + fAdj, -100, 100);
-          }
-        }
-      }
-      if (delta && delta.hatred) {
-        var hAdj = Math.round(delta.hatred * (delta.hatred > 0 ? emo : (1 / Math.max(0.7, emo))));
-        if (hAdj === 0) hAdj = delta.hatred > 0 ? 1 : -1;
-        r.hatred = clamp((r.hatred || 0) + hAdj, 0, 150);
-      }
-      if (delta && delta.fear) r.fear = clamp((r.fear || 0) + delta.fear, 0, 100);
-      if (delta && delta.grace) r.grace = clamp((r.grace || 0) + delta.grace, 0, 100);
-      if (newTitle) r.title = newTitle;
-      if (!r.title && r.hatred >= 65) r.title = "死仇";
-      else if (r.title === "死仇" && r.hatred < 30) r.title = "";
-
-      if (opts && opts.note) {
-        this.updateRelNote(r, opts.note, !!(opts.heavyNote || newTitle || (delta && (delta.grace >= 8 || delta.hatred >= 25))));
-      } else if (newTitle) {
-        this.updateRelNote(r, "结下「" + newTitle + "」因果", true);
-      } else if (delta && curTick > 1) {
-        if (delta.grace >= 10) this.updateRelNote(r, "曾蒙仗义施援之恩", true);
-        else if (delta.hatred >= 30) this.updateRelNote(r, "江湖交恶结下深隙", true);
-        else if (!r.note && delta.favor >= 8) this.updateRelNote(r, "市井论交渐生好感", false);
-        else if (!r.note && delta.favor > 0) this.updateRelNote(r, "萍水照面点头之交", false);
-      }
-
-      if ((r.favor || 0) === 0 && (r.hatred || 0) === 0 && (r.fear || 0) === 0 && (r.grace || 0) === 0 && !r.title) {
-        delete actor.relLedger[target.id];
       }
     },
 

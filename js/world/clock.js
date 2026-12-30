@@ -81,6 +81,7 @@
             LS.State.adjustRel(baby, father, { favor: preg.forced ? 0 : 50, hatred: preg.forced ? 25 : 0 }, preg.forced ? "孽缘生父" : "生父");
           }
           s.npcs.push(baby);
+          if (s.auditStats) s.auditStats.birthsTotal = (s.auditStats.birthsTotal || 0) + 1;
           LS.State.joinParty(mom, baby, "亲子", 0);
           LS.State.recordLife(mom, "十月怀胎诞下" + (baby.gender === "男" ? "麟儿" : "千金") + "【" + baby.name + "】", { kindness: preg.forced ? -2 : 4 }, true);
           if (mom.isPlayer || (father && father.isPlayer)) {
